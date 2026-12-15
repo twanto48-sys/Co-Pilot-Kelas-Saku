@@ -1,0 +1,806 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Award,
+  BookOpenCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  GraduationCap,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
+import { listActiveExamAssignments } from '../../services/accessService';
+import {
+  enterStudentExamApi,
+  KelasSakuApiError,
+  submitStudentExamApi,
+} from '../../services/kelasSakuApi';
+import type {
+  ExamAssignmentRecord,
+  StudentExamSession,
+  StudentExamSubmitResult,
+} from '../../types/kelasSaku';
+import { APP_LOGO_SRC } from '../PWAInstallButton';
+
+interface StudentExamViewProps {
+  defaultStudentName?: string | null;
+  defaultRombelId?: string | null;
+}
+
+export function StudentExamView({
+  defaultStudentName,
+  defaultRombelId,
+}: StudentExamViewProps) {
+  const [assignments, setAssignments] = useState<ExamAssignmentRecord[]>([]);
+  const [isLoadingAssignments, setIsLoadingAssignments] = useState(true);
+  const [loadAssignmentsError, setLoadAssignmentsError] = useState<string | null>(
+    null
+  );
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
+  const [nameInput, setNameInput] = useState(defaultStudentName || '');
+  const [isEntering, setIsEntering] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+
+  const [session, setSession] = useState<StudentExamSession | null>(null);
+  const [answersByQuestionId, setAnswersByQuestionId] = useState<
+    Record<string, string>
+  >({});
+  const [confirmIncomplete, setConfirmIncomplete] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitResult, setSubmitResult] =
+    useState<StudentExamSubmitResult | null>(null);
+
+  const fetchActiveAssignments = useCallback(async () => {
+    setIsLoadingAssignments(true);
+    setLoadAssignmentsError(null);
+    try {
+      const items = await listActiveExamAssignments();
+      setAssignments(items);
+    } catch {
+      setLoadAssignmentsError(
+        'Gagal memuat daftar kuis aktif dari server. Silakan muat ulang.'
+      );
+    } finally {
+      setIsLoadingAssignments(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchActiveAssignments();
+  }, [fetchActiveAssignments]);
+
+  useEffect(() => {
+    if (assignments.length === 0) {
+      setSelectedAssignmentId('');
+      return;
+    }
+
+    const stillExists = assignments.some(
+      (a) => a.assignmentId === selectedAssignmentId
+    );
+    if (stillExists) return;
+
+    const matchedRombel = defaultRombelId
+      ? assignments.find((a) => a.rombelId === defaultRombelId)
+      : undefined;
+    setSelectedAssignmentId(
+      (matchedRombel || assignments[0]).assignmentId
+    );
+  }, [assignments, defaultRombelId, selectedAssignmentId]);
+
+  useEffect(() => {
+    if (defaultStudentName && !nameInput.trim()) {
+      setNameInput(defaultStudentName);
+    }
+  }, [defaultStudentName, nameInput]);
+
+  const handleEnterExam = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanName = nameInput.trim();
+
+    if (!selectedAssignmentId) {
+      setGateError('Pilih kuis dan kelas yang ingin kamu kerjakan terlebih dahulu.');
+      return;
+    }
+    if (cleanName.length < 2) {
+      setGateError('Masukkan nama lengkapmu sesuai daftar resmi kelas.');
+      return;
+    }
+
+    setIsEntering(true);
+    setGateError(null);
+    try {
+      const nextSession = await enterStudentExamApi({
+        assignmentId: selectedAssignmentId,
+        studentName: cleanName,
+      });
+      setSession(nextSession);
+      setAnswersByQuestionId({});
+      setConfirmIncomplete(false);
+      setSubmitError(null);
+      setSubmitResult(null);
+    } catch (err) {
+      setGateError(
+        err instanceof KelasSakuApiError
+          ? err.message
+          : 'Gagal memverifikasi nama siswa di kelas tersebut. Periksa koneksi lalu coba lagi.'
+      );
+    } finally {
+      setIsEntering(false);
+    }
+  };
+
+  const handleSetAnswer = (questionId: string, value: string) => {
+    setAnswersByQuestionId((prev) => ({
+      ...prev,
+      [questionId]: value,
+    }));
+    if (confirmIncomplete) setConfirmIncomplete(false);
+    if (submitError) setSubmitError(null);
+  };
+
+  const handleSubmitExam = async (forceSubmit = false) => {
+    if (!session) return;
+
+    const unansweredCount = session.questions.filter(
+      (q) => !(answersByQuestionId[q.id] || '').trim()
+    ).length;
+
+    if (unansweredCount > 0 && !forceSubmit) {
+      setConfirmIncomplete(true);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+    setConfirmIncomplete(false);
+    try {
+      const result = await submitStudentExamApi({
+        assignmentId: session.assignmentId,
+        studentId: session.studentId,
+        studentName: session.studentName,
+        answers: session.questions.map((q) => ({
+          questionId: q.id,
+          answer: (answersByQuestionId[q.id] || '').trim(),
+        })),
+      });
+      setSubmitResult(result);
+    } catch (err) {
+      setSubmitError(
+        err instanceof KelasSakuApiError
+          ? err.message
+          : 'Gagal mengumpulkan jawaban kuis. Silakan coba kirim ulang.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResetToGate = () => {
+    setSession(null);
+    setSubmitResult(null);
+    setAnswersByQuestionId({});
+    setConfirmIncomplete(false);
+    setSubmitError(null);
+    setGateError(null);
+    void fetchActiveAssignments();
+  };
+
+  // STATE 3: Hasil & Pembahasan setelah submit di server
+  if (submitResult) {
+    const scoreTone =
+      submitResult.percentage >= 80
+        ? {
+            banner:
+              'border-[#99F6E4] bg-gradient-to-r from-[#CCFBF1]/70 via-white to-[#E0F2FE]/60',
+            badge: 'bg-[#CCFBF1] text-[#0F766E] border-[#99F6E4]',
+            label: 'Hebat! Pemahamanmu sudah sangat baik.',
+          }
+        : submitResult.percentage >= 60
+        ? {
+            banner:
+              'border-[#BAE6FD] bg-gradient-to-r from-[#E0F2FE]/80 via-white to-[#FEF3C7]/45',
+            badge: 'bg-[#E0F2FE] text-[#1B4D8E] border-[#BAE6FD]',
+            label: 'Bagus! Terus berlatih agar makin mahir.',
+          }
+        : {
+            banner:
+              'border-[#FDE68A] bg-gradient-to-r from-[#FEF3C7]/75 via-white to-[#E0F2FE]/45',
+            badge: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
+            label: 'Tetap semangat! Pelajari pembahasan di bawah bersama gurumu.',
+          };
+
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <section
+          aria-label="Hasil nilai kuis siswa"
+          className={`overflow-hidden rounded-2xl border p-5 sm:p-6 shadow-xs ${scoreTone.banner}`}
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3.5">
+              <div className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#CFE2F3] bg-white text-[#0D9488] shadow-xs">
+                <Award className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#4B647D]">
+                  Hasil Kuis Kelas Terverifikasi
+                </p>
+                <h2 className="mt-0.5 font-display text-lg sm:text-xl font-bold text-[#0F2942]">
+                  {submitResult.quizTitle}
+                </h2>
+                <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
+                  Siswa:{' '}
+                  <strong className="text-[#1B4D8E]">
+                    {submitResult.studentName}
+                  </strong>{' '}
+                  · {submitResult.rombelName}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 self-start sm:self-auto">
+              <div className="rounded-2xl border border-[#CFE2F3] bg-white px-5 py-3 text-center shadow-xs">
+                <p className="text-[11px] font-semibold text-[#4B647D]">
+                  Nilai Akhir
+                </p>
+                <p className="font-display text-3xl font-extrabold text-[#1B4D8E] tabular-nums">
+                  {submitResult.percentage}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#D8E6F3] pt-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold ${scoreTone.badge}`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  Benar {submitResult.correctCount} dari{' '}
+                  {submitResult.totalQuestions} soal
+                </span>
+              </span>
+              <span className="inline-flex items-center rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 font-semibold text-[#0F2942] tabular-nums">
+                Skor Bobot: {submitResult.totalScore} / {submitResult.maxScore}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleResetToGate}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Kembali ke Daftar Kuis</span>
+            </button>
+          </div>
+
+          <p className="mt-3 text-xs sm:text-sm font-medium text-[#0F2942]">
+            {scoreTone.label}
+          </p>
+        </section>
+
+        <section
+          aria-label="Pembahasan jawaban kuis"
+          className="rounded-2xl border border-[#CFE2F3] bg-white p-5 sm:p-6 space-y-4"
+        >
+          <h3 className="font-display text-base font-bold text-[#0F2942]">
+            Rincian Jawaban &amp; Pembahasan
+          </h3>
+
+          <div className="space-y-3">
+            {submitResult.results.map((item) => (
+              <div
+                key={item.questionId}
+                className={`rounded-xl border p-4 space-y-2 ${
+                  item.isCorrect
+                    ? 'border-[#99F6E4] bg-[#F0FDFA]/55'
+                    : 'border-[#FDE68A] bg-[#FFFBEB]/55'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
+                    Soal {item.number}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                      item.isCorrect
+                        ? 'bg-[#CCFBF1] text-[#0F766E]'
+                        : 'bg-[#FEF3C7] text-[#B45309]'
+                    }`}
+                  >
+                    {item.isCorrect ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {item.isCorrect ? 'Benar' : 'Kurang Tepat'} (+
+                      {item.earnedScore}/{item.maxScore} poin)
+                    </span>
+                  </span>
+                </div>
+
+                <p className="text-sm text-[#0F2942] whitespace-pre-line">
+                  {item.question}
+                </p>
+
+                <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2 text-xs">
+                  <div className="rounded-lg border border-[#D8E6F3] bg-white px-3 py-2">
+                    <span className="block text-[11px] font-semibold text-[#4B647D]">
+                      Jawabanmu:
+                    </span>
+                    <span className="font-medium text-[#0F2942]">
+                      {item.userAnswer || '(Tidak dijawab)'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-[#99F6E4] bg-white px-3 py-2">
+                    <span className="block text-[11px] font-semibold text-[#0F766E]">
+                      Kunci Jawaban:
+                    </span>
+                    <span className="font-semibold text-[#0F2942]">
+                      {item.correctAnswer}
+                    </span>
+                  </div>
+                </div>
+
+                {item.explanation && (
+                  <p className="rounded-lg bg-white/80 px-3 py-2 text-xs leading-relaxed text-[#4B647D] border border-[#E5EFF8]">
+                    <strong className="text-[#1B4D8E]">Pembahasan: </strong>
+                    {item.explanation}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // STATE 2: Ruang Pengerjaan Kuis (Kunci jawaban tidak ada di client)
+  if (session) {
+    const answeredCount = session.questions.filter(
+      (q) => (answersByQuestionId[q.id] || '').trim().length > 0
+    ).length;
+    const totalCount = session.questions.length;
+    const unansweredCount = totalCount - answeredCount;
+
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        {/* Header Sesi Kuis */}
+        <section className="rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/75 via-white to-[#F0FDFA] p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0D9488]">
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sesi Kuis Terverifikasi</span>
+                </span>
+                {session.singleAttempt && (
+                  <>
+                    <span>·</span>
+                    <span className="text-[#B45309]">Batas 1x Pengerjaan</span>
+                  </>
+                )}
+              </div>
+              <h2 className="mt-1 font-display text-lg sm:text-xl font-bold text-[#0F2942]">
+                {session.quizTitle}
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#4B647D]">
+                Siswa:{' '}
+                <strong className="text-[#1B4D8E]">
+                  {session.studentName}
+                </strong>{' '}
+                · {session.rombelName} ({session.subject} · {session.gradeLevel}
+                )
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] tabular-nums">
+                Terjawab {answeredCount}/{totalCount} · Total{' '}
+                {session.totalMaxScore} poin
+              </span>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleResetToGate}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#4B647D] hover:text-[#0F2942] hover:bg-[#F8FBFE] cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Daftar Soal */}
+        <div className="space-y-4">
+          {session.questions.map((q) => {
+            const currentAnswer = answersByQuestionId[q.id] || '';
+            const isPg = q.type === 'Pilihan Ganda' && q.options.length > 0;
+
+            return (
+              <article
+                key={q.id}
+                className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-3.5 shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg bg-[#E0F2FE] px-2 text-xs font-bold text-[#1B4D8E]">
+                      {q.number}
+                    </span>
+                    <span className="text-xs font-semibold text-[#4B647D]">
+                      {q.type} · {q.difficulty}
+                    </span>
+                  </div>
+                  <span className="rounded-lg border border-[#D8E6F3] bg-[#F8FBFE] px-2.5 py-0.5 text-xs font-semibold text-[#0D9488] tabular-nums">
+                    Bobot: {q.scoreWeight} poin
+                  </span>
+                </div>
+
+                <p className="text-sm sm:text-base font-medium leading-relaxed text-[#0F2942] whitespace-pre-line">
+                  {q.question}
+                </p>
+
+                {isPg ? (
+                  <div className="grid grid-cols-1 gap-2.5 pt-1">
+                    {q.options.map((opt, optIdx) => {
+                      const isSelected = currentAnswer === opt;
+                      return (
+                        <label
+                          key={`${q.id}-opt-${optIdx}`}
+                          className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F2942] font-semibold'
+                              : 'border-[#D8E6F3] bg-[#F8FBFE] text-[#1E3A5F] hover:border-[#0284C7]/60 hover:bg-white'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`question-${q.id}`}
+                            value={opt}
+                            checked={isSelected}
+                            disabled={isSubmitting}
+                            onChange={() => handleSetAnswer(q.id, opt)}
+                            className="h-4 w-4 accent-[#0D9488] shrink-0"
+                          />
+                          <span className="leading-snug">{opt}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor={`short-answer-${q.id}`}
+                      className="block text-xs font-semibold text-[#4B647D]"
+                    >
+                      Jawaban Singkat
+                    </label>
+                    <input
+                      id={`short-answer-${q.id}`}
+                      type="text"
+                      value={currentAnswer}
+                      disabled={isSubmitting}
+                      onChange={(e) => handleSetAnswer(q.id, e.target.value)}
+                      placeholder="Ketik jawaban singkatmu di sini..."
+                      className="mt-1.5 w-full min-h-[46px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3.5 py-2 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+                    />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+
+        {/* Panel Kumpulkan Jawaban */}
+        <section className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-3">
+          {submitError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs sm:text-sm text-[#92400E]"
+            >
+              <AlertCircle
+                className="h-4 w-4 shrink-0 mt-0.5 text-[#B45309]"
+                aria-hidden="true"
+              />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {confirmIncomplete && (
+            <div
+              role="status"
+              className="flex flex-col gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="text-xs sm:text-sm text-[#92400E]">
+                Masih ada <strong>{unansweredCount} soal</strong> yang belum
+                kamu isi. Tetap kumpulkan jawaban sekarang?
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmIncomplete(false)}
+                  className="min-h-[38px] rounded-xl border border-[#FDE68A] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#78350F] hover:bg-[#FEF3C7]/40 cursor-pointer"
+                >
+                  Periksa Lagi
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleSubmitExam(true)}
+                  className="min-h-[38px] rounded-xl bg-[#B45309] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#92400E] cursor-pointer"
+                >
+                  Ya, Kumpulkan Sekarang
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-[#4B647D]">
+              Pastikan semua jawaban sudah diperiksa. Penilaian dilakukan
+              otomatis saat kamu menekan kumpulkan.
+            </p>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void handleSubmitExam(false)}
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#0F766E] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Menilai Jawaban...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>Kumpulkan Jawaban &amp; Lihat Nilai</span>
+                </>
+              )}
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // STATE 1: Gerbang Masuk Ketat Tanpa Token (Pilih Kuis Kelas + Nama Lengkap Terdaftar)
+  return (
+    <section
+      aria-label="Gerbang masuk kuis kelas tanpa token"
+      className="mx-auto max-w-2xl overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xs"
+    >
+      <div className="flex items-center gap-4 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-5 py-5 sm:px-6">
+        <img
+          src={APP_LOGO_SRC}
+          alt="Logo Co-Pilot Kelas Saku"
+          referrerPolicy="no-referrer"
+          className="h-14 w-14 shrink-0 rounded-2xl border border-[#BAE6FD] object-contain bg-white p-1 shadow-xs"
+        />
+        <div>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1B4D8E]">
+            <Lock className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
+            <span>Gerbang Masuk Kuis Kelas SD</span>
+          </div>
+          <h2 className="mt-0.5 font-display text-lg sm:text-xl font-bold text-[#0F2942]">
+            Pilih Kuis Kelas &amp; Konfirmasi Nama
+          </h2>
+          <p className="mt-0.5 text-xs sm:text-sm text-[#4B647D]">
+            Pilih kuis aktif untuk kelasmu, lalu masukkan nama lengkap sesuai
+            daftar resmi yang didaftarkan guru.
+          </p>
+        </div>
+      </div>
+
+      <form onSubmit={handleEnterExam} className="p-5 sm:p-6 space-y-4">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-[#0F2942]">
+              <BookOpenCheck
+                className="h-3.5 w-3.5 text-[#1B4D8E]"
+                aria-hidden="true"
+              />
+              <span>Daftar Kuis Kelas yang Sedang Aktif</span>
+            </span>
+            <button
+              type="button"
+              disabled={isLoadingAssignments}
+              onClick={() => void fetchActiveAssignments()}
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${isLoadingAssignments ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Muat Ulang</span>
+            </button>
+          </div>
+
+          {isLoadingAssignments ? (
+            <div className="flex items-center gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] px-4 py-4 text-xs text-[#4B647D]">
+              <Loader2
+                className="h-4 w-4 animate-spin text-[#0D9488]"
+                aria-hidden="true"
+              />
+              <span>Memuat daftar kuis kelas aktif...</span>
+            </div>
+          ) : loadAssignmentsError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#991B1B]"
+            >
+              <AlertCircle
+                className="h-4 w-4 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span>{loadAssignmentsError}</span>
+            </div>
+          ) : assignments.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] px-4 py-5 text-xs sm:text-sm text-[#4B647D]">
+              Belum ada kuis aktif yang diterbitkan oleh guru untuk kelas
+              manapun. Minta gurumu mengaktifkan kuis di Portal Guru SD terlebih
+              dahulu.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {assignments.map((item) => {
+                const isSelected = selectedAssignmentId === item.assignmentId;
+                return (
+                  <button
+                    key={item.assignmentId}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedAssignmentId(item.assignmentId);
+                      if (gateError) setGateError(null);
+                    }}
+                    className={`flex w-full items-start justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-[#0D9488] bg-[#F0FDFA] shadow-xs'
+                        : 'border-[#D8E6F3] bg-[#F8FBFE] hover:border-[#0284C7]/60 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div
+                        className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                          isSelected
+                            ? 'border-[#99F6E4] bg-white text-[#0D9488]'
+                            : 'border-[#BAE6FD] bg-[#E0F2FE] text-[#1B4D8E]'
+                        }`}
+                      >
+                        <GraduationCap
+                          className="h-4 w-4"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm font-bold text-[#0F2942]">
+                            {item.quizTitle}
+                          </span>
+                          <span className="rounded-md bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-semibold text-[#1B4D8E]">
+                            {item.rombelName}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#4B647D]">
+                          {item.subject} · {item.gradeLevel} ·{' '}
+                          {item.questionCount} soal · Total {item.totalMaxScore}{' '}
+                          poin ·{' '}
+                          {item.singleAttempt
+                            ? 'Batas 1x pengerjaan'
+                            : 'Boleh ulang'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 pt-1">
+                      <span
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded-full border ${
+                          isSelected
+                            ? 'border-[#0D9488] bg-[#0D9488] text-white'
+                            : 'border-[#BFD7ED] bg-white'
+                        }`}
+                      >
+                        {isSelected && (
+                          <CheckCircle2
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label
+            htmlFor="exam-student-name"
+            className="flex items-center gap-1.5 text-xs font-bold text-[#0F2942]"
+          >
+            <UserCheck
+              className="h-3.5 w-3.5 text-[#0D9488]"
+              aria-hidden="true"
+            />
+            <span>Nama Lengkap Siswa (sesuai daftar kelas)</span>
+          </label>
+          <input
+            id="exam-student-name"
+            type="text"
+            required
+            value={nameInput}
+            onChange={(e) => {
+              setNameInput(e.target.value);
+              if (gateError) setGateError(null);
+            }}
+            placeholder="Ketik nama lengkapmu persis seperti yang didaftarkan guru..."
+            className="mt-1.5 w-full min-h-[48px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-4 py-2.5 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+          />
+        </div>
+
+        {gateError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs sm:text-sm font-medium text-[#991B1B]"
+          >
+            <AlertCircle
+              className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]"
+              aria-hidden="true"
+            />
+            <span>{gateError}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={
+            isEntering || isLoadingAssignments || assignments.length === 0
+          }
+          className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#0F766E] disabled:opacity-60 transition-colors cursor-pointer"
+        >
+          {isEntering ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>Memeriksa Daftar Siswa Kelas...</span>
+            </>
+          ) : (
+            <>
+              <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+              <span>Verifikasi Nama &amp; Mulai Kuis</span>
+            </>
+          )}
+        </button>
+
+        <div className="rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-4 py-3 text-xs text-[#4B647D] flex items-start gap-2">
+          <ShieldCheck
+            className="h-4 w-4 shrink-0 mt-0.5 text-[#0D9488]"
+            aria-hidden="true"
+          />
+          <span>
+            Soal kuis terbuka otomatis setelah namamu terverifikasi pada daftar
+            resmi kelas tersebut di server. Nilai dihitung otomatis saat jawaban
+            dikumpulkan.
+          </span>
+        </div>
+      </form>
+    </section>
+  );
+}

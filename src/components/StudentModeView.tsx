@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   GraduationCap,
   Loader2,
   RotateCcw,
@@ -29,6 +30,7 @@ import type {
 } from '../types/kelasSaku';
 import { APP_LOGO_SRC } from './PWAInstallButton';
 import { SafeFormattedText } from './SafeFormattedText';
+import { StudentExamView } from './student/StudentExamView';
 
 interface StudentModeViewProps {
   materi: MateriGuru;
@@ -36,6 +38,8 @@ interface StudentModeViewProps {
   selectedRombel: Rombel | null;
   confirmedStudentName: string | null;
   isLoadingRombels?: boolean;
+  activeTab?: 'belajar' | 'kuis';
+  onChangeTab?: (tab: 'belajar' | 'kuis') => void;
   onConfirmStudentIdentity: (rombel: Rombel, studentName: string) => void;
   onResetStudentIdentity: () => void;
   messages: StudentChatMessage[];
@@ -52,12 +56,21 @@ export function StudentModeView({
   selectedRombel,
   confirmedStudentName,
   isLoadingRombels = false,
+  activeTab: controlledTab,
+  onChangeTab,
   onConfirmStudentIdentity,
   onResetStudentIdentity,
   messages,
   onAppendMessages,
   onResetChat,
 }: StudentModeViewProps) {
+  const [internalTab, setInternalTab] = useState<'belajar' | 'kuis'>('belajar');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (next: 'belajar' | 'kuis') => {
+    setInternalTab(next);
+    onChangeTab?.(next);
+  };
+
   const [expandedRombelId, setExpandedRombelId] = useState<string>(
     selectedRombel?.id || rombels[0]?.id || ''
   );
@@ -210,13 +223,64 @@ export function StudentModeView({
     'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
   ];
 
+  const studentTabSwitcher = (
+    <div
+      role="tablist"
+      aria-label="Pilihan aktivitas belajar siswa"
+      className="mx-auto mb-5 flex max-w-md rounded-2xl border border-[#CFE2F3] bg-white p-1.5 shadow-xs"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'belajar'}
+        onClick={() => setActiveTab('belajar')}
+        className={`flex flex-1 min-h-[42px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+          activeTab === 'belajar'
+            ? 'bg-[#1B4D8E] text-white shadow-xs'
+            : 'text-[#4B647D] hover:text-[#1B4D8E]'
+        }`}
+      >
+        <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>Belajar &amp; Tanya Saku</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === 'kuis'}
+        onClick={() => setActiveTab('kuis')}
+        className={`flex flex-1 min-h-[42px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+          activeTab === 'kuis'
+            ? 'bg-[#0D9488] text-white shadow-xs'
+            : 'text-[#4B647D] hover:text-[#0D9488]'
+        }`}
+      >
+        <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>Kerjakan Kuis</span>
+      </button>
+    </div>
+  );
+
   // Gerbang pilih kelas (rombel) berbaris ke bawah + konfirmasi nama mandiri di dalam menu rombel
+  if (activeTab === 'kuis') {
+    return (
+      <div>
+        {studentTabSwitcher}
+        <StudentExamView
+          defaultStudentName={confirmedStudentName}
+          defaultRombelId={selectedRombel?.id}
+        />
+      </div>
+    );
+  }
+
   if (!confirmedStudentName || !selectedRombel) {
     return (
-      <section
-        aria-label="Pilih kelas dan konfirmasi nama siswa"
-        className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xs"
-      >
+      <div>
+        {studentTabSwitcher}
+        <section
+          aria-label="Pilih kelas dan konfirmasi nama siswa"
+          className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xs"
+        >
         <div className="flex items-center gap-4 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-5 py-5 sm:px-6">
           <img
             src={APP_LOGO_SRC}
@@ -384,12 +448,14 @@ export function StudentModeView({
             </div>
           )}
         </div>
-      </section>
+        </section>
+      </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {studentTabSwitcher}
       {/* Bar Identitas Siswa Terkonfirmasi */}
       <div className="flex flex-col gap-2.5 rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/70 via-[#F0FDFA] to-[#FEF3C7]/55 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#0F2942]">

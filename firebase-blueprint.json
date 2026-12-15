@@ -299,7 +299,7 @@
     },
     "RombelStudent": {
       "title": "RombelStudent",
-      "description": "Nama siswa yang didaftarkan oleh guru pada rombel tertentu untuk konfirmasi identitas di Ruang Belajar Siswa.",
+      "description": "Daftar nama siswa resmi (whitelist) pada rombel tertentu.",
       "type": "object",
       "properties": {
         "rombelId": {
@@ -330,6 +330,302 @@
         "ownerUid",
         "createdAt"
       ]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Bank soal kuis SD beserta kunci jawaban, pembahasan, dan bobot skor per soal (khusus guru).",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["manual", "materi_ai"]
+        },
+        "questions": {
+          "type": "array",
+          "description": "Daftar 1-30 butir soal lengkap dengan kunci jawaban dan bobot skor."
+        },
+        "totalMaxScore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "title",
+        "subject",
+        "gradeLevel",
+        "sourceType",
+        "questions",
+        "totalMaxScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamAssignment": {
+      "title": "ExamAssignment",
+      "description": "Penerbitan paket kuis yang terikat ke rombel tertentu tanpa kode token dan tanpa soal/kunci jawaban.",
+      "type": "object",
+      "properties": {
+        "assignmentId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "rombelId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rombelName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quizId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "quizTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "gradeLevel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "singleAttempt": {
+          "type": "boolean"
+        },
+        "questionCount": {
+          "type": "number"
+        },
+        "totalMaxScore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "assignmentId",
+        "ownerUid",
+        "ownerName",
+        "rombelId",
+        "rombelName",
+        "quizId",
+        "quizTitle",
+        "subject",
+        "gradeLevel",
+        "active",
+        "singleAttempt",
+        "questionCount",
+        "totalMaxScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamAnswerVault": {
+      "title": "ExamAnswerVault",
+      "description": "Brankas soal dan kunci jawaban per penerbitan kuis yang hanya diakses backend/Worker menggunakan ID HMAC-SHA256.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignmentId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "quizId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "publicQuestions": {
+          "type": "array",
+          "description": "Daftar soal tanpa kunci jawaban yang hanya dikirim backend setelah nama siswa lolos verifikasi."
+        },
+        "answers": {
+          "type": "array"
+        },
+        "totalMaxScore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "assignmentId",
+        "quizId",
+        "publicQuestions",
+        "answers",
+        "totalMaxScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamAttemptLock": {
+      "title": "ExamAttemptLock",
+      "description": "Penanda 1x pengerjaan ujian tanpa PII yang mencegah submit ulang oleh siswa yang sama.",
+      "type": "object",
+      "properties": {
+        "assignmentId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "rombelId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "assignmentId",
+        "rombelId",
+        "createdAt"
+      ]
+    },
+    "ExamSubmission": {
+      "title": "ExamSubmission",
+      "description": "Rekap hasil pengerjaan dan nilai otomatis siswa yang hanya dapat dibaca oleh guru pemilik atau inisiator.",
+      "type": "object",
+      "properties": {
+        "assignmentId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rombelId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rombelName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quizId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "quizTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "totalScore": {
+          "type": "number"
+        },
+        "maxScore": {
+          "type": "number"
+        },
+        "percentage": {
+          "type": "number"
+        },
+        "correctCount": {
+          "type": "number"
+        },
+        "totalQuestions": {
+          "type": "number"
+        },
+        "answers": {
+          "type": "array"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "assignmentId",
+        "ownerUid",
+        "rombelId",
+        "rombelName",
+        "quizId",
+        "quizTitle",
+        "studentId",
+        "studentName",
+        "totalScore",
+        "maxScore",
+        "percentage",
+        "correctCount",
+        "totalQuestions",
+        "answers",
+        "submittedAt"
+      ]
     }
   },
   "firestore": {
@@ -355,7 +651,27 @@
     },
     "/rombels/{rombelId}/students/{studentId}": {
       "schema": { "$ref": "#/entities/RombelStudent" },
-      "description": "Menyimpan daftar nama siswa yang terdaftar pada masing-masing rombel."
+      "description": "Menyimpan daftar nama siswa resmi (whitelist) pada masing-masing rombel."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Bank soal kuis beserta kunci jawaban dan bobot skor khusus guru."
+    },
+    "/examAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/ExamAssignment" },
+      "description": "Penerbitan kuis aktif per kelas/rombel tanpa kode token dan tanpa kunci jawaban."
+    },
+    "/examAnswerVaults/{vaultId}": {
+      "schema": { "$ref": "#/entities/ExamAnswerVault" },
+      "description": "Soal dan kunci jawaban terisolasi per penerbitan kuis untuk validasi dan penilaian di backend/Worker."
+    },
+    "/examAttemptLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/ExamAttemptLock" },
+      "description": "Kunci anti-duplikasi untuk kuis mode 1x pengerjaan."
+    },
+    "/examSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ExamSubmission" },
+      "description": "Rekap nilai siswa yang dinilai otomatis oleh backend/Worker."
     }
   }
 }

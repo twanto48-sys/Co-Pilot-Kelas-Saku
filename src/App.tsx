@@ -73,6 +73,7 @@ function detectInitialPortalView(): AppMode {
 
 export default function App() {
   const [portalView, setPortalView] = useState<AppMode>(detectInitialPortalView);
+  const [studentTab, setStudentTab] = useState<'belajar' | 'kuis'>('belajar');
   const [materi, setMateri] = useState<MateriGuru>(PRESET_MATERI_GURU[0]);
   const [messages, setMessages] = useState<StudentChatMessage[]>([
     INITIAL_WELCOME_MESSAGE,
@@ -425,6 +426,8 @@ export default function App() {
         portalView={portalView}
         isAuthorizedTeacher={isAuthorizedTeacher}
         teacherLabel={headerTeacherLabel}
+        studentTab={studentTab}
+        onSelectStudentTab={setStudentTab}
         onResetStudentChat={handleResetChat}
         onEnterGuruPortal={handleEnterGuruPortal}
         onLockToStudentMode={handleLockToStudentMode}
@@ -484,6 +487,8 @@ export default function App() {
                 selectedRombel={selectedRombel}
                 confirmedStudentName={confirmedStudentName}
                 isLoadingRombels={isLoadingRombels}
+                activeTab={studentTab}
+                onChangeTab={setStudentTab}
                 onConfirmStudentIdentity={handleConfirmStudentIdentity}
                 onResetStudentIdentity={handleResetStudentIdentity}
                 messages={messages}

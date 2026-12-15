@@ -4,6 +4,13 @@ import {
   handleQuizGeneration,
   handleStudentChat,
 } from '../backend/geminiKelasSaku';
+import {
+  handleCreateExamAssignment,
+  handleDeleteExamAssignment,
+  handleStudentEnterExam,
+  handleStudentSubmitExam,
+  handleUpdateExamAssignment,
+} from '../backend/examService';
 
 interface AssetsBinding {
   fetch(request: Request): Promise<Response>;
@@ -12,6 +19,7 @@ interface AssetsBinding {
 export interface Env {
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  EXAM_SIGNING_SECRET?: string;
   ASSETS: AssetsBinding;
 }
 
@@ -25,7 +33,9 @@ function jsonResponse(status: number, body: Record<string, unknown>): Response {
   });
 }
 
-async function readJsonBody(request: Request): Promise<{ ok: true; data: unknown } | { ok: false }> {
+async function readJsonBody(
+  request: Request
+): Promise<{ ok: true; data: unknown } | { ok: false }> {
   try {
     const data = await request.json();
     return { ok: true, data };
@@ -44,8 +54,8 @@ export default {
         return new Response(null, {
           status: 204,
           headers: {
-            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type',
+            'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           },
         });
       }
@@ -53,6 +63,39 @@ export default {
       if (pathname === '/api/health' && request.method === 'GET') {
         const result = handleHealthCheck(env, 'cloudflare-workers');
         return jsonResponse(result.status, result.body);
+      }
+
+      if (pathname.startsWith('/api/guru/assignments/')) {
+        const assignmentId = decodeURIComponent(
+          pathname.slice('/api/guru/assignments/'.length)
+        );
+        const authHeader = request.headers.get('Authorization');
+
+        if (request.method === 'PATCH') {
+          const parsedBody = await readJsonBody(request);
+          if (!parsedBody.ok) {
+            return jsonResponse(400, {
+              code: 'INVALID_JSON',
+              error: 'Format permintaan JSON tidak valid.',
+            });
+          }
+          const result = await handleUpdateExamAssignment(
+            authHeader,
+            assignmentId,
+            parsedBody.data,
+            env
+          );
+          return jsonResponse(result.status, result.body);
+        }
+
+        if (request.method === 'DELETE') {
+          const result = await handleDeleteExamAssignment(
+            authHeader,
+            assignmentId,
+            env
+          );
+          return jsonResponse(result.status, result.body);
+        }
       }
 
       if (request.method === 'POST') {
@@ -76,6 +119,25 @@ export default {
 
         if (pathname === '/api/guru/kuis') {
           const result = await handleQuizGeneration(parsedBody.data, env);
+          return jsonResponse(result.status, result.body);
+        }
+
+        if (pathname === '/api/guru/assignments') {
+          const result = await handleCreateExamAssignment(
+            request.headers.get('Authorization'),
+            parsedBody.data,
+            env
+          );
+          return jsonResponse(result.status, result.body);
+        }
+
+        if (pathname === '/api/ujian/masuk') {
+          const result = await handleStudentEnterExam(parsedBody.data, env);
+          return jsonResponse(result.status, result.body);
+        }
+
+        if (pathname === '/api/ujian/submit') {
+          const result = await handleStudentSubmitExam(parsedBody.data, env);
           return jsonResponse(result.status, result.body);
         }
       }

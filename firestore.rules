@@ -31,6 +31,12 @@ service cloud.firestore {
         id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidVaultId(id) {
+      return id is string &&
+        id.size() == 64 &&
+        id.matches('^[a-f0-9]{64}$');
+    }
+
     function isValidEmailDocId(id) {
       return id is string &&
         id.size() >= 5 &&
@@ -293,6 +299,260 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidQuiz(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'ownerName',
+          'title',
+          'subject',
+          'gradeLevel',
+          'sourceType',
+          'questions',
+          'totalMaxScore',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'ownerName',
+          'title',
+          'subject',
+          'gradeLevel',
+          'sourceType',
+          'questions',
+          'totalMaxScore',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.ownerName is string &&
+        data.ownerName.size() >= 1 &&
+        data.ownerName.size() <= 80 &&
+        data.title is string &&
+        data.title.size() >= 2 &&
+        data.title.size() <= 140 &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 60 &&
+        data.gradeLevel is string &&
+        data.gradeLevel.size() >= 2 &&
+        data.gradeLevel.size() <= 40 &&
+        data.sourceType in ['manual', 'materi_ai'] &&
+        data.questions is list &&
+        data.questions.size() >= 1 &&
+        data.questions.size() <= 30 &&
+        data.questions[0] is map &&
+        data.totalMaxScore is number &&
+        data.totalMaxScore >= 1 &&
+        data.totalMaxScore <= 3000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExamAssignment(data, assignmentId) {
+      return data.keys().hasAll([
+          'assignmentId',
+          'ownerUid',
+          'ownerName',
+          'rombelId',
+          'rombelName',
+          'quizId',
+          'quizTitle',
+          'subject',
+          'gradeLevel',
+          'active',
+          'singleAttempt',
+          'questionCount',
+          'totalMaxScore',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'assignmentId',
+          'ownerUid',
+          'ownerName',
+          'rombelId',
+          'rombelName',
+          'quizId',
+          'quizTitle',
+          'subject',
+          'gradeLevel',
+          'active',
+          'singleAttempt',
+          'questionCount',
+          'totalMaxScore',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.assignmentId is string &&
+        data.assignmentId == assignmentId &&
+        isValidId(data.assignmentId) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.ownerName is string &&
+        data.ownerName.size() >= 1 &&
+        data.ownerName.size() <= 80 &&
+        data.rombelId is string &&
+        isValidId(data.rombelId) &&
+        data.rombelName is string &&
+        data.rombelName.size() >= 2 &&
+        data.rombelName.size() <= 60 &&
+        data.quizId is string &&
+        isValidId(data.quizId) &&
+        data.quizTitle is string &&
+        data.quizTitle.size() >= 2 &&
+        data.quizTitle.size() <= 140 &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 60 &&
+        data.gradeLevel is string &&
+        data.gradeLevel.size() >= 2 &&
+        data.gradeLevel.size() <= 40 &&
+        data.active is bool &&
+        data.singleAttempt is bool &&
+        data.questionCount is number &&
+        data.questionCount >= 1 &&
+        data.questionCount <= 30 &&
+        data.totalMaxScore is number &&
+        data.totalMaxScore >= 1 &&
+        data.totalMaxScore <= 3000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExamAnswerVault(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'assignmentId',
+          'quizId',
+          'publicQuestions',
+          'answers',
+          'totalMaxScore',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'assignmentId',
+          'quizId',
+          'publicQuestions',
+          'answers',
+          'totalMaxScore',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.assignmentId is string &&
+        isValidId(data.assignmentId) &&
+        data.quizId is string &&
+        isValidId(data.quizId) &&
+        data.publicQuestions is list &&
+        data.publicQuestions.size() >= 1 &&
+        data.publicQuestions.size() <= 30 &&
+        data.publicQuestions[0] is map &&
+        data.answers is list &&
+        data.answers.size() >= 1 &&
+        data.answers.size() <= 30 &&
+        data.answers[0] is map &&
+        data.totalMaxScore is number &&
+        data.totalMaxScore >= 1 &&
+        data.totalMaxScore <= 3000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttemptLock(data) {
+      return data.keys().hasAll(['assignmentId', 'rombelId', 'createdAt']) &&
+        data.keys().hasOnly(['assignmentId', 'rombelId', 'createdAt']) &&
+        data.assignmentId is string &&
+        isValidId(data.assignmentId) &&
+        data.rombelId is string &&
+        isValidId(data.rombelId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExamSubmission(data) {
+      return data.keys().hasAll([
+          'assignmentId',
+          'ownerUid',
+          'rombelId',
+          'rombelName',
+          'quizId',
+          'quizTitle',
+          'studentId',
+          'studentName',
+          'totalScore',
+          'maxScore',
+          'percentage',
+          'correctCount',
+          'totalQuestions',
+          'answers',
+          'submittedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'assignmentId',
+          'ownerUid',
+          'rombelId',
+          'rombelName',
+          'quizId',
+          'quizTitle',
+          'studentId',
+          'studentName',
+          'totalScore',
+          'maxScore',
+          'percentage',
+          'correctCount',
+          'totalQuestions',
+          'answers',
+          'submittedAt'
+        ]) &&
+        data.assignmentId is string &&
+        isValidId(data.assignmentId) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.rombelId is string &&
+        isValidId(data.rombelId) &&
+        data.rombelName is string &&
+        data.rombelName.size() >= 2 &&
+        data.rombelName.size() <= 60 &&
+        data.quizId is string &&
+        isValidId(data.quizId) &&
+        data.quizTitle is string &&
+        data.quizTitle.size() >= 2 &&
+        data.quizTitle.size() <= 140 &&
+        data.studentId is string &&
+        isValidId(data.studentId) &&
+        data.studentName is string &&
+        data.studentName.size() >= 2 &&
+        data.studentName.size() <= 80 &&
+        data.totalScore is number &&
+        data.totalScore >= 0 &&
+        data.maxScore is number &&
+        data.maxScore >= 1 &&
+        data.maxScore <= 3000 &&
+        data.totalScore <= data.maxScore &&
+        data.percentage is number &&
+        data.percentage >= 0 &&
+        data.percentage <= 100 &&
+        data.correctCount is number &&
+        data.correctCount >= 0 &&
+        data.totalQuestions is number &&
+        data.totalQuestions >= 1 &&
+        data.totalQuestions <= 30 &&
+        data.correctCount <= data.totalQuestions &&
+        data.answers is list &&
+        data.answers.size() >= 1 &&
+        data.answers.size() <= 30 &&
+        data.answers[0] is map &&
+        data.submittedAt is timestamp;
+    }
+
     // Teacher Access RBAC collection (PII isolated to owner & initiator)
     match /teacherAccess/{emailId} {
       allow get: if isInisiator() || (
@@ -418,7 +678,7 @@ service cloud.firestore {
         get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass.lower() == rombelName.lower();
     }
 
-    // Rombel / Kelas SD dan daftar siswa (dibaca siswa saat masuk belajar, dikelola oleh guru kelas terkait / pemilik / inisiator)
+    // Rombel / Kelas SD dan daftar siswa resmi (whitelist)
     match /rombels/{rombelId} {
       allow get: if isValidId(rombelId);
       allow list: if true;
@@ -471,6 +731,161 @@ service cloud.firestore {
           (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
           isAuthorizedTeacher();
       }
+    }
+
+    // Bank Soal & Kunci Jawaban (HANYA Guru Pemilik atau Inisiator)
+    match /quizzes/{quizId} {
+      allow get: if isVerifiedAuth() &&
+        isValidId(quizId) &&
+        isAuthorizedTeacher() &&
+        (isInisiator() || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedAuth() &&
+        isAuthorizedTeacher() &&
+        (isInisiator() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedAuth() &&
+        isValidId(quizId) &&
+        isValidQuiz(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAuthorizedTeacher();
+      allow update: if isVerifiedAuth() &&
+        isValidId(quizId) &&
+        isValidQuiz(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'subject',
+          'gradeLevel',
+          'sourceType',
+          'questions',
+          'totalMaxScore',
+          'updatedAt'
+        ]) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
+      allow delete: if isVerifiedAuth() &&
+        isValidId(quizId) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
+    }
+
+    // Penerbitan Kuis per Kelas/Rombel (tanpa kode token, tanpa soal, tanpa kunci jawaban)
+    match /examAssignments/{assignmentId} {
+      allow get: if isValidId(assignmentId);
+      allow list: if true;
+      allow create: if isVerifiedAuth() &&
+        isValidId(assignmentId) &&
+        isValidExamAssignment(incoming(), assignmentId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/rombels/$(incoming().rombelId)) &&
+        exists(/databases/$(database)/documents/quizzes/$(incoming().quizId)) &&
+        isAuthorizedTeacher();
+      allow update: if isVerifiedAuth() &&
+        isValidId(assignmentId) &&
+        isValidExamAssignment(incoming(), assignmentId) &&
+        incoming().assignmentId == existing().assignmentId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'rombelId',
+          'rombelName',
+          'quizId',
+          'quizTitle',
+          'subject',
+          'gradeLevel',
+          'active',
+          'singleAttempt',
+          'questionCount',
+          'totalMaxScore',
+          'updatedAt'
+        ]) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
+      allow delete: if isVerifiedAuth() &&
+        isValidId(assignmentId) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
+    }
+
+    // Brankas Soal & Kunci Jawaban (ID HMAC-SHA256 64-hex yang tidak dapat di-list)
+    match /examAnswerVaults/{vaultId} {
+      allow get: if isValidVaultId(vaultId);
+      allow list: if false;
+      allow create: if isVerifiedAuth() &&
+        isValidVaultId(vaultId) &&
+        isValidExamAnswerVault(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/quizzes/$(incoming().quizId)) &&
+        isAuthorizedTeacher();
+      allow update: if isVerifiedAuth() &&
+        isValidVaultId(vaultId) &&
+        isValidExamAnswerVault(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'assignmentId',
+          'quizId',
+          'publicQuestions',
+          'answers',
+          'totalMaxScore',
+          'updatedAt'
+        ]) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
+      allow delete: if isVerifiedAuth() &&
+        isValidVaultId(vaultId) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
+    }
+
+    // Kunci Anti-Duplikasi 1x Pengerjaan (tanpa PII, ID HMAC-SHA256 64-hex)
+    match /examAttemptLocks/{lockId} {
+      allow get: if isValidVaultId(lockId);
+      allow list: if false;
+      allow create: if isValidVaultId(lockId) &&
+        isValidAttemptLock(incoming()) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)) &&
+        get(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)).data.active == true &&
+        get(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)).data.rombelId == incoming().rombelId;
+      allow update: if false;
+      allow delete: if isVerifiedAuth() &&
+        isValidVaultId(lockId) &&
+        isAuthorizedTeacher();
+    }
+
+    // Rekap Nilai Siswa (hanya dapat dibaca guru pemilik kuis atau inisiator)
+    match /examSubmissions/{submissionId} {
+      allow get: if isVerifiedAuth() &&
+        isValidId(submissionId) &&
+        isAuthorizedTeacher() &&
+        (isInisiator() || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedAuth() &&
+        isAuthorizedTeacher() &&
+        (isInisiator() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(submissionId) &&
+        isValidExamSubmission(incoming()) &&
+        incoming().submittedAt == request.time &&
+        exists(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)) &&
+        get(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)).data.active == true &&
+        get(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)).data.rombelId == incoming().rombelId &&
+        get(/databases/$(database)/documents/examAssignments/$(incoming().assignmentId)).data.ownerUid == incoming().ownerUid &&
+        exists(/databases/$(database)/documents/rombels/$(incoming().rombelId)/students/$(incoming().studentId)) &&
+        get(/databases/$(database)/documents/rombels/$(incoming().rombelId)/students/$(incoming().studentId)).data.studentName == incoming().studentName;
+      allow update: if false;
+      allow delete: if isVerifiedAuth() &&
+        isValidId(submissionId) &&
+        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        isAuthorizedTeacher();
     }
   }
 }

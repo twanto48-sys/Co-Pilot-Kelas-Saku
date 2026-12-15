@@ -15,9 +15,13 @@ import {
 import { GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, db, googleProvider } from '../firebase';
 import type {
+  ExamAssignmentRecord,
+  ExamSubmissionRecord,
   MateriGuru,
   Rombel,
   RombelStudent,
+  SavedQuiz,
+  SavedQuizQuestion,
   StudentErrorLog,
   TeacherAccessRecord,
   TeacherRole,
@@ -598,4 +602,222 @@ export async function ensureRombelForTeacherAccess(payload: {
     materialContent: payload.defaultMateri.content,
   });
 }
+
+function getTimestampMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'object' && 'toMillis' in ts && typeof (ts as { toMillis?: unknown }).toMillis === 'function') {
+    return Number((ts as { toMillis: () => number }).toMillis()) || 0;
+  }
+  if (typeof ts === 'object' && 'seconds' in ts) {
+    return Number((ts as { seconds?: unknown }).seconds || 0) * 1000;
+  }
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+function normalizeQuizQuestionsForSave(
+  questions: SavedQuizQuestion[]
+): { sanitized: SavedQuizQuestion[]; totalMaxScore: number } {
+  let totalMaxScore = 0;
+  const sanitized = questions.slice(0, 30).map((q, idx) => {
+    const number = idx + 1;
+    const weight =
+      Number.isFinite(q.scoreWeight) && q.scoreWeight >= 1 && q.scoreWeight <= 100
+        ? Math.round(q.scoreWeight)
+        : 10;
+    totalMaxScore += weight;
+
+    const cleanOptions =
+      q.type === 'Pilihan Ganda'
+        ? (q.options || [])
+            .map((opt) => opt.trim())
+            .filter(Boolean)
+            .slice(0, 6)
+        : [];
+
+    return {
+      id: (q.id || `q-${number}-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || `q-${number}`,
+      number,
+      difficulty: (q.difficulty || 'Sedang').trim().slice(0, 30),
+      type: q.type === 'Isian Singkat' ? ('Isian Singkat' as const) : ('Pilihan Ganda' as const),
+      question: q.question.trim().slice(0, 1000),
+      options: cleanOptions,
+      answerKey: q.answerKey.trim().slice(0, 300),
+      explanation: (q.explanation || 'Sesuai materi guru.').trim().slice(0, 500),
+      scoreWeight: weight,
+    };
+  });
+
+  return { sanitized, totalMaxScore };
+}
+
+export async function listQuizzes(
+  ownerUid: string,
+  isInisiator: boolean
+): Promise<SavedQuiz[]> {
+  const path = 'quizzes';
+  try {
+    const q = isInisiator
+      ? query(collection(db, path), limit(100))
+      : query(collection(db, path), where('ownerUid', '==', ownerUid), limit(60));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<SavedQuiz, 'id'>),
+    }));
+    items.sort(
+      (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveQuizToBank(payload: {
+  quizId?: string;
+  ownerUid: string;
+  ownerName: string;
+  title: string;
+  subject: string;
+  gradeLevel: string;
+  sourceType: 'manual' | 'materi_ai';
+  questions: SavedQuizQuestion[];
+}): Promise<string> {
+  const quizId = payload.quizId?.trim() || `quiz-${Date.now()}`;
+  const path = `quizzes/${quizId}`;
+  const { sanitized, totalMaxScore } = normalizeQuizQuestionsForSave(
+    payload.questions
+  );
+
+  if (sanitized.length === 0) {
+    throw new Error('Tambahkan minimal 1 butir soal sebelum menyimpan ke bank soal.');
+  }
+
+  try {
+    const docRef = doc(db, 'quizzes', quizId);
+    const existing = payload.quizId ? await getDoc(docRef) : null;
+
+    if (existing && existing.exists()) {
+      await updateDoc(docRef, {
+        title: payload.title.trim().slice(0, 140),
+        subject: payload.subject.trim().slice(0, 60),
+        gradeLevel: payload.gradeLevel.trim().slice(0, 40),
+        sourceType: payload.sourceType,
+        questions: sanitized,
+        totalMaxScore,
+        updatedAt: serverTimestamp(),
+      });
+      return quizId;
+    }
+
+    await setDoc(docRef, {
+      ownerUid: payload.ownerUid,
+      ownerName: payload.ownerName.trim().slice(0, 80) || 'Guru SD',
+      title: payload.title.trim().slice(0, 140),
+      subject: payload.subject.trim().slice(0, 60),
+      gradeLevel: payload.gradeLevel.trim().slice(0, 40),
+      sourceType: payload.sourceType,
+      questions: sanitized,
+      totalMaxScore,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return quizId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteQuizFromBank(quizId: string): Promise<void> {
+  const path = `quizzes/${quizId}`;
+  try {
+    await deleteDoc(doc(db, 'quizzes', quizId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function listExamAssignments(
+  ownerUid: string,
+  isInisiator: boolean
+): Promise<ExamAssignmentRecord[]> {
+  const path = 'examAssignments';
+  try {
+    const q = isInisiator
+      ? query(collection(db, path), limit(100))
+      : query(collection(db, path), where('ownerUid', '==', ownerUid), limit(60));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ExamAssignmentRecord, 'id'>),
+    }));
+    items.sort(
+      (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function listActiveExamAssignments(): Promise<
+  ExamAssignmentRecord[]
+> {
+  const path = 'examAssignments';
+  try {
+    const q = query(
+      collection(db, path),
+      where('active', '==', true),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ExamAssignmentRecord, 'id'>),
+    }));
+    items.sort(
+      (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function listExamSubmissions(
+  ownerUid: string,
+  isInisiator: boolean
+): Promise<ExamSubmissionRecord[]> {
+  const path = 'examSubmissions';
+  try {
+    const q = isInisiator
+      ? query(collection(db, path), limit(200))
+      : query(collection(db, path), where('ownerUid', '==', ownerUid), limit(200));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ExamSubmissionRecord, 'id'>),
+    }));
+    items.sort(
+      (a, b) => getTimestampMillis(b.submittedAt) - getTimestampMillis(a.submittedAt)
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deleteExamSubmission(submissionId: string): Promise<void> {
+  const path = `examSubmissions/${submissionId}`;
+  try {
+    await deleteDoc(doc(db, 'examSubmissions', submissionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

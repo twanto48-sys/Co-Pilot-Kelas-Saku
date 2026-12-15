@@ -92,6 +92,7 @@ export type QuizDifficulty = 'Mudah' | 'Sedang' | 'Tantangan';
 export type QuizQuestionType = 'Pilihan Ganda' | 'Isian Singkat' | 'Campuran';
 
 export interface QuizQuestionItem {
+  id?: string;
   number: number;
   difficulty: QuizDifficulty | string;
   type: 'Pilihan Ganda' | 'Isian Singkat' | string;
@@ -99,9 +100,134 @@ export interface QuizQuestionItem {
   options: string[];
   answerKey: string;
   explanation: string;
+  scoreWeight?: number;
 }
 
 export interface QuizGenerationResult {
   quizTitle: string;
   questions: QuizQuestionItem[];
+}
+
+export interface SavedQuizQuestion {
+  id: string;
+  number: number;
+  difficulty: QuizDifficulty | string;
+  type: 'Pilihan Ganda' | 'Isian Singkat';
+  question: string;
+  options: string[];
+  answerKey: string;
+  explanation: string;
+  scoreWeight: number;
+}
+
+export interface SavedQuiz {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  title: string;
+  subject: string;
+  gradeLevel: string;
+  sourceType: 'manual' | 'materi_ai';
+  questions: SavedQuizQuestion[];
+  totalMaxScore: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicExamQuestion {
+  id: string;
+  number: number;
+  difficulty: string;
+  type: 'Pilihan Ganda' | 'Isian Singkat' | string;
+  question: string;
+  options: string[];
+  scoreWeight: number;
+}
+
+export interface ExamAssignmentRecord {
+  id: string;
+  assignmentId: string;
+  ownerUid: string;
+  ownerName: string;
+  rombelId: string;
+  rombelName: string;
+  quizId: string;
+  quizTitle: string;
+  subject: string;
+  gradeLevel: string;
+  active: boolean;
+  singleAttempt: boolean;
+  questionCount: number;
+  totalMaxScore: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ExamSubmissionAnswerItem {
+  questionId: string;
+  number: number;
+  userAnswer: string;
+  isCorrect: boolean;
+  earnedScore: number;
+  maxScore: number;
+}
+
+export interface ExamSubmissionRecord {
+  id: string;
+  assignmentId: string;
+  ownerUid: string;
+  rombelId: string;
+  rombelName: string;
+  quizId: string;
+  quizTitle: string;
+  studentId: string;
+  studentName: string;
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  correctCount: number;
+  totalQuestions: number;
+  answers: ExamSubmissionAnswerItem[];
+  submittedAt?: unknown;
+}
+
+export interface StudentExamSession {
+  assignmentId: string;
+  rombelId: string;
+  rombelName: string;
+  quizId: string;
+  quizTitle: string;
+  subject: string;
+  gradeLevel: string;
+  studentId: string;
+  studentName: string;
+  singleAttempt: boolean;
+  totalMaxScore: number;
+  questions: PublicExamQuestion[];
+}
+
+export interface StudentExamGradedQuestionResult {
+  questionId: string;
+  number: number;
+  question: string;
+  userAnswer: string;
+  isCorrect: boolean;
+  earnedScore: number;
+  maxScore: number;
+  correctAnswer: string;
+  explanation: string;
+}
+
+export interface StudentExamSubmitResult {
+  submissionId: string;
+  assignmentId: string;
+  rombelName: string;
+  quizTitle: string;
+  studentName: string;
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  correctCount: number;
+  totalQuestions: number;
+  results: StudentExamGradedQuestionResult[];
 }

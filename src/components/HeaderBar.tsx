@@ -6,6 +6,8 @@ interface HeaderBarProps {
   portalView: AppMode;
   isAuthorizedTeacher: boolean;
   teacherLabel: string | null;
+  studentTab?: 'belajar' | 'kuis';
+  onSelectStudentTab?: (tab: 'belajar' | 'kuis') => void;
   onResetStudentChat: () => void;
   onEnterGuruPortal: () => void;
   onLockToStudentMode: () => void;
@@ -18,6 +20,8 @@ export function HeaderBar({
   portalView,
   isAuthorizedTeacher,
   teacherLabel,
+  studentTab = 'belajar',
+  onSelectStudentTab,
   onResetStudentChat,
   onEnterGuruPortal,
   onLockToStudentMode,
@@ -60,16 +64,29 @@ export function HeaderBar({
           >
             <a
               href="#materi-siswa"
-              className="whitespace-nowrap shrink-0 py-1 hover:text-[#1B4D8E] hover:underline underline-offset-4 transition-colors"
+              onClick={() => onSelectStudentTab?.('belajar')}
+              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#1B4D8E] hover:underline underline-offset-4 transition-colors ${
+                studentTab === 'belajar' ? 'text-[#1B4D8E] font-semibold' : ''
+              }`}
             >
               Materi Hari Ini
             </a>
             <a
               href="#tanya-saku"
+              onClick={() => onSelectStudentTab?.('belajar')}
               className="whitespace-nowrap shrink-0 py-1 hover:text-[#0D9488] hover:underline underline-offset-4 transition-colors"
             >
               Tanya Saku
             </a>
+            <button
+              type="button"
+              onClick={() => onSelectStudentTab?.('kuis')}
+              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#0D9488] hover:underline underline-offset-4 transition-colors cursor-pointer ${
+                studentTab === 'kuis' ? 'text-[#0D9488] font-semibold underline' : ''
+              }`}
+            >
+              Kuis Kelas
+            </button>
           </nav>
 
           {/* Zone 3: Pasang Aplikasi, Sesi Baru, dan Menu Portal Guru SD */}

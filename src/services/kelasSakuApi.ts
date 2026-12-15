@@ -5,6 +5,8 @@ import type {
   QuizQuestionType,
   StudentChatMessage,
   StudentErrorLog,
+  StudentExamSession,
+  StudentExamSubmitResult,
 } from '../types/kelasSaku';
 
 export class KelasSakuApiError extends Error {
@@ -57,7 +59,7 @@ async function parseApiJson(
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     throw new KelasSakuApiError(
-      'Endpoint AI (/api) belum merespons dalam format JSON. Pastikan Cloudflare Worker dan GEMINI_API_KEY sudah aktif.',
+      'Endpoint AI (/api) belum merespons dalam format JSON. Pastikan server atau Cloudflare Worker sudah aktif.',
       'NON_JSON_RESPONSE'
     );
   }
@@ -183,4 +185,118 @@ export async function generateStructuredQuiz(payload: {
   );
 
   return data as unknown as QuizGenerationResult;
+}
+
+export async function createExamAssignmentApi(
+  idToken: string,
+  payload: {
+    quizId: string;
+    rombelId: string;
+    singleAttempt: boolean;
+    active: boolean;
+  }
+): Promise<{ assignment: Record<string, unknown> }> {
+  const response = await fetch('/api/guru/assignments', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await parseApiJson(response, 'Gagal menerbitkan kuis ke kelas.');
+  return data as { assignment: Record<string, unknown> };
+}
+
+export async function updateExamAssignmentApi(
+  idToken: string,
+  assignmentId: string,
+  payload: {
+    active?: boolean;
+    singleAttempt?: boolean;
+    syncFromQuiz?: boolean;
+  }
+): Promise<{
+  assignmentId: string;
+  active: boolean;
+  singleAttempt: boolean;
+}> {
+  const response = await fetch(
+    `/api/guru/assignments/${encodeURIComponent(assignmentId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+
+  const data = await parseApiJson(response, 'Gagal memperbarui status kuis kelas.');
+  return data as {
+    assignmentId: string;
+    active: boolean;
+    singleAttempt: boolean;
+  };
+}
+
+export async function deleteExamAssignmentApi(
+  idToken: string,
+  assignmentId: string
+): Promise<void> {
+  const response = await fetch(
+    `/api/guru/assignments/${encodeURIComponent(assignmentId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
+
+  await parseApiJson(response, 'Gagal menghapus kuis kelas.');
+}
+
+export async function enterStudentExamApi(payload: {
+  assignmentId: string;
+  studentName: string;
+}): Promise<StudentExamSession> {
+  const response = await fetch('/api/ujian/masuk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await parseApiJson(
+    response,
+    'Gagal memverifikasi kelas dan nama siswa.'
+  );
+  if (!data.session || typeof data.session !== 'object') {
+    throw new KelasSakuApiError(
+      'Data sesi ujian tidak valid dari server.',
+      'INVALID_EXAM_SESSION'
+    );
+  }
+  return data.session as StudentExamSession;
+}
+
+export async function submitStudentExamApi(payload: {
+  assignmentId: string;
+  studentId: string;
+  studentName: string;
+  answers: Array<{ questionId: string; answer: string }>;
+}): Promise<StudentExamSubmitResult> {
+  const response = await fetch('/api/ujian/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await parseApiJson(
+    response,
+    'Gagal mengumpulkan dan menilai jawaban kuis.'
+  );
+  return data as unknown as StudentExamSubmitResult;
 }

@@ -5,10 +5,7 @@ import {
   Check,
   ChevronDown,
   Code2,
-  Copy,
   Eraser,
-  Eye,
-  EyeOff,
   FileUp,
   Lightbulb,
   ListChecks,
@@ -34,7 +31,6 @@ import {
 } from '../services/accessService';
 import {
   analyzeClassMisconceptions,
-  generateStructuredQuiz,
   KelasSakuApiError,
   readFileAsAttachment,
 } from '../services/kelasSakuApi';
@@ -42,12 +38,11 @@ import type {
   GuruStudioTab,
   MateriGuru,
   MisconceptionAnalysisResult,
-  QuizGenerationResult,
-  QuizQuestionType,
   Rombel,
   StudentErrorLog,
   TeacherAccessRecord,
 } from '../types/kelasSaku';
+import { QuizTokenManager } from './teacher/QuizTokenManager';
 
 interface TeacherModeViewProps {
   materi: MateriGuru;
@@ -146,15 +141,8 @@ export function TeacherModeView({
   const [logAttempt, setLogAttempt] = useState('');
   const [logErrorNote, setLogErrorNote] = useState('');
 
-  // Quiz state
-  const [quizType, setQuizType] = useState<QuizQuestionType>('Pilihan Ganda');
-  const [totalQuestions, setTotalQuestions] = useState<number>(3);
-  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  // Lampiran error notice
   const [quizError, setQuizError] = useState<string | null>(null);
-  const [quizResult, setQuizResult] = useState<QuizGenerationResult | null>(null);
-  const [showQuizAnswers, setShowQuizAnswers] = useState(true);
-  const [showQuizJson, setShowQuizJson] = useState(false);
-  const [copiedQuiz, setCopiedQuiz] = useState(false);
 
   // Kurikulum Merdeka SD Subject Menu state
   const [subjectMenuOpen, setSubjectMenuOpen] = useState(false);
@@ -214,30 +202,6 @@ export function TeacherModeView({
     }
   };
 
-  const handleRunQuizGeneration = async () => {
-    setIsGeneratingQuiz(true);
-    setQuizError(null);
-    setCopiedQuiz(false);
-    try {
-      const result = await generateStructuredQuiz({
-        materiGuru: materi.content,
-        materiTitle: materi.title,
-        materiAttachment: materi.attachment,
-        questionType: quizType,
-        totalQuestions,
-      });
-      setQuizResult(result);
-    } catch (err) {
-      setQuizError(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal menghasilkan kuis terstruktur.'
-      );
-    } finally {
-      setIsGeneratingQuiz(false);
-    }
-  };
-
   const handleAddManualLog = (e: FormEvent) => {
     e.preventDefault();
     if (!logQuestion.trim()) return;
@@ -252,27 +216,6 @@ export function TeacherModeView({
     setLogAttempt('');
     setLogErrorNote('');
     setShowAddLog(false);
-  };
-
-  const handleCopyQuiz = async () => {
-    if (!quizResult) return;
-    const text = [
-      quizResult.quizTitle,
-      '',
-      ...quizResult.questions.map((q) => {
-        const lines = [`${q.number}. [${q.difficulty} · ${q.type}] ${q.question}`];
-        if (q.options?.length) lines.push(...q.options);
-        if (showQuizAnswers) {
-          lines.push(`Kunci: ${q.answerKey}`);
-          lines.push(`Pembahasan: ${q.explanation}`);
-        }
-        return lines.join('\n');
-      }),
-    ].join('\n\n');
-
-    await navigator.clipboard.writeText(text);
-    setCopiedQuiz(true);
-    setTimeout(() => setCopiedQuiz(false), 2000);
   };
 
   const selectedRombel =
@@ -1113,10 +1056,11 @@ export function TeacherModeView({
                       htmlFor="rombel-student-names"
                       className="block text-xs font-semibold text-[#0F2942]"
                     >
-                      Daftarkan Nama Siswa di {selectedRombel.name}
+                      Daftarkan Nama Siswa Resmi (Whitelist) di {selectedRombel.name}
                     </label>
                     <p className="text-[11px] text-[#4B647D]">
                       Ketik satu nama atau beberapa nama sekaligus dipisahkan koma atau baris baru.
+                      Nama resmi ini digunakan sebagai validasi masuk saat siswa mengerjakan kuis kelas ini.
                     </p>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
                       <textarea
@@ -1142,12 +1086,12 @@ export function TeacherModeView({
                 {/* Daftar Siswa Terdaftar */}
                 <div>
                   <h5 className="text-xs font-bold text-[#0F2942]">
-                    Siswa Terdaftar ({selectedRombel.students.length})
+                    Daftar Siswa Resmi / Whitelist ({selectedRombel.students.length})
                   </h5>
                   {selectedRombel.students.length === 0 ? (
                     <p className="mt-2 rounded-xl border border-dashed border-[#BFD7ED] bg-white p-4 text-center text-xs text-[#4B647D]">
                       Belum ada siswa terdaftar di {selectedRombel.name}. Tambahkan nama siswa di
-                      atas agar siswa dapat memilih namanya di Ruang Belajar Siswa.
+                      atas agar siswa lolos validasi gerbang token ujian dan belajar.
                     </p>
                   ) : (
                     <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1402,193 +1346,15 @@ export function TeacherModeView({
           </div>
         )}
 
-        {/* Tab 2: Pembuat Kuis Bertahap */}
+        {/* Tab 2: Pembuat Kuis Bertahap, Bank Soal & Kuis Kelas */}
         {activeTab === 'kuis' && (
-          <div className="p-5 space-y-5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="quiz-type-select"
-                  className="block text-xs font-medium text-[#4B647D]"
-                >
-                  Bentuk Soal
-                </label>
-                <select
-                  id="quiz-type-select"
-                  value={quizType}
-                  onChange={(e) => setQuizType(e.target.value as QuizQuestionType)}
-                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2.5 text-sm font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                >
-                  <option value="Pilihan Ganda">Pilihan Ganda</option>
-                  <option value="Isian Singkat">Isian Singkat</option>
-                  <option value="Campuran">Campuran (PG &amp; Isian)</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="quiz-count-select"
-                  className="block text-xs font-medium text-[#4B647D]"
-                >
-                  Jumlah Soal Bertahap
-                </label>
-                <select
-                  id="quiz-count-select"
-                  value={totalQuestions}
-                  onChange={(e) => setTotalQuestions(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2.5 text-sm font-semibold text-[#0F2942] tabular-nums focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                >
-                  <option value={3}>3 soal (1 Mudah · 1 Sedang · 1 Tantangan)</option>
-                  <option value={6}>6 soal (2 Mudah · 2 Sedang · 2 Tantangan)</option>
-                  <option value={10}>10 soal (3 Mudah · 4 Sedang · 3 Tantangan)</option>
-                </select>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={isGeneratingQuiz}
-              onClick={handleRunQuizGeneration}
-              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
-            >
-              {isGeneratingQuiz ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>Menyusun Kuis Terstruktur (JSON)...</span>
-                </>
-              ) : (
-                <>
-                  <ListChecks className="h-4 w-4" aria-hidden="true" />
-                  <span>Buat Kuis dari [MATERI_GURU]</span>
-                </>
-              )}
-            </button>
-
-            {quizError && (
-              <div
-                role="alert"
-                className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]"
-              >
-                {quizError}
-              </div>
-            )}
-
-            {quizResult && (
-              <div className="space-y-4 border-t border-[#D8E6F3] pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-display text-base font-bold text-[#0F2942]">
-                      {quizResult.quizTitle}
-                    </h3>
-                    <p className="text-xs text-[#4B647D] tabular-nums">
-                      {quizResult.questions.length} soal terstruktur · Mudah → Tantangan
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowQuizAnswers((prev) => !prev)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-                    >
-                      {showQuizAnswers ? (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Tutup Kunci</span>
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Lihat Kunci</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowQuizJson((prev) => !prev)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:bg-[#F8FBFE] cursor-pointer"
-                    >
-                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{showQuizJson ? 'Tampilan Kartu' : 'Lihat JSON'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCopyQuiz}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#F0F7FC] cursor-pointer"
-                    >
-                      {copiedQuiz ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
-                          <span>Tersalin</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Salin</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {showQuizJson ? (
-                  <pre className="max-h-96 overflow-auto rounded-xl bg-[#0F2942] p-4 font-mono text-xs text-[#BAE6FD]">
-                    {JSON.stringify(quizResult, null, 2)}
-                  </pre>
-                ) : (
-                  <div className="space-y-3">
-                    {quizResult.questions.map((q) => {
-                      const diffTone =
-                        q.difficulty === 'Tantangan'
-                          ? 'text-[#B45309]'
-                          : q.difficulty === 'Sedang'
-                          ? 'text-[#1B4D8E]'
-                          : 'text-[#0D9488]';
-
-                      return (
-                        <article
-                          key={q.number}
-                          className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className={`font-bold ${diffTone}`}>
-                              Tingkat {q.difficulty} · {q.type}
-                            </span>
-                            <span className="font-mono text-[#4B647D] tabular-nums">
-                              Soal #{q.number}
-                            </span>
-                          </div>
-
-                          <p className="mt-2 text-sm font-medium leading-relaxed text-[#0F2942]">
-                            {q.question}
-                          </p>
-
-                          {q.options && q.options.length > 0 && (
-                            <ul className="mt-2.5 space-y-1 pl-1 text-xs sm:text-sm text-[#1E3A5F]">
-                              {q.options.map((opt, idx) => (
-                                <li key={idx}>{opt}</li>
-                              ))}
-                            </ul>
-                          )}
-
-                          {showQuizAnswers && (
-                            <div className="mt-3 rounded-xl bg-white border border-[#D8E6F3] px-3.5 py-2.5 text-xs">
-                              <p className="font-bold text-[#0D9488]">
-                                Kunci: {q.answerKey}
-                              </p>
-                              <p className="mt-1 text-[#4B647D]">{q.explanation}</p>
-                            </div>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <QuizTokenManager
+            materi={materi}
+            activeUserUid={activeUserUid}
+            activeTeacherName={activeTeacherName}
+            isInisiator={isInisiator}
+            visibleRombels={visibleRombels}
+          />
         )}
       </section>
     </div>
