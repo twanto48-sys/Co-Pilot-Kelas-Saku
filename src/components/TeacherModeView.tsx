@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ChevronDown,
   Code2,
   Copy,
+  Eraser,
   Eye,
   EyeOff,
   FileUp,
@@ -18,7 +20,11 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { PRESET_MATERI_GURU } from '../data/kelasSakuPresets';
+import {
+  KURIKULUM_MERDEKA_SD_GRADES,
+  KURIKULUM_MERDEKA_SD_SUBJECTS,
+  PRESET_MATERI_GURU,
+} from '../data/kelasSakuPresets';
 import {
   addRombelStudents,
   createRombel,
@@ -142,7 +148,7 @@ export function TeacherModeView({
 
   // Quiz state
   const [quizType, setQuizType] = useState<QuizQuestionType>('Pilihan Ganda');
-  const [countPerDifficulty, setCountPerDifficulty] = useState<number>(1);
+  const [totalQuestions, setTotalQuestions] = useState<number>(3);
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [quizError, setQuizError] = useState<string | null>(null);
   const [quizResult, setQuizResult] = useState<QuizGenerationResult | null>(null);
@@ -150,7 +156,25 @@ export function TeacherModeView({
   const [showQuizJson, setShowQuizJson] = useState(false);
   const [copiedQuiz, setCopiedQuiz] = useState(false);
 
+  // Kurikulum Merdeka SD Subject Menu state
+  const [subjectMenuOpen, setSubjectMenuOpen] = useState(false);
+  const [customSubjectMode, setCustomSubjectMode] = useState(false);
+  const subjectMenuRef = useRef<HTMLDivElement>(null);
+
   const materiFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        subjectMenuRef.current &&
+        !subjectMenuRef.current.contains(event.target as Node)
+      ) {
+        setSubjectMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleMateriAttachment = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -200,7 +224,7 @@ export function TeacherModeView({
         materiTitle: materi.title,
         materiAttachment: materi.attachment,
         questionType: quizType,
-        countPerDifficulty,
+        totalQuestions,
       });
       setQuizResult(result);
     } catch (err) {
@@ -422,10 +446,10 @@ export function TeacherModeView({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Left Column: [MATERI_GURU] & Document Upload */}
       <aside className="space-y-4 lg:col-span-5">
-        <section className="rounded-2xl border border-[#E4E4DF] bg-white p-5 space-y-4">
+        <section className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-4">
           {activeTeacherName && (
-            <div className="rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2.5 text-xs text-[#334155]">
-              <span className="font-semibold text-[#0F766E]">
+            <div className="rounded-xl border border-[#BAE6FD] bg-[#E0F2FE]/45 px-3.5 py-2.5 text-xs text-[#0F2942]">
+              <span className="font-bold text-[#1B4D8E]">
                 {isInisiator ? 'Akun Inisiator:' : 'Akun Guru SD:'}
               </span>{' '}
               {activeTeacherName} ·{' '}
@@ -436,104 +460,222 @@ export function TeacherModeView({
           )}
 
           <div className="flex items-center gap-3">
-            <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0F766E]">
+            <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#1B4D8E]">
               <BookOpen className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="font-display text-base font-semibold text-[#132A2E]">
+              <h2 className="font-display text-base font-bold text-[#0F2942]">
                 Sumber [MATERI_GURU] SD
               </h2>
-              <p className="text-xs text-[#64748B]">
+              <p className="text-xs text-[#4B647D]">
                 Materi kelas SD untuk acuan Mode Siswa &amp; bahan kuis guru
               </p>
             </div>
           </div>
 
-          {/* Preset selector */}
-          <div>
-            <span className="block text-xs font-medium text-[#475569]">
-              Pilih contoh materi guru SD:
-            </span>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {PRESET_MATERI_GURU.map((preset) => {
-                const active = materi.id === preset.id;
-                return (
+          {/* Menu Pilihan Mata Pelajaran SD Kurikulum Merdeka */}
+          <div className="space-y-3">
+            <div ref={subjectMenuRef} className="relative">
+              <label
+                htmlFor="kurmer-subject-trigger"
+                className="block text-xs font-medium text-[#4B647D]"
+              >
+                Mata Pelajaran SD (Kurikulum Merdeka)
+              </label>
+              <button
+                id="kurmer-subject-trigger"
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={subjectMenuOpen}
+                onClick={() => setSubjectMenuOpen((prev) => !prev)}
+                className="mt-1 flex w-full min-h-[42px] items-center justify-between gap-2 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3.5 py-2 text-left text-sm font-semibold text-[#0F2942] hover:border-[#1B4D8E]/60 hover:bg-white focus:border-[#1B4D8E] focus:outline-none cursor-pointer"
+              >
+                <span className="truncate">
+                  {materi.subject || 'Pilih Mata Pelajaran Kurikulum Merdeka'}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-[#1B4D8E] transition-transform ${
+                    subjectMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {subjectMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Pilihan Mata Pelajaran SD Kurikulum Merdeka"
+                  className="absolute z-20 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-[#CFE2F3] bg-white p-1.5 shadow-lg"
+                >
+                  {KURIKULUM_MERDEKA_SD_SUBJECTS.map((item) => {
+                    const isSelected = materi.subject === item.name;
+                    return (
+                      <button
+                        key={item.name}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onChangeMateri({ ...materi, subject: item.name });
+                          setNewRombelSubject(item.name);
+                          setCustomSubjectMode(false);
+                          setSubjectMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#E0F2FE] font-bold text-[#1B4D8E]'
+                            : 'text-[#0F2942] hover:bg-[#F8FBFE]'
+                        }`}
+                      >
+                        <span>{item.name}</span>
+                        <span className="text-[11px] text-[#4B647D] shrink-0">
+                          {item.faseInfo}
+                        </span>
+                      </button>
+                    );
+                  })}
                   <button
-                    key={preset.id}
                     type="button"
-                    onClick={() => onChangeMateri({ ...preset, attachment: null })}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#0F766E] text-white'
-                        : 'border border-[#E4E4DF] bg-[#FAF9F6] text-[#475569] hover:border-[#0F766E]/40 hover:text-[#0F766E]'
-                    }`}
+                    onClick={() => {
+                      setCustomSubjectMode(true);
+                      setSubjectMenuOpen(false);
+                    }}
+                    className="mt-1 flex w-full items-center justify-between rounded-lg border-t border-[#D8E6F3] px-3 py-2 text-left text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] cursor-pointer"
                   >
-                    {preset.subject} ({preset.gradeLevel})
+                    <span>Lainnya (Tulis Mata Pelajaran Sendiri)</span>
                   </button>
-                );
-              })}
+                </div>
+              )}
+
+              {customSubjectMode && (
+                <input
+                  type="text"
+                  value={materi.subject}
+                  onChange={(e) => {
+                    onChangeMateri({ ...materi, subject: e.target.value });
+                    setNewRombelSubject(e.target.value);
+                  }}
+                  placeholder="Tulis nama mata pelajaran SD..."
+                  className="mt-2 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                />
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="materi-grade-select"
+                className="block text-xs font-medium text-[#4B647D]"
+              >
+                Kelas / Fase SD (Kurikulum Merdeka)
+              </label>
+              <select
+                id="materi-grade-select"
+                value={materi.gradeLevel}
+                onChange={(e) => {
+                  onChangeMateri({ ...materi, gradeLevel: e.target.value });
+                  setNewRombelGrade(e.target.value);
+                }}
+                className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+              >
+                {!KURIKULUM_MERDEKA_SD_GRADES.includes(materi.gradeLevel) &&
+                  materi.gradeLevel && (
+                    <option value={materi.gradeLevel}>{materi.gradeLevel}</option>
+                  )}
+                {KURIKULUM_MERDEKA_SD_GRADES.map((grade) => (
+                  <option key={grade} value={grade}>
+                    {grade}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
+          {/* Topik & Materi diisi secara mandiri oleh guru */}
+          <div className="space-y-3 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-3.5">
+            <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="materi-title"
-                className="block text-xs font-medium text-[#475569]"
+                className="block text-xs font-bold text-[#0F2942]"
               >
-                Judul Topik SD
+                Topik Pembahasan (Diisi Mandiri oleh Guru)
               </label>
-              <input
-                id="materi-title"
-                type="text"
-                value={materi.title}
-                onChange={(e) =>
-                  onChangeMateri({ ...materi, id: 'custom', title: e.target.value })
-                }
-                className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="materi-grade"
-                className="block text-xs font-medium text-[#475569]"
-              >
-                Mapel &amp; Kelas SD
-              </label>
-              <input
-                id="materi-grade"
-                type="text"
-                value={`${materi.subject} · ${materi.gradeLevel}`}
-                onChange={(e) => {
-                  const [subj, grade] = e.target.value.split('·').map((s) => s.trim());
+              <button
+                type="button"
+                onClick={() =>
                   onChangeMateri({
                     ...materi,
-                    subject: subj || 'Tematik SD',
-                    gradeLevel: grade || 'Kelas SD',
-                  });
-                }}
-                className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+                    id: 'custom',
+                    title: '',
+                    content: '',
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-white cursor-pointer"
+              >
+                <Eraser className="h-3 w-3" aria-hidden="true" />
+                <span>Tulis Topik Baru</span>
+              </button>
+            </div>
+
+            <input
+              id="materi-title"
+              type="text"
+              value={materi.title}
+              onChange={(e) =>
+                onChangeMateri({ ...materi, id: 'custom', title: e.target.value })
+              }
+              placeholder="Contoh: Operasi Hitung Pecahan / Siklus Air / Pancasila..."
+              className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+            />
+
+            <div>
+              <label
+                htmlFor="materi-content"
+                className="block text-xs font-medium text-[#4B647D]"
+              >
+                Materi yang Akan Dibahas [MATERI_GURU]
+              </label>
+              <textarea
+                id="materi-content"
+                rows={8}
+                value={materi.content}
+                onChange={(e) =>
+                  onChangeMateri({ ...materi, id: 'custom', content: e.target.value })
+                }
+                placeholder="Tuliskan penjelasan materi, tujuan pembelajaran, atau poin-poin pembahasan hari ini secara mandiri..."
+                className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
               />
             </div>
-          </div>
 
-          <div>
-            <label
-              htmlFor="materi-content"
-              className="block text-xs font-medium text-[#475569]"
-            >
-              Isi Ringkasan [MATERI_GURU]
-            </label>
-            <textarea
-              id="materi-content"
-              rows={9}
-              value={materi.content}
-              onChange={(e) =>
-                onChangeMateri({ ...materi, id: 'custom', content: e.target.value })
-              }
-              placeholder="Tempel ringkasan materi SD, konsep penting, atau catatan belajar hari ini..."
-              className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-[#132A2E] focus:border-[#0F766E] focus:bg-white focus:outline-none"
-            />
+            {/* Referensi cepat opsional */}
+            <div className="pt-1">
+              <span className="block text-[11px] text-[#4B647D]">
+                Referensi contoh materi cepat (opsional):
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {PRESET_MATERI_GURU.map((preset) => {
+                  const active = materi.id === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onChangeMateri({ ...preset, attachment: null });
+                        setNewRombelSubject(preset.subject);
+                        setNewRombelGrade(preset.gradeLevel);
+                        setCustomSubjectMode(false);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1B4D8E] text-white'
+                          : 'border border-[#CFE2F3] bg-white text-[#4B647D] hover:border-[#1B4D8E]/50 hover:text-[#1B4D8E]'
+                      }`}
+                    >
+                      {preset.subject} ({preset.gradeLevel})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {(onSavePersonalDraft || onPublishMateri) && (
@@ -544,7 +686,7 @@ export function TeacherModeView({
                     type="button"
                     disabled={isPublishingMateri}
                     onClick={onSavePersonalDraft}
-                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-2 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer transition-colors"
                   >
                     <span>Simpan Draf Pribadi</span>
                   </button>
@@ -555,7 +697,7 @@ export function TeacherModeView({
                     type="button"
                     disabled={isPublishingMateri}
                     onClick={onPublishMateri}
-                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#0F766E] bg-[#F0FDFA] px-3 py-2 text-xs font-medium text-[#0F766E] hover:bg-[#CCFBF1] disabled:opacity-50 cursor-pointer transition-colors"
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#0D9488] bg-[#F0FDFA] px-3 py-2 text-xs font-semibold text-[#0F766E] hover:bg-[#CCFBF1] disabled:opacity-50 cursor-pointer transition-colors"
                   >
                     {isPublishingMateri ? (
                       <>
@@ -572,13 +714,13 @@ export function TeacherModeView({
                 )}
               </div>
               {publishNotice && (
-                <p className="text-xs font-medium text-[#0F766E]">{publishNotice}</p>
+                <p className="text-xs font-medium text-[#0D9488]">{publishNotice}</p>
               )}
             </div>
           )}
 
-          {/* PDF / Image Material Upload for Gemini 2.5 Flash */}
-          <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAF9F6] p-3.5">
+          {/* PDF / Image Material Upload */}
+          <div className="rounded-xl border border-dashed border-[#BAE6FD] bg-[#F8FBFE] p-3.5">
             <input
               ref={materiFileRef}
               type="file"
@@ -588,13 +730,13 @@ export function TeacherModeView({
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#132A2E]">
+                <p className="text-xs font-bold text-[#0F2942]">
                   Lampiran PDF atau Foto Catatan (Opsional)
                 </p>
-                <p className="text-[11px] text-[#64748B] truncate">
+                <p className="text-[11px] text-[#4B647D] truncate">
                   {materi.attachment
                     ? materi.attachment.name
-                    : 'Gemini 2.5 Flash membaca PDF & foto tulisan tangan'}
+                    : 'AI membaca PDF & foto tulisan tangan'}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -610,7 +752,7 @@ export function TeacherModeView({
                 <button
                   type="button"
                   onClick={() => materiFileRef.current?.click()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA] transition-colors cursor-pointer"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
                 >
                   <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Unggah PDF/Foto</span>
@@ -622,14 +764,14 @@ export function TeacherModeView({
       </aside>
 
       {/* Right Column: Mode Guru Pedagogy Studio */}
-      <section className="rounded-2xl border border-[#E4E4DF] bg-white lg:col-span-7 flex flex-col">
+      <section className="rounded-2xl border border-[#CFE2F3] bg-white lg:col-span-7 flex flex-col">
         {/* Studio Header & Tabs */}
-        <div className="flex flex-col gap-3 border-b border-[#EFEFE9] bg-[#FAF9F6] p-5 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] p-5 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#132A2E]">
+            <h2 className="font-display text-lg font-bold text-[#0F2942]">
               Studio Pedagogi Guru
             </h2>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#4B647D]">
               Output Terstruktur JSON Schema · Filter keamanan ketat
             </p>
           </div>
@@ -637,17 +779,17 @@ export function TeacherModeView({
           <div
             role="tablist"
             aria-label="Fitur Mode Guru"
-            className="inline-flex flex-wrap rounded-xl border border-[#E4E4DF] bg-white p-1 self-start sm:self-auto"
+            className="inline-flex flex-wrap rounded-xl border border-[#CFE2F3] bg-white p-1 self-start sm:self-auto"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'rombel'}
               onClick={() => setActiveTab('rombel')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === 'rombel'
-                  ? 'bg-[#0F766E] text-white'
-                  : 'text-[#475569] hover:text-[#132A2E]'
+                  ? 'bg-[#1B4D8E] text-white'
+                  : 'text-[#4B647D] hover:text-[#0F2942]'
               }`}
             >
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -658,10 +800,10 @@ export function TeacherModeView({
               role="tab"
               aria-selected={activeTab === 'miskonsepsi'}
               onClick={() => setActiveTab('miskonsepsi')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === 'miskonsepsi'
-                  ? 'bg-[#0F766E] text-white'
-                  : 'text-[#475569] hover:text-[#132A2E]'
+                  ? 'bg-[#1B4D8E] text-white'
+                  : 'text-[#4B647D] hover:text-[#0F2942]'
               }`}
             >
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -672,10 +814,10 @@ export function TeacherModeView({
               role="tab"
               aria-selected={activeTab === 'kuis'}
               onClick={() => setActiveTab('kuis')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === 'kuis'
-                  ? 'bg-[#0F766E] text-white'
-                  : 'text-[#475569] hover:text-[#132A2E]'
+                  ? 'bg-[#1B4D8E] text-white'
+                  : 'text-[#4B647D] hover:text-[#0F2942]'
               }`}
             >
               <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
@@ -687,26 +829,26 @@ export function TeacherModeView({
         {/* Tab 0: Pengelola Kelas (Rombel) & Daftar Siswa */}
         {activeTab === 'rombel' && (
           <div className="p-5 space-y-5">
-            <div className="flex items-start gap-3 rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] p-4">
-              <UserCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0F766E]" aria-hidden="true" />
-              <div className="text-xs text-[#0F766E]">
+            <div className="flex items-start gap-3 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-4">
+              <UserCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0D9488]" aria-hidden="true" />
+              <div className="text-xs text-[#0F2942]">
                 {isInisiator ? (
                   <>
-                    <p className="font-semibold">
+                    <p className="font-bold text-[#0F766E]">
                       Jenis Akun: Inisiator · Mengelola seluruh kelas/rombel SD terdaftar
                     </p>
-                    <p className="mt-0.5 text-[#115E59]">
+                    <p className="mt-0.5 text-[#4B647D]">
                       Setiap akun Guru SD yang Anda daftarkan di Pengaturan Akses otomatis
                       memunculkan rombel kelasnya di sini dan di Ruang Belajar Siswa.
                     </p>
                   </>
                 ) : (
                   <>
-                    <p className="font-semibold">
+                    <p className="font-bold text-[#0F766E]">
                       Jenis Akun: Guru SD · Terdaftar pada kelas:{' '}
                       {assignedClassName || 'Belum ditetapkan'}
                     </p>
-                    <p className="mt-0.5 text-[#115E59]">
+                    <p className="mt-0.5 text-[#4B647D]">
                       Kelas Anda dikonfirmasi langsung dari pendaftaran Inisiator dan muncul
                       otomatis di Ruang Belajar Siswa SD.
                     </p>
@@ -718,13 +860,13 @@ export function TeacherModeView({
             {/* Form Tambah Kelas / Rombel Baru */}
             <form
               onSubmit={handleCreateRombel}
-              className="space-y-3 rounded-xl border border-[#E4E4DF] bg-[#FAF9F6] p-4"
+              className="space-y-3 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4"
             >
               <div>
-                <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                <h3 className="font-display text-sm font-bold text-[#0F2942]">
                   Tambah Kelas / Rombel SD Baru
                 </h3>
-                <p className="text-xs text-[#64748B]">
+                <p className="text-xs text-[#4B647D]">
                   Rombel baru otomatis menggunakan [MATERI_GURU] dari panel kiri ({materi.title}).
                 </p>
               </div>
@@ -733,7 +875,7 @@ export function TeacherModeView({
                 <div>
                   <label
                     htmlFor="new-rombel-name"
-                    className="block text-[11px] font-medium text-[#475569]"
+                    className="block text-[11px] font-medium text-[#4B647D]"
                   >
                     Nama Kelas / Rombel
                   </label>
@@ -744,42 +886,58 @@ export function TeacherModeView({
                     value={newRombelName}
                     onChange={(e) => setNewRombelName(e.target.value)}
                     placeholder="Contoh: Kelas V A"
-                    className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="new-rombel-grade"
-                    className="block text-[11px] font-medium text-[#475569]"
+                    className="block text-[11px] font-medium text-[#4B647D]"
                   >
-                    Tingkat SD
+                    Tingkat SD (Kurikulum Merdeka)
                   </label>
-                  <input
+                  <select
                     id="new-rombel-grade"
-                    type="text"
-                    required
                     value={newRombelGrade}
                     onChange={(e) => setNewRombelGrade(e.target.value)}
-                    placeholder="Contoh: Kelas V SD"
-                    className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
-                  />
+                    className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                  >
+                    {!KURIKULUM_MERDEKA_SD_GRADES.includes(newRombelGrade) &&
+                      newRombelGrade && (
+                        <option value={newRombelGrade}>{newRombelGrade}</option>
+                      )}
+                    {KURIKULUM_MERDEKA_SD_GRADES.map((grade) => (
+                      <option key={grade} value={grade}>
+                        {grade}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label
                     htmlFor="new-rombel-subject"
-                    className="block text-[11px] font-medium text-[#475569]"
+                    className="block text-[11px] font-medium text-[#4B647D]"
                   >
-                    Mata Pelajaran
+                    Mata Pelajaran SD
                   </label>
-                  <input
+                  <select
                     id="new-rombel-subject"
-                    type="text"
-                    required
                     value={newRombelSubject}
                     onChange={(e) => setNewRombelSubject(e.target.value)}
-                    placeholder="Contoh: Matematika"
-                    className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
-                  />
+                    className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                  >
+                    {!KURIKULUM_MERDEKA_SD_SUBJECTS.some(
+                      (s) => s.name === newRombelSubject
+                    ) &&
+                      newRombelSubject && (
+                        <option value={newRombelSubject}>{newRombelSubject}</option>
+                      )}
+                    {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
+                      <option key={subj.name} value={subj.name}>
+                        {subj.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -787,7 +945,7 @@ export function TeacherModeView({
                 <button
                   type="submit"
                   disabled={rombelBusy || !activeUserUid}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
                 >
                   {rombelBusy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -809,7 +967,7 @@ export function TeacherModeView({
             )}
 
             {rombelNotice && (
-              <div className="rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E]">
+              <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E]">
                 {rombelNotice}
               </div>
             )}
@@ -817,19 +975,19 @@ export function TeacherModeView({
             {/* Daftar Rombel Tersedia */}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                <h3 className="font-display text-sm font-bold text-[#0F2942]">
                   Daftar Kelas / Rombel ({visibleRombels.length})
                 </h3>
                 {isLoadingRombels && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
                     <span>Memuat kelas...</span>
                   </span>
                 )}
               </div>
 
               {visibleRombels.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAF9F6] p-4 text-xs text-[#64748B]">
+                <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
                   {isInisiator
                     ? 'Belum ada kelas/rombel terdaftar. Daftarkan akun Guru SD beserta kelasnya di menu Pengaturan Akses atau buat kelas secara manual di formulir di atas.'
                     : 'Kelas untuk akun Anda belum tersedia. Pastikan kelas Anda sudah didaftarkan oleh Inisiator atau buat kelas di formulir di atas.'}
@@ -856,19 +1014,19 @@ export function TeacherModeView({
                         }}
                         className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                           isSelected
-                            ? 'border-[#0F766E] bg-[#F0FDFA]'
-                            : 'border-[#E4E4DF] bg-[#FCFBF8] hover:border-[#0F766E]/40'
+                            ? 'border-[#1B4D8E] bg-[#E0F2FE]/50'
+                            : 'border-[#D8E6F3] bg-[#F8FBFE] hover:border-[#1B4D8E]/50 hover:bg-white'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-display text-sm font-semibold text-[#132A2E]">
+                          <span className="font-display text-sm font-bold text-[#0F2942]">
                             {rombel.name}
                           </span>
-                          <span className="font-mono text-[11px] font-medium text-[#0F766E] tabular-nums">
+                          <span className="font-mono text-[11px] font-semibold text-[#0D9488] tabular-nums">
                             {rombel.students.length} siswa
                           </span>
                         </div>
-                        <p className="mt-0.5 text-xs text-[#475569]">
+                        <p className="mt-0.5 text-xs text-[#4B647D]">
                           {rombel.subject} · {rombel.gradeLevel}
                         </p>
                         <p className="mt-1 text-[11px] text-[#64748B] truncate">
@@ -884,15 +1042,15 @@ export function TeacherModeView({
 
             {/* Detail & Pengelola Siswa untuk Rombel Terpilih */}
             {selectedRombel && (
-              <div className="space-y-4 rounded-xl border border-[#E4E4DF] bg-[#FCFBF8] p-4">
-                <div className="flex flex-col gap-3 border-b border-[#EFEFE9] pb-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="space-y-4 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4">
+                <div className="flex flex-col gap-3 border-b border-[#D8E6F3] pb-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <h4 className="font-display text-sm font-semibold text-[#132A2E]">
+                    <h4 className="font-display text-sm font-bold text-[#0F2942]">
                       Kelola Rombel: {selectedRombel.name}
                     </h4>
-                    <p className="mt-0.5 text-xs text-[#475569]">
+                    <p className="mt-0.5 text-xs text-[#4B647D]">
                       Materi terhubung:{' '}
-                      <span className="font-medium text-[#0F766E]">
+                      <span className="font-semibold text-[#1B4D8E]">
                         {selectedRombel.materialTitle}
                       </span>
                     </p>
@@ -904,7 +1062,7 @@ export function TeacherModeView({
                         type="button"
                         disabled={rombelBusy}
                         onClick={handleSyncMaterialToRombel}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0F766E] bg-white px-3 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0D9488] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
                       >
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Terapkan Materi Kiri ke Kelas Ini</span>
@@ -923,7 +1081,7 @@ export function TeacherModeView({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteRombelId(null)}
-                            className="inline-flex min-h-[38px] items-center rounded-xl border border-[#E4E4DF] bg-white px-2.5 py-1.5 text-xs text-[#475569] cursor-pointer"
+                            className="inline-flex min-h-[38px] items-center rounded-xl border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs text-[#4B647D] cursor-pointer"
                           >
                             Batal
                           </button>
@@ -932,7 +1090,7 @@ export function TeacherModeView({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteRombelId(selectedRombel.id)}
-                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E4E4DF] bg-white px-3 py-1.5 text-xs font-medium text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#DC2626] cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Hapus Kelas</span>
@@ -953,11 +1111,11 @@ export function TeacherModeView({
                   <form onSubmit={handleAddStudentsToRombel} className="space-y-2.5">
                     <label
                       htmlFor="rombel-student-names"
-                      className="block text-xs font-medium text-[#334155]"
+                      className="block text-xs font-semibold text-[#0F2942]"
                     >
                       Daftarkan Nama Siswa di {selectedRombel.name}
                     </label>
-                    <p className="text-[11px] text-[#64748B]">
+                    <p className="text-[11px] text-[#4B647D]">
                       Ketik satu nama atau beberapa nama sekaligus dipisahkan koma atau baris baru.
                     </p>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
@@ -967,12 +1125,12 @@ export function TeacherModeView({
                         value={studentNamesInput}
                         onChange={(e) => setStudentNamesInput(e.target.value)}
                         placeholder="Contoh: Raka Pratama, Sinta Wulandari, Budi Santoso"
-                        className="flex-1 rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                        className="flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={rombelBusy}
-                        className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
+                        className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
                       >
                         <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Daftarkan Siswa</span>
@@ -983,11 +1141,11 @@ export function TeacherModeView({
 
                 {/* Daftar Siswa Terdaftar */}
                 <div>
-                  <h5 className="text-xs font-semibold text-[#132A2E]">
+                  <h5 className="text-xs font-bold text-[#0F2942]">
                     Siswa Terdaftar ({selectedRombel.students.length})
                   </h5>
                   {selectedRombel.students.length === 0 ? (
-                    <p className="mt-2 rounded-xl border border-dashed border-[#CBD5E1] bg-white p-4 text-center text-xs text-[#64748B]">
+                    <p className="mt-2 rounded-xl border border-dashed border-[#BFD7ED] bg-white p-4 text-center text-xs text-[#4B647D]">
                       Belum ada siswa terdaftar di {selectedRombel.name}. Tambahkan nama siswa di
                       atas agar siswa dapat memilih namanya di Ruang Belajar Siswa.
                     </p>
@@ -996,10 +1154,10 @@ export function TeacherModeView({
                       {selectedRombel.students.map((stu, idx) => (
                         <li
                           key={stu.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E4E4DF] bg-white px-3 py-2 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-3 py-2 text-xs"
                         >
-                          <span className="truncate font-medium text-[#132A2E]">
-                            <span className="mr-1.5 font-mono text-[11px] text-[#64748B] tabular-nums">
+                          <span className="truncate font-medium text-[#0F2942]">
+                            <span className="mr-1.5 font-mono text-[11px] text-[#4B647D] tabular-nums">
                               {idx + 1}.
                             </span>
                             {stu.studentName}
@@ -1010,7 +1168,7 @@ export function TeacherModeView({
                               disabled={rombelBusy}
                               onClick={() => handleDeleteStudent(stu.id, stu.studentName)}
                               aria-label={`Hapus ${stu.studentName}`}
-                              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#FAF9F6] hover:text-[#DC2626] cursor-pointer shrink-0"
+                              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FBFE] hover:text-[#DC2626] cursor-pointer shrink-0"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -1030,17 +1188,17 @@ export function TeacherModeView({
           <div className="p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                <h3 className="font-display text-sm font-bold text-[#0F2942]">
                   Log Pertanyaan &amp; Kesalahan Siswa ({studentLogs.length})
                 </h3>
-                <p className="text-xs text-[#64748B]">
+                <p className="text-xs text-[#4B647D]">
                   Pertanyaan dari Mode Siswa otomatis tercatat di daftar ini
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddLog((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Tambah Log Kelas</span>
@@ -1050,7 +1208,7 @@ export function TeacherModeView({
             {showAddLog && (
               <form
                 onSubmit={handleAddManualLog}
-                className="space-y-3 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] p-4"
+                className="space-y-3 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4"
               >
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
@@ -1058,14 +1216,14 @@ export function TeacherModeView({
                     value={logName}
                     onChange={(e) => setLogName(e.target.value)}
                     placeholder="Nama siswa (misal: Rafi)"
-                    className="rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                   />
                   <input
                     type="text"
                     value={logErrorNote}
                     onChange={(e) => setLogErrorNote(e.target.value)}
                     placeholder="Catatan kekeliruan singkat"
-                    className="rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                   />
                 </div>
                 <input
@@ -1074,26 +1232,26 @@ export function TeacherModeView({
                   value={logQuestion}
                   onChange={(e) => setLogQuestion(e.target.value)}
                   placeholder="Soal atau pertanyaan siswa..."
-                  className="w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                  className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                 />
                 <input
                   type="text"
                   value={logAttempt}
                   onChange={(e) => setLogAttempt(e.target.value)}
                   placeholder="Langkah atau jawaban siswa..."
-                  className="w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                  className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                 />
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setShowAddLog(false)}
-                    className="rounded-lg px-3 py-1.5 text-xs text-[#64748B] hover:text-[#132A2E] cursor-pointer"
+                    className="rounded-lg px-3 py-1.5 text-xs text-[#4B647D] hover:text-[#0F2942] cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="rounded-xl bg-[#0F766E] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#115E59] cursor-pointer"
+                    className="rounded-xl bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] cursor-pointer"
                   >
                     Simpan ke Log
                   </button>
@@ -1101,26 +1259,26 @@ export function TeacherModeView({
               </form>
             )}
 
-            <ul className="max-h-56 overflow-y-auto divide-y divide-[#EFEFE9] rounded-xl border border-[#E4E4DF] bg-[#FCFBF8]">
+            <ul className="max-h-56 overflow-y-auto divide-y divide-[#E5EFF8] rounded-xl border border-[#D8E6F3] bg-[#F8FBFE]">
               {studentLogs.map((log) => (
                 <li key={log.id} className="flex items-start justify-between gap-3 p-3.5">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#132A2E]">
+                    <p className="text-xs font-bold text-[#0F2942]">
                       {log.studentName} ·{' '}
-                      <span className="font-normal text-[#64748B]">
+                      <span className="font-normal text-[#4B647D]">
                         {log.source} · {log.recordedAt}
                       </span>
                     </p>
-                    <p className="mt-1 text-xs text-[#334155]">
-                      <span className="font-medium">Pertanyaan:</span> {log.question}
+                    <p className="mt-1 text-xs text-[#1E3A5F]">
+                      <span className="font-semibold">Pertanyaan:</span> {log.question}
                     </p>
                     {log.studentAttempt && log.studentAttempt !== '-' && (
-                      <p className="mt-0.5 text-xs text-[#475569]">
-                        <span className="font-medium">Langkah:</span> {log.studentAttempt}
+                      <p className="mt-0.5 text-xs text-[#4B647D]">
+                        <span className="font-semibold">Langkah:</span> {log.studentAttempt}
                       </p>
                     )}
                     {log.errorNote && (
-                      <p className="mt-0.5 text-xs text-[#B45309]">
+                      <p className="mt-0.5 text-xs font-medium text-[#B45309]">
                         Catatan: {log.errorNote}
                       </p>
                     )}
@@ -1130,7 +1288,7 @@ export function TeacherModeView({
                     onClick={() => onRemoveLog(log.id)}
                     title="Hapus log"
                     aria-label="Hapus log siswa"
-                    className="rounded-lg p-1.5 text-[#94A3B8] hover:bg-white hover:text-[#DC2626] cursor-pointer shrink-0"
+                    className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer shrink-0"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -1142,7 +1300,7 @@ export function TeacherModeView({
               type="button"
               disabled={isAnalyzing || studentLogs.length === 0}
               onClick={handleRunMisconceptionAnalysis}
-              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer transition-colors"
+              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
             >
               {isAnalyzing ? (
                 <>
@@ -1167,15 +1325,15 @@ export function TeacherModeView({
             )}
 
             {analysisResult && (
-              <div className="space-y-4 border-t border-[#EFEFE9] pt-4">
+              <div className="space-y-4 border-t border-[#D8E6F3] pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                  <h3 className="font-display text-sm font-bold text-[#0F2942]">
                     Ringkasan Pemahaman Kelas
                   </h3>
                   <button
                     type="button"
                     onClick={() => setShowAnalysisJson((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
                   >
                     <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{showAnalysisJson ? 'Tutup JSON' : 'Lihat JSON'}</span>
@@ -1183,37 +1341,37 @@ export function TeacherModeView({
                 </div>
 
                 {showAnalysisJson ? (
-                  <pre className="max-h-72 overflow-auto rounded-xl bg-[#132A2E] p-4 font-mono text-xs text-[#CCFBF1]">
+                  <pre className="max-h-72 overflow-auto rounded-xl bg-[#0F2942] p-4 font-mono text-xs text-[#BAE6FD]">
                     {JSON.stringify(analysisResult, null, 2)}
                   </pre>
                 ) : (
                   <>
-                    <p className="text-sm leading-relaxed text-[#334155]">
+                    <p className="text-sm leading-relaxed text-[#1E3A5F]">
                       {analysisResult.summaryOverview}
                     </p>
 
                     <div className="space-y-3">
-                      {analysisResult.patterns.slice(0, 3).map((pattern, idx) => (
+                      {(analysisResult.patterns || []).slice(0, 3).map((pattern, idx) => (
                         <div
                           key={idx}
-                          className="rounded-xl border border-[#E4E4DF] bg-[#FAF9F6] p-4"
+                          className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4"
                         >
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <h4 className="font-display text-sm font-semibold text-[#132A2E]">
-                              <span className="mr-1.5 font-mono text-xs text-[#B45309] tabular-nums">
+                            <h4 className="font-display text-sm font-bold text-[#0F2942]">
+                              <span className="mr-1.5 font-mono text-xs text-[#1B4D8E] tabular-nums">
                                 0{idx + 1}.
                               </span>
                               {pattern.title}
                             </h4>
-                            <span className="text-xs font-medium text-[#64748B]">
+                            <span className="text-xs font-medium text-[#4B647D]">
                               {pattern.frequencyNote}
                             </span>
                           </div>
-                          <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#475569]">
+                          <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#1E3A5F]">
                             {pattern.description}
                           </p>
-                          <p className="mt-2 text-xs text-[#64748B]">
-                            <span className="font-semibold text-[#92400E]">Contoh: </span>
+                          <p className="mt-2 text-xs text-[#4B647D]">
+                            <span className="font-semibold text-[#B45309]">Contoh: </span>
                             {pattern.exampleError}
                           </p>
                         </div>
@@ -1221,20 +1379,22 @@ export function TeacherModeView({
                     </div>
 
                     {/* Saran Penjelasan Ulang (Analogi Sederhana) */}
-                    <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4">
-                      <div className="flex items-center gap-2 text-[#B45309]">
-                        <Lightbulb className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <h4 className="font-display text-sm font-semibold text-[#92400E]">
-                          Analogi Penjelasan Ulang: {analysisResult.classAnalogy.title}
-                        </h4>
+                    {analysisResult.classAnalogy && (
+                      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4">
+                        <div className="flex items-center gap-2 text-[#B45309]">
+                          <Lightbulb className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <h4 className="font-display text-sm font-bold text-[#92400E]">
+                            Analogi Penjelasan Ulang: {analysisResult.classAnalogy.title}
+                          </h4>
+                        </div>
+                        <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#78350F]">
+                          {analysisResult.classAnalogy.explanation}
+                        </p>
+                        <p className="mt-2 text-xs font-semibold text-[#92400E]">
+                          Tips kelas: {analysisResult.classAnalogy.classroomTip}
+                        </p>
                       </div>
-                      <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#78350F]">
-                        {analysisResult.classAnalogy.explanation}
-                      </p>
-                      <p className="mt-2 text-xs font-medium text-[#92400E]">
-                        Tips kelas: {analysisResult.classAnalogy.classroomTip}
-                      </p>
-                    </div>
+                    )}
                   </>
                 )}
               </div>
@@ -1249,7 +1409,7 @@ export function TeacherModeView({
               <div>
                 <label
                   htmlFor="quiz-type-select"
-                  className="block text-xs font-medium text-[#475569]"
+                  className="block text-xs font-medium text-[#4B647D]"
                 >
                   Bentuk Soal
                 </label>
@@ -1257,7 +1417,7 @@ export function TeacherModeView({
                   id="quiz-type-select"
                   value={quizType}
                   onChange={(e) => setQuizType(e.target.value as QuizQuestionType)}
-                  className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-2.5 text-sm font-medium text-[#132A2E] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2.5 text-sm font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
                 >
                   <option value="Pilihan Ganda">Pilihan Ganda</option>
                   <option value="Isian Singkat">Isian Singkat</option>
@@ -1268,18 +1428,19 @@ export function TeacherModeView({
               <div>
                 <label
                   htmlFor="quiz-count-select"
-                  className="block text-xs font-medium text-[#475569]"
+                  className="block text-xs font-medium text-[#4B647D]"
                 >
                   Jumlah Soal Bertahap
                 </label>
                 <select
                   id="quiz-count-select"
-                  value={countPerDifficulty}
-                  onChange={(e) => setCountPerDifficulty(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-2.5 text-sm font-medium text-[#132A2E] tabular-nums focus:border-[#0F766E] focus:bg-white focus:outline-none"
+                  value={totalQuestions}
+                  onChange={(e) => setTotalQuestions(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2.5 text-sm font-semibold text-[#0F2942] tabular-nums focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
                 >
-                  <option value={1}>3 soal (1 Mudah · 1 Sedang · 1 Tantangan)</option>
-                  <option value={2}>6 soal (2 Mudah · 2 Sedang · 2 Tantangan)</option>
+                  <option value={3}>3 soal (1 Mudah · 1 Sedang · 1 Tantangan)</option>
+                  <option value={6}>6 soal (2 Mudah · 2 Sedang · 2 Tantangan)</option>
+                  <option value={10}>10 soal (3 Mudah · 4 Sedang · 3 Tantangan)</option>
                 </select>
               </div>
             </div>
@@ -1288,7 +1449,7 @@ export function TeacherModeView({
               type="button"
               disabled={isGeneratingQuiz}
               onClick={handleRunQuizGeneration}
-              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer transition-colors"
+              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
             >
               {isGeneratingQuiz ? (
                 <>
@@ -1313,13 +1474,13 @@ export function TeacherModeView({
             )}
 
             {quizResult && (
-              <div className="space-y-4 border-t border-[#EFEFE9] pt-4">
+              <div className="space-y-4 border-t border-[#D8E6F3] pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-display text-base font-semibold text-[#132A2E]">
+                    <h3 className="font-display text-base font-bold text-[#0F2942]">
                       {quizResult.quizTitle}
                     </h3>
-                    <p className="text-xs text-[#64748B] tabular-nums">
+                    <p className="text-xs text-[#4B647D] tabular-nums">
                       {quizResult.questions.length} soal terstruktur · Mudah → Tantangan
                     </p>
                   </div>
@@ -1328,7 +1489,7 @@ export function TeacherModeView({
                     <button
                       type="button"
                       onClick={() => setShowQuizAnswers((prev) => !prev)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA] cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
                     >
                       {showQuizAnswers ? (
                         <>
@@ -1346,7 +1507,7 @@ export function TeacherModeView({
                     <button
                       type="button"
                       onClick={() => setShowQuizJson((prev) => !prev)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#475569] hover:bg-[#FAF9F6] cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:bg-[#F8FBFE] cursor-pointer"
                     >
                       <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>{showQuizJson ? 'Tampilan Kartu' : 'Lihat JSON'}</span>
@@ -1355,11 +1516,11 @@ export function TeacherModeView({
                     <button
                       type="button"
                       onClick={handleCopyQuiz}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#DCE7E5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#334155] hover:text-[#0F766E] cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#F0F7FC] cursor-pointer"
                     >
                       {copiedQuiz ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
                           <span>Tersalin</span>
                         </>
                       ) : (
@@ -1373,7 +1534,7 @@ export function TeacherModeView({
                 </div>
 
                 {showQuizJson ? (
-                  <pre className="max-h-96 overflow-auto rounded-xl bg-[#132A2E] p-4 font-mono text-xs text-[#CCFBF1]">
+                  <pre className="max-h-96 overflow-auto rounded-xl bg-[#0F2942] p-4 font-mono text-xs text-[#BAE6FD]">
                     {JSON.stringify(quizResult, null, 2)}
                   </pre>
                 ) : (
@@ -1383,29 +1544,29 @@ export function TeacherModeView({
                         q.difficulty === 'Tantangan'
                           ? 'text-[#B45309]'
                           : q.difficulty === 'Sedang'
-                          ? 'text-[#0369A1]'
-                          : 'text-[#0F766E]';
+                          ? 'text-[#1B4D8E]'
+                          : 'text-[#0D9488]';
 
                       return (
                         <article
                           key={q.number}
-                          className="rounded-xl border border-[#E4E4DF] bg-[#FCFBF8] p-4"
+                          className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className={`font-semibold ${diffTone}`}>
+                            <span className={`font-bold ${diffTone}`}>
                               Tingkat {q.difficulty} · {q.type}
                             </span>
-                            <span className="font-mono text-[#64748B] tabular-nums">
+                            <span className="font-mono text-[#4B647D] tabular-nums">
                               Soal #{q.number}
                             </span>
                           </div>
 
-                          <p className="mt-2 text-sm font-medium leading-relaxed text-[#132A2E]">
+                          <p className="mt-2 text-sm font-medium leading-relaxed text-[#0F2942]">
                             {q.question}
                           </p>
 
                           {q.options && q.options.length > 0 && (
-                            <ul className="mt-2.5 space-y-1 pl-1 text-xs sm:text-sm text-[#334155]">
+                            <ul className="mt-2.5 space-y-1 pl-1 text-xs sm:text-sm text-[#1E3A5F]">
                               {q.options.map((opt, idx) => (
                                 <li key={idx}>{opt}</li>
                               ))}
@@ -1413,11 +1574,11 @@ export function TeacherModeView({
                           )}
 
                           {showQuizAnswers && (
-                            <div className="mt-3 rounded-xl bg-white border border-[#EFEFE9] px-3.5 py-2.5 text-xs">
-                              <p className="font-semibold text-[#0F766E]">
+                            <div className="mt-3 rounded-xl bg-white border border-[#D8E6F3] px-3.5 py-2.5 text-xs">
+                              <p className="font-bold text-[#0D9488]">
                                 Kunci: {q.answerKey}
                               </p>
-                              <p className="mt-1 text-[#475569]">{q.explanation}</p>
+                              <p className="mt-1 text-[#4B647D]">{q.explanation}</p>
                             </div>
                           )}
                         </article>

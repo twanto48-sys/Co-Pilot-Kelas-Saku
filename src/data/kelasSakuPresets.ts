@@ -1,5 +1,70 @@
 import type { MateriGuru, StudentErrorLog } from '../types/kelasSaku';
 
+export interface KurikulumMerdekaSubjectOption {
+  name: string;
+  faseInfo: string;
+}
+
+export const KURIKULUM_MERDEKA_SD_SUBJECTS: KurikulumMerdekaSubjectOption[] = [
+  {
+    name: 'Pendidikan Agama dan Budi Pekerti',
+    faseInfo: 'Fase A–C (Kelas I–VI SD)',
+  },
+  {
+    name: 'Pendidikan Pancasila',
+    faseInfo: 'Fase A–C (Kelas I–VI SD)',
+  },
+  {
+    name: 'Bahasa Indonesia',
+    faseInfo: 'Fase A–C (Kelas I–VI SD)',
+  },
+  {
+    name: 'Matematika',
+    faseInfo: 'Fase A–C (Kelas I–VI SD)',
+  },
+  {
+    name: 'Ilmu Pengetahuan Alam dan Sosial (IPAS)',
+    faseInfo: 'Fase B–C (Kelas III–VI SD)',
+  },
+  {
+    name: 'Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)',
+    faseInfo: 'Fase A–C (Kelas I–VI SD)',
+  },
+  {
+    name: 'Seni Musik',
+    faseInfo: 'Seni & Budaya · Fase A–C',
+  },
+  {
+    name: 'Seni Rupa',
+    faseInfo: 'Seni & Budaya · Fase A–C',
+  },
+  {
+    name: 'Seni Tari',
+    faseInfo: 'Seni & Budaya · Fase A–C',
+  },
+  {
+    name: 'Seni Teater',
+    faseInfo: 'Seni & Budaya · Fase A–C',
+  },
+  {
+    name: 'Bahasa Inggris',
+    faseInfo: 'Fase B–C (Kelas III–VI SD)',
+  },
+  {
+    name: 'Muatan Lokal',
+    faseInfo: 'Bahasa Daerah / Kearifan Lokal',
+  },
+];
+
+export const KURIKULUM_MERDEKA_SD_GRADES: string[] = [
+  'Kelas I SD (Fase A)',
+  'Kelas II SD (Fase A)',
+  'Kelas III SD (Fase B)',
+  'Kelas IV SD (Fase B)',
+  'Kelas V SD (Fase C)',
+  'Kelas VI SD (Fase C)',
+];
+
 export const PRESET_MATERI_GURU: MateriGuru[] = [
   {
     id: 'sd-pecahan',

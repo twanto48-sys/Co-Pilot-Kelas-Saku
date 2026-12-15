@@ -23,8 +23,8 @@ export default defineConfig(() => {
           short_name: 'Kelas Saku',
           description:
             'Asisten belajar Socratic ramah siswa SD dan studio pedagogi guru.',
-          theme_color: '#0F766E',
-          background_color: '#FAF9F6',
+          theme_color: '#1B4D8E',
+          background_color: '#F4F8FB',
           display: 'standalone',
           start_url: '/',
           scope: '/',

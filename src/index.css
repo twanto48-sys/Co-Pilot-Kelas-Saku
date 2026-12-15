@@ -7,10 +7,19 @@
 }
 
 @layer base {
+  :root {
+    --ks-cobalt: #1b4d8e;
+    --ks-sky: #0ea5e9;
+    --ks-teal: #0d9488;
+    --ks-gold: #f59e0b;
+    --ks-canvas: #f4f8fb;
+    --ks-ink: #0f2942;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: #faf9f6;
-    color: #132a2e;
+    background-color: #f4f8fb;
+    color: #0f2942;
   }
 
   h1,

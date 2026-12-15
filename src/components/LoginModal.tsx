@@ -89,30 +89,30 @@ export function LoginModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#132A2E]/40 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="login-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E4E4DF] bg-white shadow-xl"
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#EFEFE9] bg-[#FAF9F6] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0F766E]">
+            <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#1B4D8E]">
               <UserRoundCheck className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h2
                 id="login-modal-title"
-                className="font-display text-base font-semibold text-[#132A2E]"
+                className="font-display text-base font-bold text-[#0F2942]"
               >
                 Login Mode Guru SD
               </h2>
-              <p className="text-xs text-[#64748B]">
+              <p className="text-xs text-[#4B647D]">
                 Masuk untuk membuka ruang kerja pribadi Anda
               </p>
             </div>
@@ -122,7 +122,7 @@ export function LoginModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup menu login"
-            className="rounded-xl p-2 text-[#64748B] hover:bg-[#E4E4DF]/50 hover:text-[#132A2E] cursor-pointer"
+            className="rounded-xl p-2 text-[#4B647D] hover:bg-[#E0F2FE]/60 hover:text-[#0F2942] cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -131,19 +131,19 @@ export function LoginModal({
         {/* Body */}
         <div className="p-6 space-y-5">
           {!authReady ? (
-            <div className="flex items-center justify-center gap-2 py-6 text-xs text-[#64748B]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" aria-hidden="true" />
+            <div className="flex items-center justify-center gap-2 py-6 text-xs text-[#4B647D]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#1B4D8E]" aria-hidden="true" />
               <span>Memeriksa sesi akun...</span>
             </div>
           ) : !user ? (
             <>
               <div className="space-y-2">
-                <p className="text-sm leading-relaxed text-[#334155]">
+                <p className="text-sm leading-relaxed text-[#1E3A5F]">
                   Masuk dengan akun Google yang telah didaftarkan oleh Inisiator agar
                   Anda dapat menyimpan materi SD pribadi, memeriksa log miskonsepsi kelas,
                   dan menyusun kuis bertahap.
                 </p>
-                <ul className="space-y-1.5 rounded-xl bg-[#FAF9F6] p-3.5 text-xs text-[#475569] list-disc pl-7">
+                <ul className="space-y-1.5 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-3.5 text-xs text-[#4B647D] list-disc pl-7">
                   <li>Setiap guru memiliki ruang kerja materi SD tersendiri.</li>
                   <li>Dapat berganti akun Google jika memakai perangkat kelas bersama.</li>
                 </ul>
@@ -162,7 +162,7 @@ export function LoginModal({
                 type="button"
                 disabled={busy}
                 onClick={() => handleLogin(true)}
-                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-[#115E59] disabled:opacity-50 cursor-pointer transition-colors"
+                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
               >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -175,26 +175,26 @@ export function LoginModal({
           ) : (
             <>
               {/* Signed-in Teacher Card */}
-              <div className="rounded-2xl border border-[#E4E4DF] bg-[#FAF9F6] p-4">
+              <div className="rounded-2xl border border-[#CFE2F3] bg-[#F8FBFE] p-4">
                 <div className="flex items-center gap-3">
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
                       alt={displayName}
                       referrerPolicy="no-referrer"
-                      className="h-12 w-12 shrink-0 rounded-xl border border-[#DCE7E5] object-cover"
+                      className="h-12 w-12 shrink-0 rounded-xl border border-[#BAE6FD] object-cover"
                     />
                   ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#CCFBF1] font-display text-sm font-bold text-[#0F766E]">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] font-display text-sm font-bold text-[#1B4D8E]">
                       {displayName.slice(0, 2).toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="truncate font-display text-sm font-semibold text-[#132A2E]">
+                    <p className="truncate font-display text-sm font-bold text-[#0F2942]">
                       {displayName}
                     </p>
-                    <p className="truncate text-xs text-[#475569]">{user.email}</p>
-                    <p className="mt-0.5 text-xs font-medium text-[#0F766E]">
+                    <p className="truncate text-xs text-[#4B647D]">{user.email}</p>
+                    <p className="mt-0.5 text-xs font-semibold text-[#0D9488]">
                       {schoolClass} ·{' '}
                       {isInisiator
                         ? 'Inisiator'
@@ -207,8 +207,8 @@ export function LoginModal({
               </div>
 
               {isAuthorizedTeacher ? (
-                <div className="flex items-center gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA] px-3.5 py-2.5 text-xs font-medium text-[#0F766E]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="flex items-center gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] px-3.5 py-2.5 text-xs font-medium text-[#0F766E]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0D9488]" aria-hidden="true" />
                   <span>
                     {isInisiator
                       ? 'Akun Inisiator terverifikasi dan siap mengelola seluruh guru & rombel SD.'
@@ -245,7 +245,7 @@ export function LoginModal({
                       onStartTeacherWork();
                       onClose();
                     }}
-                    className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] cursor-pointer transition-colors"
+                    className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] cursor-pointer transition-colors"
                   >
                     <span>Mulai Bekerja di Mode Guru</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -259,7 +259,7 @@ export function LoginModal({
                       onClose();
                       onOpenSettings();
                     }}
-                    className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-4 py-2 text-xs sm:text-sm font-medium text-[#0F766E] hover:bg-[#F0FDFA] cursor-pointer transition-colors"
+                    className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-4 py-2 text-xs sm:text-sm font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer transition-colors"
                   >
                     <Settings className="h-4 w-4" aria-hidden="true" />
                     <span>Kelola Akses Guru (Menu Inisiator)</span>
@@ -271,7 +271,7 @@ export function LoginModal({
                     type="button"
                     disabled={busy}
                     onClick={() => handleLogin(true)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] disabled:opacity-50 cursor-pointer"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#F0F7FC] disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Ganti Akun</span>
@@ -281,7 +281,7 @@ export function LoginModal({
                     type="button"
                     disabled={busy}
                     onClick={handleLogout}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-xs font-medium text-[#475569] hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#D8E6F3] bg-white px-3 py-2 text-xs font-medium text-[#4B647D] hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
                   >
                     <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Keluar</span>

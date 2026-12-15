@@ -415,7 +415,7 @@ service cloud.firestore {
     function isAssignedClassTeacher(rombelName) {
       return isAuthorizedTeacher() &&
         exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
-        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass == rombelName;
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass.lower() == rombelName.lower();
     }
 
     // Rombel / Kelas SD dan daftar siswa (dibaca siswa saat masuk belajar, dikelola oleh guru kelas terkait / pemilik / inisiator)

@@ -163,17 +163,30 @@ export async function addTeacherAccess(payload: {
   addedByUid: string;
   addedByEmail: string;
 }): Promise<void> {
-  const normalizedEmail = payload.email.trim().toLowerCase();
+  const normalizedEmail = payload.email.trim().toLowerCase().slice(0, 128);
   const path = `teacherAccess/${normalizedEmail}`;
+  const docRef = doc(db, 'teacherAccess', normalizedEmail);
   try {
-    await setDoc(doc(db, 'teacherAccess', normalizedEmail), {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        displayName: payload.displayName.trim().slice(0, 80),
+        schoolClass: payload.schoolClass.trim().slice(0, 80),
+        role: payload.role,
+        active: true,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    await setDoc(docRef, {
       email: normalizedEmail,
-      displayName: payload.displayName.trim(),
-      schoolClass: payload.schoolClass.trim(),
+      displayName: payload.displayName.trim().slice(0, 80),
+      schoolClass: payload.schoolClass.trim().slice(0, 80),
       role: payload.role,
       active: true,
       addedByUid: payload.addedByUid,
-      addedByEmail: payload.addedByEmail.trim().toLowerCase(),
+      addedByEmail: payload.addedByEmail.trim().toLowerCase().slice(0, 128),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -236,10 +249,10 @@ export async function publishActiveSdMaterial(
   const path = `classMaterials/${ACTIVE_MATERIAL_DOC_ID}`;
   try {
     await setDoc(doc(db, 'classMaterials', ACTIVE_MATERIAL_DOC_ID), {
-      title: materi.title.trim(),
-      subject: materi.subject.trim(),
-      gradeLevel: materi.gradeLevel.trim(),
-      content: materi.content.trim(),
+      title: materi.title.trim().slice(0, 140),
+      subject: materi.subject.trim().slice(0, 60),
+      gradeLevel: materi.gradeLevel.trim().slice(0, 40),
+      content: materi.content.trim().slice(0, 8000),
       updatedByName: (user.displayName || user.email || 'Guru SD').slice(0, 80),
       updatedByUid: user.uid,
       updatedAt: serverTimestamp(),
@@ -311,10 +324,10 @@ export async function saveTeacherWorkspaceMateri(
   try {
     await setDoc(doc(db, 'teacherWorkspaces', uid), {
       ownerUid: uid,
-      title: materi.title.trim(),
-      subject: materi.subject.trim(),
-      gradeLevel: materi.gradeLevel.trim(),
-      content: materi.content.trim(),
+      title: materi.title.trim().slice(0, 140),
+      subject: materi.subject.trim().slice(0, 60),
+      gradeLevel: materi.gradeLevel.trim().slice(0, 40),
+      content: materi.content.trim().slice(0, 8000),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -437,13 +450,13 @@ export async function createRombel(payload: {
   const path = `rombels/${rombelId}`;
   try {
     await setDoc(doc(db, 'rombels', rombelId), {
-      name: payload.name.trim(),
-      gradeLevel: payload.gradeLevel.trim(),
-      subject: payload.subject.trim(),
-      teacherName: payload.teacherName.trim(),
+      name: payload.name.trim().slice(0, 60),
+      gradeLevel: payload.gradeLevel.trim().slice(0, 40),
+      subject: payload.subject.trim().slice(0, 60),
+      teacherName: payload.teacherName.trim().slice(0, 80),
       ownerUid: payload.ownerUid,
-      materialTitle: payload.materialTitle.trim(),
-      materialContent: payload.materialContent.trim(),
+      materialTitle: payload.materialTitle.trim().slice(0, 140),
+      materialContent: payload.materialContent.trim().slice(0, 8000),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -466,14 +479,14 @@ export async function updateRombelMaterial(
   const path = `rombels/${rombelId}`;
   try {
     const updateBody: Record<string, unknown> = {
-      gradeLevel: payload.gradeLevel.trim(),
-      subject: payload.subject.trim(),
-      materialTitle: payload.materialTitle.trim(),
-      materialContent: payload.materialContent.trim(),
+      gradeLevel: payload.gradeLevel.trim().slice(0, 40),
+      subject: payload.subject.trim().slice(0, 60),
+      materialTitle: payload.materialTitle.trim().slice(0, 140),
+      materialContent: payload.materialContent.trim().slice(0, 8000),
       updatedAt: serverTimestamp(),
     };
     if (payload.name) {
-      updateBody.name = payload.name.trim();
+      updateBody.name = payload.name.trim().slice(0, 60);
     }
     await updateDoc(doc(db, 'rombels', rombelId), updateBody);
   } catch (error) {

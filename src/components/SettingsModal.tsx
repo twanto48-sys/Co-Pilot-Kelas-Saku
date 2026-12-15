@@ -197,28 +197,30 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#132A2E]/40 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E4E4DF] bg-white shadow-xl"
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#EFEFE9] bg-[#FAF9F6] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <Settings className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
+            <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#1B4D8E]">
+              <Settings className="h-5 w-5" aria-hidden="true" />
+            </div>
             <div>
               <h2
                 id="settings-modal-title"
-                className="font-display text-lg font-semibold text-[#132A2E]"
+                className="font-display text-lg font-bold text-[#0F2942]"
               >
                 Pengaturan Akses Guru &amp; Inisiator
               </h2>
-              <p className="text-xs text-[#64748B]">
+              <p className="text-xs text-[#4B647D]">
                 Kelola akun guru SD yang diizinkan membuka Mode Guru
               </p>
             </div>
@@ -228,7 +230,7 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup pengaturan"
-            className="rounded-xl p-2 text-[#64748B] hover:bg-[#E4E4DF]/50 hover:text-[#132A2E] cursor-pointer"
+            className="rounded-xl p-2 text-[#4B647D] hover:bg-[#E0F2FE]/60 hover:text-[#0F2942] cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -237,19 +239,19 @@ export function SettingsModal({
         {/* Body */}
         <div className="overflow-y-auto p-6 space-y-6">
           {/* Account Card */}
-          <section className="rounded-2xl border border-[#E4E4DF] bg-[#FAF9F6] p-4">
+          <section className="rounded-2xl border border-[#CFE2F3] bg-[#F8FBFE] p-4">
             {!authReady ? (
-              <div className="flex items-center gap-2 text-xs text-[#64748B]">
-                <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" aria-hidden="true" />
+              <div className="flex items-center gap-2 text-xs text-[#4B647D]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#1B4D8E]" aria-hidden="true" />
                 <span>Memeriksa status masuk akun...</span>
               </div>
             ) : !user ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="font-display text-sm font-semibold text-[#132A2E]">
+                  <p className="font-display text-sm font-bold text-[#0F2942]">
                     Masuk sebagai Inisiator atau Guru SD
                   </p>
-                  <p className="mt-0.5 text-xs text-[#64748B]">
+                  <p className="mt-0.5 text-xs text-[#4B647D]">
                     Gunakan akun Google untuk mengelola akses guru atau membuka Mode Guru.
                   </p>
                 </div>
@@ -257,7 +259,7 @@ export function SettingsModal({
                   type="button"
                   disabled={authBusy}
                   onClick={handleSignIn}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {authBusy ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -270,12 +272,12 @@ export function SettingsModal({
             ) : (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="font-display text-sm font-semibold text-[#132A2E]">
+                  <p className="font-display text-sm font-bold text-[#0F2942]">
                     {user.displayName || user.email}
                   </p>
-                  <p className="mt-0.5 text-xs text-[#475569]">
+                  <p className="mt-0.5 text-xs text-[#4B647D]">
                     {user.email} ·{' '}
-                    <span className="font-semibold text-[#0F766E]">
+                    <span className="font-semibold text-[#1B4D8E]">
                       {isInisiator
                         ? 'Peran: Inisiator'
                         : isAuthorizedTeacher
@@ -288,7 +290,7 @@ export function SettingsModal({
                   type="button"
                   disabled={authBusy}
                   onClick={handleSignOut}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-white px-3.5 py-2 text-xs font-medium text-[#475569] hover:text-[#132A2E] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-medium text-[#4B647D] hover:text-[#0F2942] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Keluar</span>
@@ -307,8 +309,8 @@ export function SettingsModal({
           )}
 
           {statusNotice && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA] px-4 py-3 text-xs font-medium text-[#0F766E]">
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="flex items-center gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] px-4 py-3 text-xs font-medium text-[#0F766E]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0D9488]" aria-hidden="true" />
               <span>{statusNotice}</span>
             </div>
           )}
@@ -332,20 +334,20 @@ export function SettingsModal({
             <>
               <section aria-label="Formulir tambah akses guru" className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <UserPlus className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-                  <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                  <UserPlus className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
+                  <h3 className="font-display text-sm font-bold text-[#0F2942]">
                     Tambah Akses Guru SD Baru
                   </h3>
                 </div>
 
                 <form
                   onSubmit={handleAddTeacher}
-                  className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E4E4DF] bg-[#FCFBF8] p-4 sm:grid-cols-2"
+                  className="grid grid-cols-1 gap-3 rounded-2xl border border-[#CFE2F3] bg-[#F8FBFE] p-4 sm:grid-cols-2"
                 >
                   <div>
                     <label
                       htmlFor="teacher-email-input"
-                      className="block text-xs font-medium text-[#475569]"
+                      className="block text-xs font-medium text-[#4B647D]"
                     >
                       Email Akun Google Guru
                     </label>
@@ -356,14 +358,14 @@ export function SettingsModal({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="contoh: ibu.sari@sdn.sch.id"
-                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="teacher-name-input"
-                      className="block text-xs font-medium text-[#475569]"
+                      className="block text-xs font-medium text-[#4B647D]"
                     >
                       Nama Lengkap Guru
                     </label>
@@ -374,14 +376,14 @@ export function SettingsModal({
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="contoh: Ibu Sari Dewi"
-                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="teacher-role-select"
-                      className="block text-xs font-medium text-[#475569]"
+                      className="block text-xs font-medium text-[#4B647D]"
                     >
                       Jenis Akun / Peran
                     </label>
@@ -400,7 +402,7 @@ export function SettingsModal({
                           setSchoolClass('');
                         }
                       }}
-                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                     >
                       <option value="guru">Guru SD (Terhubung ke Rombel)</option>
                       <option value="inisiator">Inisiator (Kelola Guru &amp; Semua Rombel)</option>
@@ -410,7 +412,7 @@ export function SettingsModal({
                   <div>
                     <label
                       htmlFor="teacher-class-input"
-                      className="block text-xs font-medium text-[#475569]"
+                      className="block text-xs font-medium text-[#4B647D]"
                     >
                       {role === 'guru' ? 'Kelas / Rombel yang Diampu' : 'Jabatan / Unit Sekolah'}
                     </label>
@@ -425,10 +427,10 @@ export function SettingsModal({
                           ? 'contoh: Kelas V A'
                           : 'contoh: Inisiator / Kepala Sekolah'
                       }
-                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                     />
                     {role === 'guru' && (
-                      <p className="mt-1 text-[11px] text-[#64748B]">
+                      <p className="mt-1 text-[11px] text-[#4B647D]">
                         Kelas ini otomatis muncul di Ruang Belajar Siswa dan terkonfirmasi langsung saat guru masuk.
                       </p>
                     )}
@@ -438,7 +440,7 @@ export function SettingsModal({
                     <button
                       type="submit"
                       disabled={submitBusy}
-                      className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
                     >
                       {submitBusy ? (
                         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -454,10 +456,10 @@ export function SettingsModal({
               {/* Teacher List */}
               <section aria-label="Daftar guru terdaftar" className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                  <h3 className="font-display text-sm font-bold text-[#0F2942]">
                     Daftar Akses Guru SD ({records.length})
                   </h3>
-                  <span className="text-xs text-[#64748B]">
+                  <span className="text-xs text-[#4B647D]">
                     Inisiator utama: {BOOTSTRAPPED_INISIATOR_EMAIL}
                   </span>
                 </div>
@@ -465,34 +467,34 @@ export function SettingsModal({
                 {isLoadingList ? (
                   <div className="space-y-2">
                     {[1, 2].map((i) => (
-                      <div key={i} className="h-16 animate-pulse rounded-xl bg-[#FAF9F6]" />
+                      <div key={i} className="h-16 animate-pulse rounded-xl bg-[#E0F2FE]/40" />
                     ))}
                   </div>
                 ) : records.length === 0 ? (
-                  <div className="rounded-xl border border-[#E4E4DF] bg-[#FAF9F6] p-4 text-center text-xs text-[#64748B]">
+                  <div className="rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4 text-center text-xs text-[#4B647D]">
                     Belum ada akun guru tambahan yang didaftarkan. Tambahkan email guru SD di
                     formulir di atas.
                   </div>
                 ) : (
-                  <ul className="divide-y divide-[#EFEFE9] rounded-2xl border border-[#E4E4DF] bg-white">
+                  <ul className="divide-y divide-[#E5EFF8] rounded-2xl border border-[#CFE2F3] bg-white">
                     {records.map((rec) => (
                       <li
                         key={rec.id}
                         className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
                       >
                         <div className="min-w-0">
-                          <p className="font-display text-sm font-semibold text-[#132A2E]">
+                          <p className="font-display text-sm font-bold text-[#0F2942]">
                             {rec.displayName}
                           </p>
-                          <p className="mt-0.5 truncate text-xs text-[#475569]">
+                          <p className="mt-0.5 truncate text-xs text-[#4B647D]">
                             {rec.email} · {rec.schoolClass} ·{' '}
-                            <span className="font-medium text-[#0F766E]">
+                            <span className="font-semibold text-[#1B4D8E]">
                               {rec.role === 'inisiator' ? 'Inisiator' : 'Guru SD'}
                             </span>
                             {' · '}
                             <span
                               className={
-                                rec.active ? 'text-[#0F766E]' : 'text-[#B45309]'
+                                rec.active ? 'font-medium text-[#0D9488]' : 'font-medium text-[#B45309]'
                               }
                             >
                               {rec.active ? 'Aktif' : 'Nonaktif'}
@@ -504,7 +506,7 @@ export function SettingsModal({
                           <button
                             type="button"
                             onClick={() => handleToggleActive(rec)}
-                            className="rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                            className="rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
                           >
                             {rec.active ? 'Nonaktifkan' : 'Aktifkan'}
                           </button>
@@ -512,7 +514,7 @@ export function SettingsModal({
                             type="button"
                             onClick={() => handleDelete(rec)}
                             aria-label={`Hapus akses ${rec.displayName}`}
-                            className="rounded-xl p-2 text-[#94A3B8] hover:bg-[#FEF3C7]/60 hover:text-[#DC2626] cursor-pointer"
+                            className="rounded-xl p-2 text-[#64748B] hover:bg-[#FEF3C7]/60 hover:text-[#DC2626] cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>

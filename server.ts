@@ -16,7 +16,7 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = 3000;
-const MODEL_NAME = 'gemini-2.5-flash';
+const MODEL_NAME = 'gemini-4-hydrogen';
 
 app.use(express.json({ limit: '15mb' }));
 
@@ -101,7 +101,7 @@ function mapGeminiError(err: unknown): { status: number; code: string; error: st
       status: 404,
       code: 'MODEL_NOT_FOUND',
       error:
-        'Model Gemini 2.5 Flash tidak tersedia untuk kunci API ini. Silakan periksa konfigurasi model atau kunci API.',
+        'Model AI tidak tersedia untuk kunci API ini. Silakan periksa konfigurasi model atau kunci API.',
     };
   }
   return {
@@ -109,6 +109,21 @@ function mapGeminiError(err: unknown): { status: number; code: string; error: st
     code: 'AI_REQUEST_FAILED',
     error: 'Terjadi kendala saat memproses permintaan AI. Silakan coba lagi.',
   };
+}
+
+function parseJsonResponse<T>(rawText: string | undefined): T | null {
+  if (!rawText || !rawText.trim()) return null;
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
 }
 
 interface AttachmentPayload {
@@ -383,8 +398,30 @@ app.post('/api/guru/miskonsepsi', async (req, res) => {
       },
     });
 
-    const rawText = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawText);
+    const finishReason = response.candidates?.[0]?.finishReason;
+    if (finishReason === 'SAFETY') {
+      res.status(400).json({
+        code: 'SAFETY_BLOCKED',
+        error:
+          'Sebagian catatan log terdeteksi sensitif oleh filter keamanan AI. Silakan rapikan isi log lalu coba lagi.',
+      });
+      return;
+    }
+
+    const parsed = parseJsonResponse<{
+      summaryOverview?: unknown;
+      patterns?: unknown;
+      classAnalogy?: unknown;
+    }>(response.text);
+
+    if (!parsed || !Array.isArray(parsed.patterns)) {
+      res.status(502).json({
+        code: 'INVALID_AI_RESPONSE',
+        error: 'Respons analisis miskonsepsi belum lengkap. Silakan coba klik analisis ulang.',
+      });
+      return;
+    }
+
     res.json(parsed);
   } catch (err) {
     console.error('Error /api/guru/miskonsepsi:', err);
@@ -395,14 +432,21 @@ app.post('/api/guru/miskonsepsi', async (req, res) => {
 
 // Endpoint 3: Mode Guru — Pembuatan Kuis Bertahap (Structured Outputs JSON Schema)
 app.post('/api/guru/kuis', async (req, res) => {
-  const { materiGuru, materiTitle, materiAttachment, questionType, countPerDifficulty } =
-    (req.body || {}) as {
-      materiGuru?: unknown;
-      materiTitle?: unknown;
-      materiAttachment?: unknown;
-      questionType?: unknown;
-      countPerDifficulty?: unknown;
-    };
+  const {
+    materiGuru,
+    materiTitle,
+    materiAttachment,
+    questionType,
+    countPerDifficulty,
+    totalQuestions,
+  } = (req.body || {}) as {
+    materiGuru?: unknown;
+    materiTitle?: unknown;
+    materiAttachment?: unknown;
+    questionType?: unknown;
+    countPerDifficulty?: unknown;
+    totalQuestions?: unknown;
+  };
 
   const cleanMateri = typeof materiGuru === 'string' ? materiGuru.trim() : '';
   const cleanTitle = typeof materiTitle === 'string' ? materiTitle.trim() : 'Materi Kelas';
@@ -413,13 +457,21 @@ app.post('/api/guru/kuis', async (req, res) => {
     questionType === 'Campuran'
       ? questionType
       : 'Pilihan Ganda';
-  const perLevel =
-    typeof countPerDifficulty === 'number' &&
-    Number.isInteger(countPerDifficulty) &&
-    countPerDifficulty >= 1 &&
-    countPerDifficulty <= 2
-      ? countPerDifficulty
-      : 1;
+
+  const resolvedTotal =
+    typeof totalQuestions === 'number' &&
+    (totalQuestions === 3 || totalQuestions === 6 || totalQuestions === 10)
+      ? totalQuestions
+      : typeof countPerDifficulty === 'number' && countPerDifficulty === 2
+      ? 6
+      : 3;
+
+  const difficultyBreakdown =
+    resolvedTotal === 10
+      ? { total: 10, easy: 3, medium: 4, hard: 3 }
+      : resolvedTotal === 6
+      ? { total: 6, easy: 2, medium: 2, hard: 2 }
+      : { total: 3, easy: 1, medium: 1, hard: 1 };
 
   if (!cleanMateri && !parsedAtt) {
     res.status(400).json({
@@ -447,7 +499,7 @@ app.post('/api/guru/kuis', async (req, res) => {
         cleanMateri || '(Gunakan isi dokumen/gambar terlampir sebagai sumber utama materi)',
         '[AKHIR MATERI_GURU]',
         '',
-        `Buat kuis dari [MATERI_GURU] di atas dengan total ${perLevel * 3} soal: masing-masing ${perLevel} soal untuk tingkat kesulitan Mudah, ${perLevel} soal untuk Sedang, dan ${perLevel} soal untuk Tantangan.`,
+        `Buat kuis SD Kurikulum Merdeka dari [MATERI_GURU] di atas dengan total TEPAT ${difficultyBreakdown.total} soal bernomor urut 1 sampai ${difficultyBreakdown.total}: ${difficultyBreakdown.easy} soal tingkat kesulitan Mudah, ${difficultyBreakdown.medium} soal Sedang, dan ${difficultyBreakdown.hard} soal Tantangan.`,
         `Bentuk soal yang diminta: ${cleanType}.`,
         'Aturan opsi:',
         '- Jika tipe soal adalah "Pilihan Ganda", isi array options dengan tepat 4 opsi berawalan A., B., C., D.',
@@ -531,8 +583,29 @@ app.post('/api/guru/kuis', async (req, res) => {
       },
     });
 
-    const rawText = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawText);
+    const finishReason = response.candidates?.[0]?.finishReason;
+    if (finishReason === 'SAFETY') {
+      res.status(400).json({
+        code: 'SAFETY_BLOCKED',
+        error:
+          'Sebagian materi terdeteksi oleh filter keamanan AI saat menyusun kuis. Silakan sesuaikan teks materi lalu coba lagi.',
+      });
+      return;
+    }
+
+    const parsed = parseJsonResponse<{
+      quizTitle?: unknown;
+      questions?: unknown;
+    }>(response.text);
+
+    if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+      res.status(502).json({
+        code: 'INVALID_AI_RESPONSE',
+        error: 'Kuis belum berhasil dibuat oleh AI. Silakan coba klik Buat Kuis lagi.',
+      });
+      return;
+    }
+
     res.json(parsed);
   } catch (err) {
     console.error('Error /api/guru/kuis:', err);

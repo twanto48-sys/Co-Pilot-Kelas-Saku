@@ -9,7 +9,7 @@ function renderInlineBold(line: string): ReactNode[] {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-[#0F292E]">
+        <strong key={idx} className="font-semibold text-[#1B4D8E]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -32,7 +32,7 @@ export function SafeFormattedText({ text }: SafeFormattedTextProps) {
     blocks.push(
       <ul key={`ul-${keyPrefix}`} className="my-2 space-y-1.5 pl-4 list-disc marker:text-[#0D9488]">
         {listItems.map((item, idx) => (
-          <li key={idx} className="text-sm leading-relaxed text-[#1E3A3F]">
+          <li key={idx} className="text-sm leading-relaxed text-[#1E3A5F]">
             {renderInlineBold(item)}
           </li>
         ))}
@@ -56,7 +56,7 @@ export function SafeFormattedText({ text }: SafeFormattedTextProps) {
 
     flushList(index);
     blocks.push(
-      <p key={`p-${index}`} className="text-sm leading-relaxed text-[#1E3A3F] [&:not(:first-child)]:mt-2">
+      <p key={`p-${index}`} className="text-sm leading-relaxed text-[#1E3A5F] [&:not(:first-child)]:mt-2">
         {renderInlineBold(trimmed)}
       </p>
     );

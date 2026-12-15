@@ -125,7 +125,7 @@ export async function generateStructuredQuiz(payload: {
   materiTitle: string;
   materiAttachment?: MediaAttachment | null;
   questionType: QuizQuestionType;
-  countPerDifficulty: number;
+  totalQuestions: number;
 }): Promise<QuizGenerationResult> {
   const response = await fetch('/api/guru/kuis', {
     method: 'POST',
@@ -140,7 +140,7 @@ export async function generateStructuredQuiz(payload: {
           }
         : undefined,
       questionType: payload.questionType,
-      countPerDifficulty: payload.countPerDifficulty,
+      totalQuestions: payload.totalQuestions,
     }),
   });
 

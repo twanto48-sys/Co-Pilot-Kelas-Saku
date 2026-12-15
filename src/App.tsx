@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   publishActiveSdMaterial,
   resolveUserRole,
   saveTeacherWorkspaceMateri,
+  updateRombelMaterial,
 } from './services/accessService';
 import type {
   AppMode,
@@ -103,6 +104,9 @@ export default function App() {
   const [isPublishingMateri, setIsPublishingMateri] = useState(false);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
+  const materiRef = useRef(materi);
+  materiRef.current = materi;
+
   const selectedRombel =
     firestoreRombels.find((r) => r.id === selectedRombelId) || null;
 
@@ -154,7 +158,7 @@ export default function App() {
               name: roleInfo.record.schoolClass,
               teacherName: roleInfo.record.displayName,
               ownerUid: targetUser.uid,
-              defaultMateri: ws.materi || materi,
+              defaultMateri: ws.materi || materiRef.current,
             });
           } catch {
             // Abaikan bila gagal menyinkronkan rombel otomatis saat login
@@ -340,6 +344,11 @@ export default function App() {
 
   const handleSavePersonalDraft = async () => {
     if (!user || !isAuthorizedTeacher) return;
+    if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
+      setPublishNotice('Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) terlebih dahulu.');
+      setTimeout(() => setPublishNotice(null), 3500);
+      return;
+    }
     setIsPublishingMateri(true);
     setPublishNotice(null);
     try {
@@ -355,15 +364,41 @@ export default function App() {
 
   const handlePublishMateri = async () => {
     if (!user || !isAuthorizedTeacher) return;
+    if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
+      setPublishNotice('Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) sebelum diterapkan.');
+      setTimeout(() => setPublishNotice(null), 3500);
+      return;
+    }
     setIsPublishingMateri(true);
     setPublishNotice(null);
     try {
+      const assignedClassLower = teacherRecord?.schoolClass?.trim().toLowerCase() || '';
+      const targetRombels = firestoreRombels.filter(
+        (r) =>
+          r.ownerUid === user.uid ||
+          (!isInisiator &&
+            assignedClassLower &&
+            r.name.trim().toLowerCase() === assignedClassLower)
+      );
+
       await Promise.all([
         saveTeacherWorkspaceMateri(user.uid, materi),
         publishActiveSdMaterial(materi, user),
+        ...targetRombels.map((r) =>
+          updateRombelMaterial(r.id, {
+            gradeLevel: materi.gradeLevel,
+            subject: materi.subject,
+            materialTitle: materi.title,
+            materialContent: materi.content,
+          })
+        ),
       ]);
+
+      await refreshRombels();
       setPublishNotice(
-        'Materi SD tersimpan di ruang kerja Anda dan diterapkan ke Mode Siswa.'
+        targetRombels.length > 0
+          ? 'Materi SD tersimpan dan langsung diperbarui ke kelas Anda di Mode Siswa.'
+          : 'Materi SD tersimpan di ruang kerja Anda dan diterapkan ke Mode Siswa.'
       );
       setTimeout(() => setPublishNotice(null), 3500);
     } catch {
@@ -385,7 +420,7 @@ export default function App() {
   const headerTeacherLabel = user ? activeTeacherName || 'Akun Guru' : null;
 
   return (
-    <div id="top" className="min-h-screen bg-[#FAF9F6] text-[#132A2E] flex flex-col">
+    <div id="top" className="min-h-screen bg-[#F4F8FB] text-[#0F2942] flex flex-col">
       <HeaderBar
         portalView={portalView}
         isAuthorizedTeacher={isAuthorizedTeacher}
@@ -402,15 +437,15 @@ export default function App() {
         {/* MODE SISWA TERISOLASI: Hanya menampilkan materi & pendamping belajar siswa */}
         {portalView === 'siswa' ? (
           <>
-            <section className="flex flex-col gap-3 rounded-2xl border border-[#E4E4DF] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <section className="flex flex-col gap-3 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#E0F2FE]/80 via-white to-[#FEF3C7]/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div>
-                <h1 className="font-display text-xl font-bold tracking-tight text-[#132A2E] sm:text-2xl text-balance">
+                <h1 className="font-display text-xl font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
                   Ruang Belajar Siswa SD
                 </h1>
                 {confirmedStudentName && selectedRombel ? (
-                  <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
                     Materi {selectedRombel.name}:{' '}
-                    <span className="font-semibold text-[#0F766E]">
+                    <span className="font-semibold text-[#1B4D8E]">
                       {selectedRombel.materialTitle}
                     </span>
                     {' · '}
@@ -419,14 +454,14 @@ export default function App() {
                     </span>
                   </p>
                 ) : (
-                  <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
                     Pilih kelasmu dan ketik namamu di dalam menu kelas untuk langsung masuk belajar.
                   </p>
                 )}
               </div>
 
-              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#0F766E] shrink-0">
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0D9488] shrink-0">
+                <BookOpen className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
                 <span>Belajar Langkah demi Langkah</span>
               </div>
             </section>
@@ -460,14 +495,14 @@ export default function App() {
         ) : (
           /* PORTAL GURU: Hanya muncul jika diakses lewat /guru, #guru, ?akses=guru, Ctrl+Shift+G, atau triple-click logo */
           <>
-            <section className="flex flex-col gap-4 rounded-2xl border border-[#E4E4DF] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <section className="flex flex-col gap-4 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div>
-                <h1 className="font-display text-xl font-bold tracking-tight text-[#132A2E] sm:text-2xl text-balance">
+                <h1 className="font-display text-xl font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
                   Portal Guru SD · Ruang Kerja &amp; Kuis Terstruktur
                 </h1>
-                <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
                   Materi aktif:{' '}
-                  <span className="font-semibold text-[#0F766E]">{materi.title}</span>
+                  <span className="font-semibold text-[#1B4D8E]">{materi.title}</span>
                   {' · '}
                   <span>
                     {materi.subject} ({materi.gradeLevel})
@@ -475,7 +510,7 @@ export default function App() {
                   {user && isAuthorizedTeacher && activeTeacherName ? (
                     <>
                       {' · '}
-                      <span className="font-medium text-[#132A2E]">
+                      <span className="font-semibold text-[#0F2942]">
                         {isInisiator ? 'Inisiator' : 'Guru'}: {activeTeacherName}
                         {!isInisiator && teacherRecord?.schoolClass
                           ? ` (${teacherRecord.schoolClass})`
@@ -492,7 +527,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors"
                     >
                       <Settings className="h-4 w-4" aria-hidden="true" />
                       <span>Pengaturan</span>
@@ -500,7 +535,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setRulesOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors"
                     >
                       <Info className="h-4 w-4" aria-hidden="true" />
                       <span>Aturan AI</span>
@@ -511,7 +546,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLockToStudentMode}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-medium text-white hover:bg-[#115E59] cursor-pointer"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] cursor-pointer transition-colors"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   <span>Buka Mode Siswa</span>
@@ -520,26 +555,26 @@ export default function App() {
             </section>
 
             {!authReady ? (
-              <div className="flex items-center justify-center rounded-2xl border border-[#E4E4DF] bg-white p-12">
-                <div className="flex items-center gap-2.5 text-sm text-[#475569]">
-                  <Loader2 className="h-5 w-5 animate-spin text-[#0F766E]" aria-hidden="true" />
+              <div className="flex items-center justify-center rounded-2xl border border-[#D8E6F3] bg-white p-12">
+                <div className="flex items-center gap-2.5 text-sm text-[#4B647D]">
+                  <Loader2 className="h-5 w-5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
                   <span>Memeriksa akses Mode Guru...</span>
                 </div>
               </div>
             ) : !isAuthorizedTeacher ? (
               <section
                 aria-label="Menu login Mode Guru"
-                className="mx-auto max-w-xl rounded-2xl border border-[#E4E4DF] bg-white p-6 sm:p-8 text-center"
+                className="mx-auto max-w-xl rounded-2xl border border-[#CFE2F3] bg-white p-6 sm:p-8 text-center"
               >
                 <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#B45309]">
                   <Lock className="h-6 w-6" aria-hidden="true" />
                 </div>
-                <h2 className="mt-4 font-display text-lg font-bold text-[#132A2E]">
+                <h2 className="mt-4 font-display text-lg font-bold text-[#0F2942]">
                   {!user
                     ? 'Login Mode Guru untuk Memulai Pekerjaan'
                     : 'Akun Belum Terdaftar sebagai Guru SD'}
                 </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+                <p className="mt-2 text-sm leading-relaxed text-[#4B647D]">
                   {!user
                     ? 'Silakan login dengan akun Google guru Anda agar dapat mengakses ruang kerja materi SD pribadi, analisis miskonsepsi kelas, dan pembuat kuis.'
                     : `Anda sedang login sebagai ${user.email}, namun akun ini belum ditambahkan oleh Inisiator. Silakan ganti ke akun guru terdaftar atau hubungi Inisiator.`}
@@ -549,7 +584,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setLoginOpen(true)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1B4D8E] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] cursor-pointer transition-colors"
                   >
                     <LogIn className="h-4 w-4" aria-hidden="true" />
                     <span>{!user ? 'Login Akun Guru' : 'Ganti Akun / Cek Status'}</span>
@@ -558,7 +593,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleLockToStudentMode}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-5 py-2.5 text-sm font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-5 py-2.5 text-sm font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     <span>Kembali ke Mode Siswa</span>
@@ -567,14 +602,12 @@ export default function App() {
               </section>
             ) : (
               <>
-                <div className="rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] px-4 py-3 text-xs text-[#0F766E]">
-                  <strong>Info Mode Siswa:</strong> Saat siswa menggunakan Mode Siswa, menu
-                  Mode Guru, Pengaturan, dan Aturan AI otomatis disembunyikan sepenuhnya. Untuk
-                  kembali ke Portal Guru dari Mode Siswa, gunakan alamat{' '}
-                  <span className="font-mono font-semibold">/guru</span> (atau{' '}
-                  <span className="font-mono font-semibold">#guru</span>), tekan{' '}
-                  <span className="font-mono font-semibold">Ctrl+Shift+G</span>, atau klik 3x
-                  pada judul <strong>Co-Pilot Kelas Saku</strong>.
+                <div className="rounded-xl border border-[#BAE6FD] bg-[#E0F2FE]/55 px-4 py-3 text-xs text-[#0F2942]">
+                  <strong className="text-[#1B4D8E]">Info Mode Siswa:</strong> Saat berada di Mode Siswa, ruang kerja
+                  Mode Guru, Pengaturan, dan Aturan AI tetap disembunyikan. Untuk membuka
+                  kembali halaman ini dari Mode Siswa, klik tombol{' '}
+                  <strong>Portal Guru SD</strong> di bilah atas atau tekan{' '}
+                  <span className="font-mono font-semibold text-[#1B4D8E]">Ctrl+Shift+G</span>.
                 </div>
 
                 <TeacherModeView
@@ -603,12 +636,21 @@ export default function App() {
       </main>
 
       {/* Footer bersih: siswa hanya melihat identitas belajar siswa */}
-      <footer className="border-t border-[#E4E4DF] bg-white/70 py-4 mt-6">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-4 text-xs text-[#64748B] sm:flex-row sm:px-6 lg:px-8">
+      <footer className="border-t border-[#D8E6F3] bg-white/90 py-4 mt-6">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
           {portalView === 'siswa' ? (
             <>
               <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
-              <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
+              <div className="flex items-center gap-4">
+                <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
+                <button
+                  type="button"
+                  onClick={handleEnterGuruPortal}
+                  className="font-semibold text-[#1B4D8E] hover:text-[#0D9488] hover:underline cursor-pointer"
+                >
+                  Portal Guru SD
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -617,7 +659,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setLoginOpen(true)}
-                  className="font-medium text-[#0F766E] hover:underline cursor-pointer"
+                  className="font-semibold text-[#1B4D8E] hover:underline cursor-pointer"
                 >
                   Login Guru
                 </button>
@@ -626,14 +668,14 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(true)}
-                      className="font-medium text-[#0F766E] hover:underline cursor-pointer"
+                      className="font-semibold text-[#0D9488] hover:underline cursor-pointer"
                     >
                       Pengaturan Akses
                     </button>
                     <button
                       type="button"
                       onClick={() => setRulesOpen(true)}
-                      className="font-medium text-[#475569] hover:underline cursor-pointer"
+                      className="font-semibold text-[#4B647D] hover:underline cursor-pointer"
                     >
                       Aturan AI
                     </button>
