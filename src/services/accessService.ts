@@ -532,3 +532,57 @@ export async function removeRombelStudent(
   }
 }
 
+function inferGradeLevelFromClassName(className: string, fallbackGrade: string): string {
+  const upper = className.toUpperCase();
+  const romanMatch = upper.match(/\b(VI|IV|V|III|II|I)\b/);
+  if (romanMatch) {
+    return `Kelas ${romanMatch[1]} SD`;
+  }
+  const digitMatch = upper.match(/\b([1-6])\b/);
+  if (digitMatch) {
+    const romanMap: Record<string, string> = {
+      '1': 'I',
+      '2': 'II',
+      '3': 'III',
+      '4': 'IV',
+      '5': 'V',
+      '6': 'VI',
+    };
+    return `Kelas ${romanMap[digitMatch[1]] || digitMatch[1]} SD`;
+  }
+  return (fallbackGrade || 'Kelas SD').slice(0, 40);
+}
+
+export async function ensureRombelForTeacherAccess(payload: {
+  name: string;
+  teacherName: string;
+  ownerUid: string;
+  defaultMateri: MateriGuru;
+}): Promise<string | null> {
+  const cleanName = payload.name.trim().slice(0, 60);
+  if (cleanName.length < 2) return null;
+
+  const existingRombels = await listRombelsWithStudents();
+  const existing = existingRombels.find(
+    (r) => r.name.trim().toLowerCase() === cleanName.toLowerCase()
+  );
+  if (existing) {
+    return existing.id;
+  }
+
+  const inferredGrade = inferGradeLevelFromClassName(
+    cleanName,
+    payload.defaultMateri.gradeLevel
+  );
+
+  return createRombel({
+    name: cleanName,
+    gradeLevel: inferredGrade,
+    subject: payload.defaultMateri.subject || 'Tematik SD',
+    teacherName: (payload.teacherName || 'Guru SD').trim().slice(0, 80),
+    ownerUid: payload.ownerUid,
+    materialTitle: payload.defaultMateri.title,
+    materialContent: payload.defaultMateri.content,
+  });
+}
+

@@ -14,13 +14,18 @@ import {
 import {
   addTeacherAccess,
   BOOTSTRAPPED_INISIATOR_EMAIL,
+  ensureRombelForTeacherAccess,
   listTeacherAccessRecords,
   removeTeacherAccess,
   signInWithGoogle,
   signOutAccount,
   toggleTeacherAccessActive,
 } from '../services/accessService';
-import type { TeacherAccessRecord, TeacherRole } from '../types/kelasSaku';
+import type {
+  MateriGuru,
+  TeacherAccessRecord,
+  TeacherRole,
+} from '../types/kelasSaku';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -29,7 +34,9 @@ interface SettingsModalProps {
   authReady: boolean;
   isAuthorizedTeacher: boolean;
   isInisiator: boolean;
+  defaultMateri: MateriGuru;
   onRefreshRole: () => Promise<void>;
+  onRombelsChanged?: () => Promise<void>;
 }
 
 export function SettingsModal({
@@ -39,7 +46,9 @@ export function SettingsModal({
   authReady,
   isAuthorizedTeacher,
   isInisiator,
+  defaultMateri,
   onRefreshRole,
+  onRombelsChanged,
 }: SettingsModalProps) {
   const [records, setRecords] = useState<TeacherAccessRecord[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
@@ -51,7 +60,7 @@ export function SettingsModal({
   // Add teacher form state
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [schoolClass, setSchoolClass] = useState('Wali Kelas V SD');
+  const [schoolClass, setSchoolClass] = useState('');
   const [role, setRole] = useState<TeacherRole>('guru');
 
   const loadList = async () => {
@@ -110,8 +119,16 @@ export function SettingsModal({
     if (!user || !user.email || !isInisiator) return;
 
     const cleanEmail = email.trim().toLowerCase();
+    const cleanClass =
+      schoolClass.trim() || (role === 'inisiator' ? 'Inisiator Sekolah' : '');
+
     if (!cleanEmail.includes('@') || displayName.trim().length < 2) {
       setStatusError('Isi email Google guru dan nama lengkap dengan benar.');
+      return;
+    }
+
+    if (cleanClass.length < 2) {
+      setStatusError('Isi nama kelas/rombel yang diampu (minimal 2 karakter, misal: Kelas V A).');
       return;
     }
 
@@ -122,16 +139,31 @@ export function SettingsModal({
       await addTeacherAccess({
         email: cleanEmail,
         displayName: displayName.trim(),
-        schoolClass: schoolClass.trim() || 'Guru SD',
+        schoolClass: cleanClass,
         role,
         addedByUid: user.uid,
         addedByEmail: user.email,
       });
+
+      if (role === 'guru') {
+        await ensureRombelForTeacherAccess({
+          name: cleanClass,
+          teacherName: displayName.trim(),
+          ownerUid: user.uid,
+          defaultMateri,
+        });
+        await onRombelsChanged?.();
+      }
+
       setEmail('');
       setDisplayName('');
-      setSchoolClass('Wali Kelas V SD');
+      setSchoolClass('');
       setRole('guru');
-      setStatusNotice(`Akses untuk ${cleanEmail} berhasil ditambahkan.`);
+      setStatusNotice(
+        role === 'guru'
+          ? `Akses guru ${cleanEmail} ditambahkan dan rombel "${cleanClass}" otomatis dibuat.`
+          : `Akses inisiator untuk ${cleanEmail} berhasil ditambahkan.`
+      );
       await loadList();
       await onRefreshRole();
     } catch {
@@ -348,10 +380,39 @@ export function SettingsModal({
 
                   <div>
                     <label
+                      htmlFor="teacher-role-select"
+                      className="block text-xs font-medium text-[#475569]"
+                    >
+                      Jenis Akun / Peran
+                    </label>
+                    <select
+                      id="teacher-role-select"
+                      value={role}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as TeacherRole;
+                        setRole(nextRole);
+                        if (nextRole === 'inisiator' && !schoolClass.trim()) {
+                          setSchoolClass('Inisiator Sekolah');
+                        } else if (
+                          nextRole === 'guru' &&
+                          schoolClass.trim() === 'Inisiator Sekolah'
+                        ) {
+                          setSchoolClass('');
+                        }
+                      }}
+                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    >
+                      <option value="guru">Guru SD (Terhubung ke Rombel)</option>
+                      <option value="inisiator">Inisiator (Kelola Guru &amp; Semua Rombel)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
                       htmlFor="teacher-class-input"
                       className="block text-xs font-medium text-[#475569]"
                     >
-                      Kelas / Mapel SD
+                      {role === 'guru' ? 'Kelas / Rombel yang Diampu' : 'Jabatan / Unit Sekolah'}
                     </label>
                     <input
                       id="teacher-class-input"
@@ -359,27 +420,18 @@ export function SettingsModal({
                       required
                       value={schoolClass}
                       onChange={(e) => setSchoolClass(e.target.value)}
-                      placeholder="contoh: Wali Kelas IV SD"
+                      placeholder={
+                        role === 'guru'
+                          ? 'contoh: Kelas V A'
+                          : 'contoh: Inisiator / Kepala Sekolah'
+                      }
                       className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
                     />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="teacher-role-select"
-                      className="block text-xs font-medium text-[#475569]"
-                    >
-                      Peran Akses
-                    </label>
-                    <select
-                      id="teacher-role-select"
-                      value={role}
-                      onChange={(e) => setRole(e.target.value as TeacherRole)}
-                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
-                    >
-                      <option value="guru">Guru SD (Akses Mode Guru)</option>
-                      <option value="inisiator">Inisiator (Kelola Guru + Mode Guru)</option>
-                    </select>
+                    {role === 'guru' && (
+                      <p className="mt-1 text-[11px] text-[#64748B]">
+                        Kelas ini otomatis muncul di Ruang Belajar Siswa dan terkonfirmasi langsung saat guru masuk.
+                      </p>
+                    )}
                   </div>
 
                   <div className="sm:col-span-2 flex justify-end pt-1">

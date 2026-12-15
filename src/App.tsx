@@ -16,7 +16,6 @@ import { SettingsModal } from './components/SettingsModal';
 import { StudentModeView } from './components/StudentModeView';
 import { TeacherModeView } from './components/TeacherModeView';
 import {
-  DEFAULT_SD_ROMBELS,
   INITIAL_STUDENT_LOGS,
   PRESET_MATERI_GURU,
 } from './data/kelasSakuPresets';
@@ -24,6 +23,7 @@ import { auth, testFirestoreConnection } from './firebase';
 import {
   addTeacherWorkspaceLog,
   deleteTeacherWorkspaceLog,
+  ensureRombelForTeacherAccess,
   listRombelsWithStudents,
   loadActiveSdMaterial,
   loadTeacherWorkspace,
@@ -103,12 +103,8 @@ export default function App() {
   const [isPublishingMateri, setIsPublishingMateri] = useState(false);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
-  const hasFirestoreRombels = firestoreRombels.length > 0;
-  const effectiveRombels = hasFirestoreRombels
-    ? firestoreRombels
-    : DEFAULT_SD_ROMBELS;
   const selectedRombel =
-    effectiveRombels.find((r) => r.id === selectedRombelId) || null;
+    firestoreRombels.find((r) => r.id === selectedRombelId) || null;
 
   const refreshRombels = async () => {
     setIsLoadingRombels(true);
@@ -117,15 +113,14 @@ export default function App() {
       setFirestoreRombels(loaded);
 
       if (selectedRombelId) {
-        const listToCheck = loaded.length > 0 ? loaded : DEFAULT_SD_ROMBELS;
-        const matched = listToCheck.find((r) => r.id === selectedRombelId);
+        const matched = loaded.find((r) => r.id === selectedRombelId);
         if (!matched) {
           setSelectedRombelId(null);
           setConfirmedStudentName(null);
         }
       }
     } catch {
-      // Gunakan fallback contoh rombel jika gagal membaca daftar kelas
+      // Abaikan jika gagal membaca daftar kelas agar tidak memicu crash UI
     } finally {
       setIsLoadingRombels(false);
     }
@@ -148,6 +143,25 @@ export default function App() {
         } else {
           setStudentLogs(INITIAL_STUDENT_LOGS);
         }
+
+        if (
+          roleInfo.record &&
+          roleInfo.record.role === 'guru' &&
+          roleInfo.record.schoolClass.trim().length >= 2
+        ) {
+          try {
+            await ensureRombelForTeacherAccess({
+              name: roleInfo.record.schoolClass,
+              teacherName: roleInfo.record.displayName,
+              ownerUid: targetUser.uid,
+              defaultMateri: ws.materi || materi,
+            });
+          } catch {
+            // Abaikan bila gagal menyinkronkan rombel otomatis saat login
+          }
+        }
+
+        await refreshRombels();
       }
     } catch {
       setIsAuthorizedTeacher(false);
@@ -431,7 +445,7 @@ export default function App() {
                       }
                     : materi
                 }
-                rombels={effectiveRombels}
+                rombels={firestoreRombels}
                 selectedRombel={selectedRombel}
                 confirmedStudentName={confirmedStudentName}
                 isLoadingRombels={isLoadingRombels}
@@ -462,7 +476,10 @@ export default function App() {
                     <>
                       {' · '}
                       <span className="font-medium text-[#132A2E]">
-                        Guru: {activeTeacherName}
+                        {isInisiator ? 'Inisiator' : 'Guru'}: {activeTeacherName}
+                        {!isInisiator && teacherRecord?.schoolClass
+                          ? ` (${teacherRecord.schoolClass})`
+                          : ''}
                       </span>
                     </>
                   ) : null}
@@ -571,8 +588,8 @@ export default function App() {
                   activeTeacherClass={activeTeacherClass}
                   activeUserUid={user?.uid}
                   isInisiator={isInisiator}
-                  rombels={effectiveRombels}
-                  hasFirestoreRombels={hasFirestoreRombels}
+                  teacherRecord={teacherRecord}
+                  rombels={firestoreRombels}
                   isLoadingRombels={isLoadingRombels}
                   onRefreshRombels={refreshRombels}
                   studentLogs={studentLogs}
@@ -653,7 +670,9 @@ export default function App() {
             authReady={authReady}
             isAuthorizedTeacher={isAuthorizedTeacher}
             isInisiator={isInisiator}
+            defaultMateri={materi}
             onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
+            onRombelsChanged={refreshRombels}
           />
         </>
       )}

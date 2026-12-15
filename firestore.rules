@@ -412,7 +412,13 @@ service cloud.firestore {
       }
     }
 
-    // Rombel / Kelas SD dan daftar siswa (dibaca siswa saat memilih kelas & nama, dikelola oleh guru pemilik/inisiator)
+    function isAssignedClassTeacher(rombelName) {
+      return isAuthorizedTeacher() &&
+        exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass == rombelName;
+    }
+
+    // Rombel / Kelas SD dan daftar siswa (dibaca siswa saat masuk belajar, dikelola oleh guru kelas terkait / pemilik / inisiator)
     match /rombels/{rombelId} {
       allow get: if isValidId(rombelId);
       allow list: if true;
@@ -438,11 +444,11 @@ service cloud.firestore {
           'materialContent',
           'updatedAt'
         ]) &&
-        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        (existing().ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(existing().name)) &&
         isAuthorizedTeacher();
       allow delete: if isVerifiedAuth() &&
         isValidId(rombelId) &&
-        (existing().ownerUid == request.auth.uid || isInisiator()) &&
+        (existing().ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(existing().name)) &&
         isAuthorizedTeacher();
 
       match /students/{studentId} {
@@ -455,14 +461,14 @@ service cloud.firestore {
           incoming().ownerUid == request.auth.uid &&
           incoming().createdAt == request.time &&
           exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
-          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator()) &&
+          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
           isAuthorizedTeacher();
         allow update: if false;
         allow delete: if isVerifiedAuth() &&
           isValidId(rombelId) &&
           isValidId(studentId) &&
           exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
-          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator()) &&
+          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
           isAuthorizedTeacher();
       }
     }

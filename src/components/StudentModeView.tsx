@@ -241,7 +241,8 @@ export function StudentModeView({
 
           {rombels.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAF9F6] p-4 text-xs text-[#64748B]">
-              Belum ada kelas yang tersedia. Minta gurumu menambahkan kelas terlebih dahulu.
+              Belum ada kelas (rombel) yang terdaftar. Kelas akan muncul otomatis setelah
+              didaftarkan oleh Inisiator atau Guru.
             </p>
           ) : (
             <div className="flex flex-col gap-3">

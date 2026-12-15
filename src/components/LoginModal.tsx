@@ -209,7 +209,13 @@ export function LoginModal({
               {isAuthorizedTeacher ? (
                 <div className="flex items-center gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA] px-3.5 py-2.5 text-xs font-medium text-[#0F766E]">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Akun Anda terverifikasi dan siap bekerja di Mode Guru SD.</span>
+                  <span>
+                    {isInisiator
+                      ? 'Akun Inisiator terverifikasi dan siap mengelola seluruh guru & rombel SD.'
+                      : teacherRecord?.schoolClass
+                      ? `Akun Guru SD terkonfirmasi pada kelas: ${teacherRecord.schoolClass}.`
+                      : 'Akun Anda terverifikasi dan siap bekerja di Mode Guru SD.'}
+                  </span>
                 </div>
               ) : (
                 <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]">

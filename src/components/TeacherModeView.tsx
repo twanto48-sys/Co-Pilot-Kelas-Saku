@@ -8,17 +8,17 @@ import {
   Eye,
   EyeOff,
   FileUp,
-  GraduationCap,
   Lightbulb,
   ListChecks,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
-import { DEFAULT_SD_ROMBELS, PRESET_MATERI_GURU } from '../data/kelasSakuPresets';
+import { PRESET_MATERI_GURU } from '../data/kelasSakuPresets';
 import {
   addRombelStudents,
   createRombel,
@@ -40,6 +40,7 @@ import type {
   QuizQuestionType,
   Rombel,
   StudentErrorLog,
+  TeacherAccessRecord,
 } from '../types/kelasSaku';
 
 interface TeacherModeViewProps {
@@ -53,8 +54,8 @@ interface TeacherModeViewProps {
   activeTeacherClass?: string;
   activeUserUid?: string;
   isInisiator?: boolean;
+  teacherRecord?: TeacherAccessRecord | null;
   rombels: Rombel[];
-  hasFirestoreRombels?: boolean;
   isLoadingRombels?: boolean;
   onRefreshRombels: () => Promise<void>;
   studentLogs: StudentErrorLog[];
@@ -73,8 +74,8 @@ export function TeacherModeView({
   activeTeacherClass,
   activeUserUid,
   isInisiator = false,
+  teacherRecord = null,
   rombels,
-  hasFirestoreRombels = false,
   isLoadingRombels = false,
   onRefreshRombels,
   studentLogs,
@@ -82,6 +83,18 @@ export function TeacherModeView({
   onRemoveLog,
 }: TeacherModeViewProps) {
   const [activeTab, setActiveTab] = useState<GuruStudioTab>('rombel');
+
+  const assignedClassName =
+    teacherRecord?.schoolClass?.trim() || activeTeacherClass?.trim() || '';
+
+  const visibleRombels = isInisiator
+    ? rombels
+    : rombels.filter(
+        (r) =>
+          (assignedClassName &&
+            r.name.trim().toLowerCase() === assignedClassName.toLowerCase()) ||
+          (activeUserUid && r.ownerUid === activeUserUid)
+      );
 
   // Rombel & Student Roster state
   const [selectedRombelId, setSelectedRombelId] = useState<string>('');
@@ -95,17 +108,23 @@ export function TeacherModeView({
   const [confirmDeleteRombelId, setConfirmDeleteRombelId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (rombels.length === 0) {
+    if (visibleRombels.length === 0) {
       setSelectedRombelId('');
       return;
     }
-    if (!selectedRombelId || !rombels.some((r) => r.id === selectedRombelId)) {
+    if (!selectedRombelId || !visibleRombels.some((r) => r.id === selectedRombelId)) {
+      const assignedMatch =
+        !isInisiator && assignedClassName
+          ? visibleRombels.find(
+              (r) => r.name.trim().toLowerCase() === assignedClassName.toLowerCase()
+            )
+          : undefined;
       const own = activeUserUid
-        ? rombels.find((r) => r.ownerUid === activeUserUid)
+        ? visibleRombels.find((r) => r.ownerUid === activeUserUid)
         : undefined;
-      setSelectedRombelId((own || rombels[0]).id);
+      setSelectedRombelId((assignedMatch || own || visibleRombels[0]).id);
     }
-  }, [rombels, selectedRombelId, activeUserUid]);
+  }, [visibleRombels, selectedRombelId, activeUserUid, assignedClassName, isInisiator]);
 
   // Misconception state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -233,13 +252,19 @@ export function TeacherModeView({
   };
 
   const selectedRombel =
-    rombels.find((r) => r.id === selectedRombelId) || rombels[0] || null;
+    visibleRombels.find((r) => r.id === selectedRombelId) || visibleRombels[0] || null;
+
+  const matchesAssignedClass = Boolean(
+    !isInisiator &&
+      selectedRombel &&
+      assignedClassName &&
+      selectedRombel.name.trim().toLowerCase() === assignedClassName.toLowerCase()
+  );
 
   const canManageSelectedRombel = Boolean(
     selectedRombel &&
-      selectedRombel.ownerUid !== 'preset' &&
       activeUserUid &&
-      (selectedRombel.ownerUid === activeUserUid || isInisiator)
+      (selectedRombel.ownerUid === activeUserUid || isInisiator || matchesAssignedClass)
   );
 
   const handleCreateRombel = async (e: FormEvent) => {
@@ -282,40 +307,6 @@ export function TeacherModeView({
       setRombelNotice(`Kelas "${cleanName}" berhasil dibuat. Sekarang tambahkan nama siswa di bawah.`);
     } catch {
       setRombelError('Gagal membuat kelas/rombel baru. Periksa panjang teks dan coba lagi.');
-    } finally {
-      setRombelBusy(false);
-    }
-  };
-
-  const handleSeedSampleRombels = async () => {
-    if (!activeUserUid) return;
-    setRombelBusy(true);
-    setRombelError(null);
-    setRombelNotice(null);
-    try {
-      let firstCreatedId = '';
-      for (const sample of DEFAULT_SD_ROMBELS) {
-        const createdId = await createRombel({
-          name: sample.name,
-          gradeLevel: sample.gradeLevel,
-          subject: sample.subject,
-          teacherName: activeTeacherName || sample.teacherName,
-          ownerUid: activeUserUid,
-          materialTitle: sample.materialTitle,
-          materialContent: sample.materialContent,
-        });
-        if (!firstCreatedId) firstCreatedId = createdId;
-        await addRombelStudents(
-          createdId,
-          sample.students.map((s) => s.studentName),
-          activeUserUid
-        );
-      }
-      await onRefreshRombels();
-      if (firstCreatedId) setSelectedRombelId(firstCreatedId);
-      setRombelNotice('Contoh rombel & daftar siswa SD berhasil dimuat ke database.');
-    } catch {
-      setRombelError('Gagal memuat contoh rombel ke database.');
     } finally {
       setRombelBusy(false);
     }
@@ -408,7 +399,6 @@ export function TeacherModeView({
   };
 
   const handleConfirmDeleteRombel = async (rombel: Rombel) => {
-    if (rombel.ownerUid === 'preset') return;
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
@@ -435,8 +425,13 @@ export function TeacherModeView({
         <section className="rounded-2xl border border-[#E4E4DF] bg-white p-5 space-y-4">
           {activeTeacherName && (
             <div className="rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2.5 text-xs text-[#334155]">
-              <span className="font-semibold text-[#0F766E]">Ruang Kerja Pribadi:</span>{' '}
-              {activeTeacherName} · {activeTeacherClass || 'Guru SD'}
+              <span className="font-semibold text-[#0F766E]">
+                {isInisiator ? 'Akun Inisiator:' : 'Akun Guru SD:'}
+              </span>{' '}
+              {activeTeacherName} ·{' '}
+              {isInisiator
+                ? 'Mengelola seluruh rombel & akses guru'
+                : `Terdaftar pada kelas: ${assignedClassName || 'Belum ditetapkan'}`}
             </div>
           )}
 
@@ -692,26 +687,33 @@ export function TeacherModeView({
         {/* Tab 0: Pengelola Kelas (Rombel) & Daftar Siswa */}
         {activeTab === 'rombel' && (
           <div className="p-5 space-y-5">
-            {!hasFirestoreRombels && activeUserUid && (
-              <div className="flex flex-col gap-3 rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="text-xs text-[#0F766E]">
-                  <p className="font-semibold">Belum ada rombel tersimpan di database.</p>
-                  <p className="mt-0.5 text-[#115E59]">
-                    Saat ini Ruang Belajar Siswa menampilkan contoh rombel bawaan. Buat kelas
-                    Anda di bawah atau muat contoh rombel SD ke database.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={rombelBusy}
-                  onClick={handleSeedSampleRombels}
-                  className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
-                >
-                  <GraduationCap className="h-4 w-4" aria-hidden="true" />
-                  <span>Muat Contoh Rombel SD</span>
-                </button>
+            <div className="flex items-start gap-3 rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] p-4">
+              <UserCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0F766E]" aria-hidden="true" />
+              <div className="text-xs text-[#0F766E]">
+                {isInisiator ? (
+                  <>
+                    <p className="font-semibold">
+                      Jenis Akun: Inisiator · Mengelola seluruh kelas/rombel SD terdaftar
+                    </p>
+                    <p className="mt-0.5 text-[#115E59]">
+                      Setiap akun Guru SD yang Anda daftarkan di Pengaturan Akses otomatis
+                      memunculkan rombel kelasnya di sini dan di Ruang Belajar Siswa.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">
+                      Jenis Akun: Guru SD · Terdaftar pada kelas:{' '}
+                      {assignedClassName || 'Belum ditetapkan'}
+                    </p>
+                    <p className="mt-0.5 text-[#115E59]">
+                      Kelas Anda dikonfirmasi langsung dari pendaftaran Inisiator dan muncul
+                      otomatis di Ruang Belajar Siswa SD.
+                    </p>
+                  </>
+                )}
               </div>
-            )}
+            </div>
 
             {/* Form Tambah Kelas / Rombel Baru */}
             <form
@@ -816,7 +818,7 @@ export function TeacherModeView({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-semibold text-[#132A2E]">
-                  Daftar Kelas / Rombel ({rombels.length})
+                  Daftar Kelas / Rombel ({visibleRombels.length})
                 </h3>
                 {isLoadingRombels && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
@@ -826,47 +828,58 @@ export function TeacherModeView({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {rombels.map((rombel) => {
-                  const isSelected = selectedRombel?.id === rombel.id;
-                  const isOwn = activeUserUid && rombel.ownerUid === activeUserUid;
-                  return (
-                    <button
-                      key={rombel.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRombelId(rombel.id);
-                        setConfirmDeleteRombelId(null);
-                      }}
-                      className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
-                        isSelected
-                          ? 'border-[#0F766E] bg-[#F0FDFA]'
-                          : 'border-[#E4E4DF] bg-[#FCFBF8] hover:border-[#0F766E]/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-semibold text-[#132A2E]">
-                          {rombel.name}
-                        </span>
-                        <span className="font-mono text-[11px] font-medium text-[#0F766E] tabular-nums">
-                          {rombel.students.length} siswa
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs text-[#475569]">
-                        {rombel.subject} · {rombel.gradeLevel}
-                      </p>
-                      <p className="mt-1 text-[11px] text-[#64748B] truncate">
-                        Guru: {rombel.teacherName}
-                        {rombel.ownerUid === 'preset'
-                          ? ' · Contoh bawaan'
-                          : isOwn
-                          ? ' · Kelas Anda'
-                          : ''}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
+              {visibleRombels.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAF9F6] p-4 text-xs text-[#64748B]">
+                  {isInisiator
+                    ? 'Belum ada kelas/rombel terdaftar. Daftarkan akun Guru SD beserta kelasnya di menu Pengaturan Akses atau buat kelas secara manual di formulir di atas.'
+                    : 'Kelas untuk akun Anda belum tersedia. Pastikan kelas Anda sudah didaftarkan oleh Inisiator atau buat kelas di formulir di atas.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {visibleRombels.map((rombel) => {
+                    const isSelected = selectedRombel?.id === rombel.id;
+                    const isOwn =
+                      (activeUserUid && rombel.ownerUid === activeUserUid) ||
+                      Boolean(
+                        !isInisiator &&
+                          assignedClassName &&
+                          rombel.name.trim().toLowerCase() ===
+                            assignedClassName.toLowerCase()
+                      );
+                    return (
+                      <button
+                        key={rombel.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedRombelId(rombel.id);
+                          setConfirmDeleteRombelId(null);
+                        }}
+                        className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-[#0F766E] bg-[#F0FDFA]'
+                            : 'border-[#E4E4DF] bg-[#FCFBF8] hover:border-[#0F766E]/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-sm font-semibold text-[#132A2E]">
+                            {rombel.name}
+                          </span>
+                          <span className="font-mono text-[11px] font-medium text-[#0F766E] tabular-nums">
+                            {rombel.students.length} siswa
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[#475569]">
+                          {rombel.subject} · {rombel.gradeLevel}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#64748B] truncate">
+                          Guru: {rombel.teacherName}
+                          {isOwn ? ' · Kelas Anda' : ''}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Detail & Pengelola Siswa untuk Rombel Terpilih */}
@@ -931,9 +944,8 @@ export function TeacherModeView({
 
                 {!canManageSelectedRombel && (
                   <p className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2 text-xs text-[#92400E]">
-                    {selectedRombel.ownerUid === 'preset'
-                      ? 'Ini contoh rombel bawaan. Klik "Muat Contoh Rombel SD" atau buat kelas baru di atas untuk mendaftarkan nama siswa Anda sendiri.'
-                      : `Rombel ini dikelola oleh ${selectedRombel.teacherName}. Anda hanya dapat mengubah rombel yang Anda buat.`}
+                    Rombel ini dikelola oleh {selectedRombel.teacherName}. Anda hanya dapat
+                    mengubah rombel yang sesuai dengan kelas Anda.
                   </p>
                 )}
 

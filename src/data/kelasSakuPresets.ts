@@ -1,4 +1,4 @@
-import type { MateriGuru, Rombel, StudentErrorLog } from '../types/kelasSaku';
+import type { MateriGuru, StudentErrorLog } from '../types/kelasSaku';
 
 export const PRESET_MATERI_GURU: MateriGuru[] = [
   {
@@ -97,40 +97,6 @@ export const STUDENT_STARTER_PROMPTS = [
   {
     label: 'Bantu pahami KPK',
     text: 'Kak, bagaimana cara menentukan KPK supaya penyebut pecahan bisa disamakan?',
-  },
-];
-
-export const DEFAULT_SD_ROMBELS: Rombel[] = [
-  {
-    id: 'default-kelas-5a',
-    name: 'Kelas V A',
-    gradeLevel: 'Kelas V SD',
-    subject: 'Matematika',
-    teacherName: 'Guru Kelas V A',
-    ownerUid: 'preset',
-    materialTitle: PRESET_MATERI_GURU[0].title,
-    materialContent: PRESET_MATERI_GURU[0].content,
-    students: [
-      { id: 'def-5a-1', rombelId: 'default-kelas-5a', studentName: 'Raka Pratama', ownerUid: 'preset' },
-      { id: 'def-5a-2', rombelId: 'default-kelas-5a', studentName: 'Sinta Wulandari', ownerUid: 'preset' },
-      { id: 'def-5a-3', rombelId: 'default-kelas-5a', studentName: 'Larasati', ownerUid: 'preset' },
-      { id: 'def-5a-4', rombelId: 'default-kelas-5a', studentName: 'Doni Saputra', ownerUid: 'preset' },
-    ],
-  },
-  {
-    id: 'default-kelas-4a',
-    name: 'Kelas IV A',
-    gradeLevel: 'Kelas IV SD',
-    subject: 'IPAS',
-    teacherName: 'Guru Kelas IV A',
-    ownerUid: 'preset',
-    materialTitle: PRESET_MATERI_GURU[1].title,
-    materialContent: PRESET_MATERI_GURU[1].content,
-    students: [
-      { id: 'def-4a-1', rombelId: 'default-kelas-4a', studentName: 'Alya Putri', ownerUid: 'preset' },
-      { id: 'def-4a-2', rombelId: 'default-kelas-4a', studentName: 'Bagas Adhi', ownerUid: 'preset' },
-      { id: 'def-4a-3', rombelId: 'default-kelas-4a', studentName: 'Citra Dewi', ownerUid: 'preset' },
-    ],
   },
 ];
 
