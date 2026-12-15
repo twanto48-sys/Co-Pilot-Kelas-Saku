@@ -20,6 +20,7 @@ import type {
   MateriGuru,
   MisconceptionAnalysisResult,
   Rombel,
+  RombelMaterialEntry,
   RombelStudent,
   SavedMisconceptionAnalysis,
   SavedQuiz,
@@ -28,6 +29,28 @@ import type {
   TeacherAccessRecord,
   TeacherRole,
 } from '../types/kelasSaku';
+
+export const MATERIAL_ACTIVE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+export function isMaterialOlderThanThreeDays(
+  createdAtMs: number,
+  nowMs = Date.now()
+): boolean {
+  if (!createdAtMs) return false;
+  return nowMs - createdAtMs > MATERIAL_ACTIVE_WINDOW_MS;
+}
+
+export function formatMaterialDate(ms: number): string {
+  if (!ms) return '-';
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${get('day')} ${get('month')} ${get('year')}`;
+}
 
 export const BOOTSTRAPPED_INISIATOR_EMAIL = 'twanto48@gmail.com';
 const ACTIVE_MATERIAL_DOC_ID = 'active-sd-materi';
@@ -548,7 +571,14 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           ownerUid: string;
           materialTitle: string;
           materialContent: string;
+          createdAt?: unknown;
+          updatedAt?: unknown;
         };
+
+        const materialUpdatedAtMs =
+          getTimestampMillis(data.updatedAt) ||
+          getTimestampMillis(data.createdAt) ||
+          Date.now();
 
         const stuPath = `rombels/${d.id}/students`;
         let students: RombelStudent[] = [];
@@ -577,6 +607,63 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           handleFirestoreError(err, OperationType.LIST, stuPath);
         }
 
+        const matPath = `rombels/${d.id}/materials`;
+        let materials: RombelMaterialEntry[] = [];
+        try {
+          const matSnap = await getDocs(
+            query(
+              collection(db, matPath),
+              orderBy('createdAt', 'desc'),
+              limit(40)
+            )
+          );
+          materials = matSnap.docs.map((m) => {
+            const mData = m.data() as {
+              rombelId: string;
+              ownerUid: string;
+              authorName: string;
+              title: string;
+              subject: string;
+              gradeLevel: string;
+              content: string;
+              createdAt?: unknown;
+            };
+            return {
+              id: m.id,
+              rombelId: mData.rombelId || d.id,
+              ownerUid: mData.ownerUid,
+              authorName: mData.authorName || data.teacherName || 'Guru SD',
+              title: mData.title,
+              subject: mData.subject,
+              gradeLevel: mData.gradeLevel,
+              content: mData.content,
+              createdAtMs:
+                getTimestampMillis(mData.createdAt) || materialUpdatedAtMs,
+            };
+          });
+        } catch {
+          materials = [];
+        }
+
+        if (materials.length === 0) {
+          materials = [
+            {
+              id: `legacy-${d.id}`,
+              rombelId: d.id,
+              ownerUid: data.ownerUid,
+              authorName: data.teacherName || 'Guru SD',
+              title: data.materialTitle,
+              subject: data.subject,
+              gradeLevel: data.gradeLevel,
+              content: data.materialContent,
+              createdAtMs: materialUpdatedAtMs,
+              isLegacyFallback: true,
+            },
+          ];
+        } else {
+          materials.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        }
+
         return {
           id: d.id,
           name: data.name,
@@ -584,8 +671,10 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           subject: data.subject,
           teacherName: data.teacherName,
           ownerUid: data.ownerUid,
-          materialTitle: data.materialTitle,
-          materialContent: data.materialContent,
+          materialTitle: materials[0]?.title || data.materialTitle,
+          materialContent: materials[0]?.content || data.materialContent,
+          materialUpdatedAtMs: materials[0]?.createdAtMs || materialUpdatedAtMs,
+          materials,
           students,
         };
       })
@@ -594,6 +683,51 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
     return rombels;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, rombelPath);
+  }
+}
+
+export async function addRombelMaterialEntry(payload: {
+  rombelId: string;
+  ownerUid: string;
+  authorName: string;
+  title: string;
+  subject: string;
+  gradeLevel: string;
+  content: string;
+}): Promise<string> {
+  const materialId = `mat-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const path = `rombels/${payload.rombelId}/materials/${materialId}`;
+  const cleanAuthor =
+    (payload.authorName || 'Guru SD').trim().slice(0, 80) || 'Guru SD';
+  try {
+    await setDoc(
+      doc(db, 'rombels', payload.rombelId, 'materials', materialId),
+      {
+        rombelId: payload.rombelId,
+        ownerUid: payload.ownerUid,
+        authorName: cleanAuthor.length >= 2 ? cleanAuthor : 'Guru SD',
+        title: payload.title.trim().slice(0, 140),
+        subject: payload.subject.trim().slice(0, 60),
+        gradeLevel: payload.gradeLevel.trim().slice(0, 40),
+        content: payload.content.trim().slice(0, 8000),
+        createdAt: serverTimestamp(),
+      }
+    );
+    return materialId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRombelMaterialEntry(
+  rombelId: string,
+  materialId: string
+): Promise<void> {
+  const path = `rombels/${rombelId}/materials/${materialId}`;
+  try {
+    await deleteDoc(doc(db, 'rombels', rombelId, 'materials', materialId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -620,6 +754,15 @@ export async function createRombel(payload: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    await addRombelMaterialEntry({
+      rombelId,
+      ownerUid: payload.ownerUid,
+      authorName: payload.teacherName,
+      title: payload.materialTitle,
+      subject: payload.subject,
+      gradeLevel: payload.gradeLevel,
+      content: payload.materialContent,
+    });
     return rombelId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -634,6 +777,8 @@ export async function updateRombelMaterial(
     subject: string;
     materialTitle: string;
     materialContent: string;
+    ownerUid?: string;
+    authorName?: string;
   }
 ): Promise<void> {
   const path = `rombels/${rombelId}`;
@@ -649,6 +794,23 @@ export async function updateRombelMaterial(
       updateBody.name = payload.name.trim().slice(0, 60);
     }
     await updateDoc(doc(db, 'rombels', rombelId), updateBody);
+
+    const entryOwnerUid = payload.ownerUid || auth.currentUser?.uid;
+    if (entryOwnerUid) {
+      await addRombelMaterialEntry({
+        rombelId,
+        ownerUid: entryOwnerUid,
+        authorName:
+          payload.authorName ||
+          auth.currentUser?.displayName ||
+          auth.currentUser?.email ||
+          'Guru SD',
+        title: payload.materialTitle,
+        subject: payload.subject,
+        gradeLevel: payload.gradeLevel,
+        content: payload.materialContent,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -723,6 +885,123 @@ export async function removeRombelStudent(
   const path = `rombels/${rombelId}/students/${studentId}`;
   try {
     await deleteDoc(doc(db, 'rombels', rombelId, 'students', studentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function listRombelStudentLogs(
+  rombelId: string
+): Promise<StudentErrorLog[]> {
+  const path = `rombels/${rombelId}/studentLogs`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('rombelId', '==', rombelId),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    const items: StudentErrorLog[] = snap.docs.map((d) => {
+      const data = d.data() as {
+        rombelId: string;
+        rombelName: string;
+        studentId: string;
+        studentName: string;
+        question: string;
+        studentAttempt: string;
+        errorNote: string;
+        recordedAt: string;
+        source: 'Sesi Siswa' | 'Catatan Kelas';
+        createdAt?: unknown;
+      };
+      return {
+        id: d.id,
+        rombelId: data.rombelId,
+        rombelName: data.rombelName,
+        studentId: data.studentId,
+        studentName: data.studentName,
+        question: data.question,
+        studentAttempt: data.studentAttempt,
+        errorNote: data.errorNote,
+        recordedAt: data.recordedAt,
+        source: data.source,
+        createdAt: data.createdAt,
+      };
+    });
+    items.sort(
+      (a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt)
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function addRombelStudentLog(payload: {
+  rombelId: string;
+  rombelName: string;
+  studentId?: string;
+  studentName: string;
+  question: string;
+  studentAttempt: string;
+  errorNote: string;
+  recordedAt: string;
+  source: 'Sesi Siswa' | 'Catatan Kelas';
+}): Promise<StudentErrorLog> {
+  const logId = `rlog-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const path = `rombels/${payload.rombelId}/studentLogs/${logId}`;
+
+  const cleanRombelName =
+    (payload.rombelName || 'Kelas SD').trim().slice(0, 60) || 'Kelas SD';
+  const cleanStudentId = (payload.studentId || '').trim().slice(0, 128);
+  const cleanStudentName =
+    (payload.studentName || 'Siswa SD').trim().slice(0, 80) || 'Siswa SD';
+  const cleanQuestion =
+    (payload.question || 'Pertanyaan siswa').trim().slice(0, 500) ||
+    'Pertanyaan siswa';
+  const cleanAttempt = (payload.studentAttempt || '-').trim().slice(0, 500);
+  const cleanNote = (payload.errorNote || '-').trim().slice(0, 300);
+  const cleanRecordedAt =
+    (payload.recordedAt || 'Baru saja').trim().slice(0, 40) || 'Baru saja';
+
+  try {
+    await setDoc(doc(db, 'rombels', payload.rombelId, 'studentLogs', logId), {
+      rombelId: payload.rombelId,
+      rombelName: cleanRombelName,
+      studentId: cleanStudentId,
+      studentName: cleanStudentName,
+      question: cleanQuestion,
+      studentAttempt: cleanAttempt,
+      errorNote: cleanNote,
+      recordedAt: cleanRecordedAt,
+      source: payload.source,
+      createdAt: serverTimestamp(),
+    });
+
+    return {
+      id: logId,
+      rombelId: payload.rombelId,
+      rombelName: cleanRombelName,
+      studentId: cleanStudentId,
+      studentName: cleanStudentName,
+      question: cleanQuestion,
+      studentAttempt: cleanAttempt,
+      errorNote: cleanNote,
+      recordedAt: cleanRecordedAt,
+      source: payload.source,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRombelStudentLog(
+  rombelId: string,
+  logId: string
+): Promise<void> {
+  const path = `rombels/${rombelId}/studentLogs/${logId}`;
+  try {
+    await deleteDoc(doc(db, 'rombels', rombelId, 'studentLogs', logId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

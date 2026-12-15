@@ -1,5 +1,7 @@
 export type AppMode = 'siswa' | 'guru';
 
+export type StudentPortalTab = 'hari_ini' | 'terdahulu';
+
 export type GuruStudioTab = 'rombel' | 'miskonsepsi' | 'kuis';
 
 export type TeacherRole = 'guru' | 'inisiator';
@@ -11,6 +13,19 @@ export interface RombelStudent {
   ownerUid: string;
 }
 
+export interface RombelMaterialEntry {
+  id: string;
+  rombelId: string;
+  ownerUid: string;
+  authorName: string;
+  title: string;
+  subject: string;
+  gradeLevel: string;
+  content: string;
+  createdAtMs: number;
+  isLegacyFallback?: boolean;
+}
+
 export interface Rombel {
   id: string;
   name: string;
@@ -20,6 +35,8 @@ export interface Rombel {
   ownerUid: string;
   materialTitle: string;
   materialContent: string;
+  materialUpdatedAtMs: number;
+  materials: RombelMaterialEntry[];
   students: RombelStudent[];
 }
 
@@ -63,12 +80,16 @@ export interface StudentChatMessage {
 
 export interface StudentErrorLog {
   id: string;
+  rombelId?: string;
+  rombelName?: string;
+  studentId?: string;
   studentName: string;
   question: string;
   studentAttempt: string;
   errorNote: string;
   recordedAt: string;
   source: 'Sesi Siswa' | 'Catatan Kelas';
+  createdAt?: unknown;
 }
 
 export interface MisconceptionPattern {

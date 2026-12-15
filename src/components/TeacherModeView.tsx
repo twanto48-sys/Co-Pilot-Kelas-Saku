@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import {
   AlertTriangle,
   BookOpen,
+  Calendar,
   Check,
   ChevronDown,
   Code2,
@@ -30,6 +31,9 @@ import {
   createRombel,
   deleteMisconceptionAnalysis,
   deleteRombel,
+  deleteRombelMaterialEntry,
+  formatMaterialDate,
+  isMaterialOlderThanThreeDays,
   listSavedMisconceptionAnalyses,
   removeRombelStudent,
   saveMisconceptionAnalysis,
@@ -46,6 +50,7 @@ import type {
   MateriGuru,
   MisconceptionAnalysisResult,
   Rombel,
+  RombelMaterialEntry,
   SavedMisconceptionAnalysis,
   StudentErrorLog,
   TeacherAccessRecord,
@@ -386,6 +391,8 @@ export function TeacherModeView({
         subject: materi.subject,
         materialTitle: materi.title,
         materialContent: materi.content,
+        ownerUid: activeUserUid || undefined,
+        authorName: activeTeacherName || 'Guru SD',
       });
       await onRefreshRombels();
       setRombelNotice(
@@ -462,10 +469,13 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      // Hapus seluruh dokumen siswa di subkoleksi sebelum menghapus dokumen rombel
-      await Promise.all(
-        rombel.students.map((stu) => removeRombelStudent(rombel.id, stu.id))
-      );
+      // Hapus seluruh dokumen siswa dan riwayat materi di subkoleksi sebelum menghapus dokumen rombel
+      await Promise.all([
+        ...rombel.students.map((stu) => removeRombelStudent(rombel.id, stu.id)),
+        ...rombel.materials
+          .filter((mat) => !mat.isLegacyFallback)
+          .map((mat) => deleteRombelMaterialEntry(rombel.id, mat.id)),
+      ]);
       await deleteRombel(rombel.id);
       setConfirmDeleteRombelId(null);
       setEditingRombelId(null);
@@ -476,6 +486,39 @@ export function TeacherModeView({
     } finally {
       setRombelBusy(false);
     }
+  };
+
+  const handleDeleteRombelMaterial = async (
+    rombelId: string,
+    mat: RombelMaterialEntry
+  ) => {
+    if (mat.isLegacyFallback) return;
+    setRombelBusy(true);
+    setRombelError(null);
+    setRombelNotice(null);
+    try {
+      await deleteRombelMaterialEntry(rombelId, mat.id);
+      await onRefreshRombels();
+      setRombelNotice(`Materi "${mat.title}" berhasil dihapus dari riwayat kelas.`);
+    } catch {
+      setRombelError('Gagal menghapus materi ini. Pastikan Anda guru pembuat materi.');
+    } finally {
+      setRombelBusy(false);
+    }
+  };
+
+  const handleUseRombelMaterialInEditor = (mat: RombelMaterialEntry) => {
+    onChangeMateri({
+      id: mat.id,
+      title: mat.title,
+      subject: mat.subject,
+      gradeLevel: mat.gradeLevel,
+      content: mat.content,
+      attachment: null,
+    });
+    setRombelNotice(
+      `Materi "${mat.title}" dimuat ke editor sebelah kiri.`
+    );
   };
 
   const handleStartEditRombel = (rombel: Rombel) => {
@@ -1332,6 +1375,89 @@ export function TeacherModeView({
                     mengubah rombel yang sesuai dengan kelas Anda.
                   </p>
                 )}
+
+                {/* Riwayat Materi Kelas (Materi Hari Ini & Materi Terdahulu > 3 Hari) */}
+                <div className="rounded-xl border border-[#DCEAF6] bg-white p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-[#1B4D8E]" aria-hidden="true" />
+                      <h5 className="text-xs font-bold text-[#0F2942]">
+                        Riwayat Materi Kelas ({selectedRombel.materials.length})
+                      </h5>
+                    </div>
+                    <span className="text-[11px] text-[#4B647D]">
+                      &le; 3 hari di Materi Hari Ini · &gt; 3 hari otomatis ke Materi Terdahulu
+                    </span>
+                  </div>
+
+                  {selectedRombel.materials.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-3 text-center text-xs text-[#4B647D]">
+                      Belum ada riwayat materi di kelas ini. Klik &quot;Terapkan Materi Kiri ke
+                      Kelas Ini&quot; untuk mempublikasikan materi pertama.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                      {selectedRombel.materials.map((mat) => {
+                        const isOld = isMaterialOlderThanThreeDays(mat.createdAtMs);
+                        const canDeleteMat = Boolean(
+                          !mat.isLegacyFallback &&
+                            activeUserUid &&
+                            (mat.ownerUid === activeUserUid || isInisiator)
+                        );
+                        return (
+                          <li
+                            key={mat.id}
+                            className="flex flex-col gap-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-xs font-bold text-[#0F2942]">
+                                  {mat.title}
+                                </span>
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    isOld
+                                      ? 'bg-[#FEF3C7] text-[#B45309]'
+                                      : 'bg-[#E6F7F5] text-[#0D9488]'
+                                  }`}
+                                >
+                                  {isOld ? 'Materi Terdahulu' : 'Materi Hari Ini'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#4B647D] tabular-nums">
+                                {mat.subject} · {formatMaterialDate(mat.createdAtMs)} · Oleh:{' '}
+                                {mat.authorName}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleUseRombelMaterialInEditor(mat)}
+                                className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                              >
+                                Pakai ke Editor
+                              </button>
+                              {canDeleteMat && (
+                                <button
+                                  type="button"
+                                  disabled={rombelBusy}
+                                  onClick={() =>
+                                    handleDeleteRombelMaterial(selectedRombel.id, mat)
+                                  }
+                                  aria-label={`Hapus materi ${mat.title}`}
+                                  title="Hapus materi ini secara permanen"
+                                  className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-lg border border-transparent text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
 
                 {canManageSelectedRombel && (
                   <form onSubmit={handleAddStudentsToRombel} className="space-y-2.5">

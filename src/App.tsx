@@ -24,6 +24,7 @@ import {
   addTeacherWorkspaceLog,
   deleteTeacherWorkspaceLog,
   ensureRombelForTeacherAccess,
+  formatMaterialDate,
   listRombelsWithStudents,
   loadActiveSdMaterial,
   loadTeacherWorkspace,
@@ -36,8 +37,10 @@ import type {
   AppMode,
   MateriGuru,
   Rombel,
+  RombelMaterialEntry,
   StudentChatMessage,
   StudentErrorLog,
+  StudentPortalTab,
   TeacherAccessRecord,
 } from './types/kelasSaku';
 
@@ -73,7 +76,7 @@ function detectInitialPortalView(): AppMode {
 
 export default function App() {
   const [portalView, setPortalView] = useState<AppMode>(detectInitialPortalView);
-  const [studentTab, setStudentTab] = useState<'belajar' | 'kuis'>('belajar');
+  const [studentTab, setStudentTab] = useState<StudentPortalTab>('hari_ini');
   const [materi, setMateri] = useState<MateriGuru>(PRESET_MATERI_GURU[0]);
   const [messages, setMessages] = useState<StudentChatMessage[]>([
     INITIAL_WELCOME_MESSAGE,
@@ -97,6 +100,10 @@ export default function App() {
   const [firestoreRombels, setFirestoreRombels] = useState<Rombel[]>([]);
   const [isLoadingRombels, setIsLoadingRombels] = useState<boolean>(true);
   const [selectedRombelId, setSelectedRombelId] = useState<string | null>(null);
+  const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
+  const [selectedSessionBucket, setSelectedSessionBucket] = useState<
+    'hari_ini' | 'terdahulu' | null
+  >(null);
   const [confirmedStudentName, setConfirmedStudentName] = useState<string | null>(
     null
   );
@@ -111,6 +118,13 @@ export default function App() {
   const selectedRombel =
     firestoreRombels.find((r) => r.id === selectedRombelId) || null;
 
+  const selectedMaterial: RombelMaterialEntry | null =
+    selectedRombel && selectedMaterialId
+      ? selectedRombel.materials.find((m) => m.id === selectedMaterialId) ||
+        selectedRombel.materials[0] ||
+        null
+      : selectedRombel?.materials[0] || null;
+
   const refreshRombels = async () => {
     setIsLoadingRombels(true);
     try {
@@ -121,6 +135,16 @@ export default function App() {
         const matched = loaded.find((r) => r.id === selectedRombelId);
         if (!matched) {
           setSelectedRombelId(null);
+          setSelectedMaterialId(null);
+          setSelectedSessionBucket(null);
+          setConfirmedStudentName(null);
+        } else if (
+          selectedMaterialId &&
+          !matched.materials.some((m) => m.id === selectedMaterialId)
+        ) {
+          setSelectedRombelId(null);
+          setSelectedMaterialId(null);
+          setSelectedSessionBucket(null);
           setConfirmedStudentName(null);
         }
       }
@@ -235,16 +259,22 @@ export default function App() {
 
   const buildPersonalizedWelcome = (
     studentName?: string | null,
-    rombel?: Rombel | null
+    rombel?: Rombel | null,
+    materialEntry?: RombelMaterialEntry | null
   ): StudentChatMessage => {
     if (studentName && rombel) {
+      const topicTitle = materialEntry?.title || rombel.materialTitle;
+      const topicSubject = materialEntry?.subject || rombel.subject;
+      const dateSuffix = materialEntry?.createdAtMs
+        ? ` (${formatMaterialDate(materialEntry.createdAtMs)})`
+        : '';
       return {
         id: `msg-welcome-${Date.now()}`,
         role: 'model',
         text: [
           `Halo **${studentName}**! Selamat belajar bersama **Co-Pilot Kelas Saku** di **${rombel.name}**.`,
           '',
-          `- Hari ini kita belajar topik **${rombel.materialTitle}** (${rombel.subject}).`,
+          `- Kita belajar topik **${topicTitle}** (${topicSubject})${dateSuffix}.`,
           '- Ketik pertanyaanmu atau unggah **foto coretan PR** agar saya bantu langkah demi langkah.',
           '',
           'Bagian mana yang ingin kamu coba pahami sekarang?',
@@ -255,15 +285,24 @@ export default function App() {
     return INITIAL_WELCOME_MESSAGE;
   };
 
-  const handleConfirmStudentIdentity = (rombel: Rombel, studentName: string) => {
+  const handleConfirmStudentIdentity = (
+    rombel: Rombel,
+    studentName: string,
+    materialEntry: RombelMaterialEntry,
+    bucket: 'hari_ini' | 'terdahulu'
+  ) => {
     setSelectedRombelId(rombel.id);
+    setSelectedMaterialId(materialEntry.id);
+    setSelectedSessionBucket(bucket);
     setConfirmedStudentName(studentName);
-    setMessages([buildPersonalizedWelcome(studentName, rombel)]);
+    setMessages([buildPersonalizedWelcome(studentName, rombel, materialEntry)]);
   };
 
   const handleResetStudentIdentity = () => {
     setConfirmedStudentName(null);
     setSelectedRombelId(null);
+    setSelectedMaterialId(null);
+    setSelectedSessionBucket(null);
     setMessages([INITIAL_WELCOME_MESSAGE]);
   };
 
@@ -307,7 +346,9 @@ export default function App() {
   };
 
   const handleResetChat = () => {
-    setMessages([buildPersonalizedWelcome(confirmedStudentName, selectedRombel)]);
+    setMessages([
+      buildPersonalizedWelcome(confirmedStudentName, selectedRombel, selectedMaterial),
+    ]);
   };
 
   const handleAddManualLog = (
@@ -391,6 +432,9 @@ export default function App() {
             subject: materi.subject,
             materialTitle: materi.title,
             materialContent: materi.content,
+            ownerUid: user.uid,
+            authorName:
+              teacherRecord?.displayName || user.displayName || 'Guru SD',
           })
         ),
       ]);
@@ -445,20 +489,35 @@ export default function App() {
                 <h1 className="font-display text-xl font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
                   Ruang Belajar Siswa SD
                 </h1>
-                {confirmedStudentName && selectedRombel ? (
+                {confirmedStudentName &&
+                selectedRombel &&
+                selectedMaterial &&
+                studentTab === selectedSessionBucket ? (
                   <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Materi {selectedRombel.name}:{' '}
+                    {selectedSessionBucket === 'terdahulu'
+                      ? 'Materi Terdahulu'
+                      : 'Materi Hari Ini'}{' '}
+                    {selectedRombel.name}:{' '}
                     <span className="font-semibold text-[#1B4D8E]">
-                      {selectedRombel.materialTitle}
+                      {selectedMaterial.title}
                     </span>
                     {' · '}
                     <span>
-                      {selectedRombel.subject} ({selectedRombel.gradeLevel})
+                      {selectedMaterial.subject} ({selectedMaterial.gradeLevel}) ·{' '}
+                      {formatMaterialDate(selectedMaterial.createdAtMs)}
                     </span>
+                  </p>
+                ) : studentTab === 'terdahulu' ? (
+                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
+                    Arsip materi kelas yang telah melewati 3 hari beserta tanggal pembuatannya.
+                  </p>
+                ) : studentTab === 'kuis' ? (
+                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
+                    Pilih kelas dan kerjakan kuis aktif dari gurumu secara mandiri.
                   </p>
                 ) : (
                   <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Pilih kelasmu dan ketik namamu di dalam menu kelas untuk langsung masuk belajar.
+                    Pilih kelasmu untuk mempelajari materi terbaru dalam 3 hari terakhir.
                   </p>
                 )}
               </div>
@@ -469,22 +528,24 @@ export default function App() {
               </div>
             </section>
 
-            <div id="tanya-saku">
+            <div id="materi-terdahulu">
               <StudentModeView
                 materi={
-                  confirmedStudentName && selectedRombel
+                  confirmedStudentName && selectedRombel && selectedMaterial
                     ? {
-                        id: selectedRombel.id,
-                        title: selectedRombel.materialTitle,
-                        subject: selectedRombel.subject,
-                        gradeLevel: selectedRombel.gradeLevel,
-                        content: selectedRombel.materialContent,
+                        id: selectedMaterial.id,
+                        title: selectedMaterial.title,
+                        subject: selectedMaterial.subject,
+                        gradeLevel: selectedMaterial.gradeLevel,
+                        content: selectedMaterial.content,
                         attachment: null,
                       }
                     : materi
                 }
                 rombels={firestoreRombels}
                 selectedRombel={selectedRombel}
+                selectedMaterial={selectedMaterial}
+                selectedSessionBucket={selectedSessionBucket}
                 confirmedStudentName={confirmedStudentName}
                 isLoadingRombels={isLoadingRombels}
                 activeTab={studentTab}
@@ -646,17 +707,17 @@ export default function App() {
           {portalView === 'siswa' ? (
             <>
               <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
-                <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
                 {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
                   <>
-                    <span className="hidden text-[#94A3B8] sm:inline" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[11px] text-[#64748B] tabular-nums">
+                    <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
                       Diperbarui {__APP_UPDATED_AT__}
+                    </span>
+                    <span className="text-[#94A3B8]" aria-hidden="true">
+                      ·
                     </span>
                   </>
                 )}
+                <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
@@ -672,17 +733,17 @@ export default function App() {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
-                <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
                 {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
                   <>
-                    <span className="hidden text-[#94A3B8] sm:inline" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[11px] text-[#64748B] tabular-nums">
+                    <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
                       Diperbarui {__APP_UPDATED_AT__}
+                    </span>
+                    <span className="text-[#94A3B8]" aria-hidden="true">
+                      ·
                     </span>
                   </>
                 )}
+                <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <button

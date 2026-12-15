@@ -398,6 +398,123 @@
         "createdAt"
       ]
     },
+    "RombelMaterial": {
+      "title": "RombelMaterial",
+      "description": "Riwayat materi per kelas/rombel beserta tanggal pembuatan untuk pemilahan Materi Hari Ini (<= 3 hari) dan Materi Terdahulu (> 3 hari).",
+      "type": "object",
+      "properties": {
+        "rombelId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "content": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 8000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "rombelId",
+        "ownerUid",
+        "authorName",
+        "title",
+        "subject",
+        "gradeLevel",
+        "content",
+        "createdAt"
+      ]
+    },
+    "RombelStudentLog": {
+      "title": "RombelStudentLog",
+      "description": "Log pertanyaan dan kesalahan siswa yang terikat ketat ke kelas/rombel tertentu untuk analisis miskonsepsi guru pengampu.",
+      "type": "object",
+      "properties": {
+        "rombelId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rombelName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "question": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "studentAttempt": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "errorNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "recordedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "source": {
+          "type": "string",
+          "enum": ["Sesi Siswa", "Catatan Kelas"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "rombelId",
+        "rombelName",
+        "studentId",
+        "studentName",
+        "question",
+        "studentAttempt",
+        "errorNote",
+        "recordedAt",
+        "source",
+        "createdAt"
+      ]
+    },
     "Quiz": {
       "title": "Quiz",
       "description": "Bank soal kuis SD beserta kunci jawaban, pembahasan, dan bobot skor per soal (khusus guru).",
@@ -723,6 +840,14 @@
     "/rombels/{rombelId}/students/{studentId}": {
       "schema": { "$ref": "#/entities/RombelStudent" },
       "description": "Menyimpan daftar nama siswa resmi (whitelist) pada masing-masing rombel."
+    },
+    "/rombels/{rombelId}/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/RombelMaterial" },
+      "description": "Menyimpan riwayat materi tiap kelas/rombel beserta tanggal dibuatnya untuk menu Materi Hari Ini dan Materi Terdahulu."
+    },
+    "/rombels/{rombelId}/studentLogs/{logId}": {
+      "schema": { "$ref": "#/entities/RombelStudentLog" },
+      "description": "Menyimpan log pertanyaan dan miskonsepsi siswa per kelas/rombel yang hanya dapat dibaca dan dikelola oleh guru kelas bersangkutan atau inisiator."
     },
     "/quizzes/{quizId}": {
       "schema": { "$ref": "#/entities/Quiz" },

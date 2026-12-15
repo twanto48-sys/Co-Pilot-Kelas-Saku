@@ -1,13 +1,13 @@
 import { Lock, LogIn, RotateCcw, Shield, UserRoundCheck } from 'lucide-react';
-import type { AppMode } from '../types/kelasSaku';
+import type { AppMode, StudentPortalTab } from '../types/kelasSaku';
 import { APP_LOGO_SRC, PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderBarProps {
   portalView: AppMode;
   isAuthorizedTeacher: boolean;
   teacherLabel: string | null;
-  studentTab?: 'belajar' | 'kuis';
-  onSelectStudentTab?: (tab: 'belajar' | 'kuis') => void;
+  studentTab?: StudentPortalTab;
+  onSelectStudentTab?: (tab: StudentPortalTab) => void;
   onResetStudentChat: () => void;
   onEnterGuruPortal: () => void;
   onLockToStudentMode: () => void;
@@ -20,7 +20,7 @@ export function HeaderBar({
   portalView,
   isAuthorizedTeacher,
   teacherLabel,
-  studentTab = 'belajar',
+  studentTab = 'hari_ini',
   onSelectStudentTab,
   onResetStudentChat,
   onEnterGuruPortal,
@@ -62,30 +62,23 @@ export function HeaderBar({
             aria-label="Navigasi siswa"
             className="hidden md:flex items-center gap-6 text-sm font-medium text-[#4B647D]"
           >
-            <a
-              href="#materi-siswa"
-              onClick={() => onSelectStudentTab?.('belajar')}
-              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#1B4D8E] hover:underline underline-offset-4 transition-colors ${
-                studentTab === 'belajar' ? 'text-[#1B4D8E] font-semibold' : ''
+            <button
+              type="button"
+              onClick={() => onSelectStudentTab?.('hari_ini')}
+              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#1B4D8E] hover:underline underline-offset-4 transition-colors cursor-pointer ${
+                studentTab === 'hari_ini' ? 'text-[#1B4D8E] font-semibold underline' : ''
               }`}
             >
               Materi Hari Ini
-            </a>
-            <a
-              href="#tanya-saku"
-              onClick={() => onSelectStudentTab?.('belajar')}
-              className="whitespace-nowrap shrink-0 py-1 hover:text-[#0D9488] hover:underline underline-offset-4 transition-colors"
-            >
-              Tanya Saku
-            </a>
+            </button>
             <button
               type="button"
-              onClick={() => onSelectStudentTab?.('kuis')}
-              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#0D9488] hover:underline underline-offset-4 transition-colors cursor-pointer ${
-                studentTab === 'kuis' ? 'text-[#0D9488] font-semibold underline' : ''
+              onClick={() => onSelectStudentTab?.('terdahulu')}
+              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#B45309] hover:underline underline-offset-4 transition-colors cursor-pointer ${
+                studentTab === 'terdahulu' ? 'text-[#B45309] font-semibold underline' : ''
               }`}
             >
-              Kuis Kelas
+              Materi Terdahulu
             </button>
           </nav>
 
