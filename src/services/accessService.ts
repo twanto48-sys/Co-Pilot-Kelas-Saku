@@ -18,8 +18,10 @@ import type {
   ExamAssignmentRecord,
   ExamSubmissionRecord,
   MateriGuru,
+  MisconceptionAnalysisResult,
   Rombel,
   RombelStudent,
+  SavedMisconceptionAnalysis,
   SavedQuiz,
   SavedQuizQuestion,
   StudentErrorLog,
@@ -214,6 +216,25 @@ export async function toggleTeacherAccessActive(
   }
 }
 
+export async function updateTeacherAccess(payload: {
+  emailId: string;
+  displayName: string;
+  schoolClass: string;
+  role: TeacherRole;
+}): Promise<void> {
+  const path = `teacherAccess/${payload.emailId}`;
+  try {
+    await updateDoc(doc(db, 'teacherAccess', payload.emailId), {
+      displayName: payload.displayName.trim().slice(0, 80),
+      schoolClass: payload.schoolClass.trim().slice(0, 80),
+      role: payload.role,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function removeTeacherAccess(emailId: string): Promise<void> {
   const path = `teacherAccess/${emailId}`;
   try {
@@ -372,6 +393,141 @@ export async function deleteTeacherWorkspaceLog(
   }
 }
 
+export async function listSavedMisconceptionAnalyses(
+  uid: string
+): Promise<SavedMisconceptionAnalysis[]> {
+  const path = `teacherWorkspaces/${uid}/misconceptionAnalyses`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerUid', '==', uid),
+      limit(30)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<SavedMisconceptionAnalysis, 'id'>),
+    }));
+    items.sort(
+      (a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt)
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveMisconceptionAnalysis(
+  uid: string,
+  payload: {
+    rombelName: string;
+    materiTitle: string;
+    subject: string;
+    gradeLevel: string;
+    logCount: number;
+    result: MisconceptionAnalysisResult;
+  }
+): Promise<SavedMisconceptionAnalysis> {
+  const analysisId = `analysis-${Date.now()}`;
+  const path = `teacherWorkspaces/${uid}/misconceptionAnalyses/${analysisId}`;
+
+  const cleanRombelName =
+    (payload.rombelName || 'Umum / Semua Kelas').trim().slice(0, 80) ||
+    'Umum / Semua Kelas';
+  const cleanMateriTitle =
+    (payload.materiTitle || 'Materi Kelas SD').trim().slice(0, 140) ||
+    'Materi Kelas SD';
+  const cleanSubject =
+    (payload.subject || 'Tematik SD').trim().slice(0, 60) || 'Tematik SD';
+  const cleanGradeLevel =
+    (payload.gradeLevel || 'Kelas SD').trim().slice(0, 40) || 'Kelas SD';
+  const cleanSummary =
+    (payload.result.summaryOverview || 'Ringkasan analisis kelas.')
+      .trim()
+      .slice(0, 2000) || 'Ringkasan analisis kelas.';
+
+  const cleanPatterns = (payload.result.patterns || [])
+    .slice(0, 3)
+    .map((p) => ({
+      title: String(p.title || 'Pola Miskonsepsi').trim().slice(0, 160),
+      frequencyNote: String(p.frequencyNote || '').trim().slice(0, 120),
+      description: String(p.description || '').trim().slice(0, 800),
+      exampleError: String(p.exampleError || '').trim().slice(0, 500),
+    }));
+
+  const cleanAnalogy = {
+    title: String(payload.result.classAnalogy?.title || 'Analogi Kelas')
+      .trim()
+      .slice(0, 200),
+    explanation: String(payload.result.classAnalogy?.explanation || '-')
+      .trim()
+      .slice(0, 1500),
+    classroomTip: String(payload.result.classAnalogy?.classroomTip || '-')
+      .trim()
+      .slice(0, 600),
+  };
+
+  const cleanLogCount = Math.max(
+    1,
+    Math.min(500, Math.round(Number(payload.logCount) || 1))
+  );
+  const recordedAt = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+    .format(new Date())
+    .concat(' WIB')
+    .slice(0, 60);
+
+  const docData = {
+    ownerUid: uid,
+    rombelName: cleanRombelName,
+    materiTitle: cleanMateriTitle,
+    subject: cleanSubject,
+    gradeLevel: cleanGradeLevel,
+    summaryOverview: cleanSummary,
+    patterns: cleanPatterns,
+    classAnalogy: cleanAnalogy,
+    logCount: cleanLogCount,
+    recordedAt,
+  };
+
+  try {
+    await setDoc(
+      doc(db, 'teacherWorkspaces', uid, 'misconceptionAnalyses', analysisId),
+      {
+        ...docData,
+        createdAt: serverTimestamp(),
+      }
+    );
+    return {
+      id: analysisId,
+      ...docData,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMisconceptionAnalysis(
+  uid: string,
+  analysisId: string
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/misconceptionAnalyses/${analysisId}`;
+  try {
+    await deleteDoc(
+      doc(db, 'teacherWorkspaces', uid, 'misconceptionAnalyses', analysisId)
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function listRombelsWithStudents(): Promise<Rombel[]> {
   const rombelPath = 'rombels';
   try {
@@ -498,6 +654,29 @@ export async function updateRombelMaterial(
   }
 }
 
+export async function updateRombelDetails(
+  rombelId: string,
+  payload: {
+    name: string;
+    gradeLevel: string;
+    subject: string;
+    teacherName: string;
+  }
+): Promise<void> {
+  const path = `rombels/${rombelId}`;
+  try {
+    await updateDoc(doc(db, 'rombels', rombelId), {
+      name: payload.name.trim().slice(0, 60),
+      gradeLevel: payload.gradeLevel.trim().slice(0, 40),
+      subject: payload.subject.trim().slice(0, 60),
+      teacherName: payload.teacherName.trim().slice(0, 80),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteRombel(rombelId: string): Promise<void> {
   const path = `rombels/${rombelId}`;
   try {
@@ -600,6 +779,46 @@ export async function ensureRombelForTeacherAccess(payload: {
     ownerUid: payload.ownerUid,
     materialTitle: payload.defaultMateri.title,
     materialContent: payload.defaultMateri.content,
+  });
+}
+
+export async function syncRombelFromTeacherEdit(payload: {
+  previousClassName: string;
+  nextClassName: string;
+  teacherName: string;
+  ownerUid: string;
+  defaultMateri: MateriGuru;
+}): Promise<void> {
+  const cleanNext = payload.nextClassName.trim().slice(0, 60);
+  const cleanPrev = payload.previousClassName.trim().toLowerCase();
+  const cleanTeacher = (payload.teacherName || 'Guru SD').trim().slice(0, 80);
+  if (cleanNext.length < 2) return;
+
+  const existingRombels = await listRombelsWithStudents();
+  const matchPrev = cleanPrev
+    ? existingRombels.find((r) => r.name.trim().toLowerCase() === cleanPrev)
+    : undefined;
+  const matchNext = existingRombels.find(
+    (r) => r.name.trim().toLowerCase() === cleanNext.toLowerCase()
+  );
+
+  const target = matchPrev || matchNext;
+  if (target) {
+    const nextGrade = inferGradeLevelFromClassName(cleanNext, target.gradeLevel);
+    await updateRombelDetails(target.id, {
+      name: cleanNext,
+      gradeLevel: nextGrade,
+      subject: target.subject,
+      teacherName: cleanTeacher,
+    });
+    return;
+  }
+
+  await ensureRombelForTeacherAccess({
+    name: cleanNext,
+    teacherName: cleanTeacher,
+    ownerUid: payload.ownerUid,
+    defaultMateri: payload.defaultMateri,
   });
 }
 

@@ -645,8 +645,20 @@ export default function App() {
         <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
           {portalView === 'siswa' ? (
             <>
-              <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
+                <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
+                {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
+                  <>
+                    <span className="hidden text-[#94A3B8] sm:inline" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-[11px] text-[#64748B] tabular-nums">
+                      Diperbarui {__APP_UPDATED_AT__}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-4">
                 <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
                 <button
                   type="button"
@@ -659,8 +671,20 @@ export default function App() {
             </>
           ) : (
             <>
-              <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
+                <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
+                {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
+                  <>
+                    <span className="hidden text-[#94A3B8] sm:inline" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-[11px] text-[#64748B] tabular-nums">
+                      Diperbarui {__APP_UPDATED_AT__}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-4">
                 <button
                   type="button"
                   onClick={() => setLoginOpen(true)}

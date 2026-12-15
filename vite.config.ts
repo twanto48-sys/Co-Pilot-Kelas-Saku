@@ -5,8 +5,25 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+function formatBuildUpdatedAtWib(date: Date): string {
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${get('day')} ${get('month')} ${get('year')}, ${get('hour')}.${get('minute')} WIB`;
+}
+
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_UPDATED_AT__: JSON.stringify(formatBuildUpdatedAtWib(new Date())),
+    },
     plugins: [
       react(),
       tailwindcss(),

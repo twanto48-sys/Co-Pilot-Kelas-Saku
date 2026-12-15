@@ -7,10 +7,13 @@ import {
   Code2,
   Eraser,
   FileUp,
+  History,
   Lightbulb,
   ListChecks,
   Loader2,
+  Pencil,
   Plus,
+  Save,
   Sparkles,
   Trash2,
   UserCheck,
@@ -25,8 +28,12 @@ import {
 import {
   addRombelStudents,
   createRombel,
+  deleteMisconceptionAnalysis,
   deleteRombel,
+  listSavedMisconceptionAnalyses,
   removeRombelStudent,
+  saveMisconceptionAnalysis,
+  updateRombelDetails,
   updateRombelMaterial,
 } from '../services/accessService';
 import {
@@ -39,6 +46,7 @@ import type {
   MateriGuru,
   MisconceptionAnalysisResult,
   Rombel,
+  SavedMisconceptionAnalysis,
   StudentErrorLog,
   TeacherAccessRecord,
 } from '../types/kelasSaku';
@@ -108,6 +116,13 @@ export function TeacherModeView({
   const [rombelError, setRombelError] = useState<string | null>(null);
   const [confirmDeleteRombelId, setConfirmDeleteRombelId] = useState<string | null>(null);
 
+  // Edit Rombel state
+  const [editingRombelId, setEditingRombelId] = useState<string | null>(null);
+  const [editRombelName, setEditRombelName] = useState('');
+  const [editRombelGrade, setEditRombelGrade] = useState('');
+  const [editRombelSubject, setEditRombelSubject] = useState('');
+  const [editRombelTeacher, setEditRombelTeacher] = useState('');
+
   useEffect(() => {
     if (visibleRombels.length === 0) {
       setSelectedRombelId('');
@@ -133,6 +148,11 @@ export function TeacherModeView({
   const [analysisResult, setAnalysisResult] =
     useState<MisconceptionAnalysisResult | null>(null);
   const [showAnalysisJson, setShowAnalysisJson] = useState(false);
+  const [savedAnalyses, setSavedAnalyses] = useState<SavedMisconceptionAnalysis[]>([]);
+  const [loadingSavedAnalyses, setLoadingSavedAnalyses] = useState(false);
+  const [savingAnalysis, setSavingAnalysis] = useState(false);
+  const [saveAnalysisNotice, setSaveAnalysisNotice] = useState<string | null>(null);
+  const [analysisRombelName, setAnalysisRombelName] = useState('');
 
   // Add manual log state
   const [showAddLog, setShowAddLog] = useState(false);
@@ -181,9 +201,29 @@ export function TeacherModeView({
     }
   };
 
+  useEffect(() => {
+    if (!activeUserUid || activeTab !== 'miskonsepsi') return;
+    let active = true;
+    setLoadingSavedAnalyses(true);
+    listSavedMisconceptionAnalyses(activeUserUid)
+      .then((items) => {
+        if (active) setSavedAnalyses(items);
+      })
+      .catch(() => {
+        if (active) setSavedAnalyses([]);
+      })
+      .finally(() => {
+        if (active) setLoadingSavedAnalyses(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeUserUid, activeTab]);
+
   const handleRunMisconceptionAnalysis = async () => {
     setIsAnalyzing(true);
     setAnalysisError(null);
+    setSaveAnalysisNotice(null);
     try {
       const result = await analyzeClassMisconceptions({
         materiGuru: materi.content,
@@ -200,6 +240,58 @@ export function TeacherModeView({
     } finally {
       setIsAnalyzing(false);
     }
+  };
+
+  const handleSaveCurrentAnalysis = async () => {
+    if (!activeUserUid || !analysisResult) return;
+    setSavingAnalysis(true);
+    setAnalysisError(null);
+    setSaveAnalysisNotice(null);
+    try {
+      const chosenRombel =
+        analysisRombelName.trim() ||
+        selectedRombel?.name ||
+        assignedClassName ||
+        'Umum / Semua Kelas';
+      const saved = await saveMisconceptionAnalysis(activeUserUid, {
+        rombelName: chosenRombel,
+        materiTitle: materi.title,
+        subject: materi.subject,
+        gradeLevel: materi.gradeLevel,
+        logCount: studentLogs.length || 1,
+        result: analysisResult,
+      });
+      setSavedAnalyses((prev) => [saved, ...prev]);
+      setSaveAnalysisNotice(
+        `Hasil analisis miskonsepsi untuk "${chosenRombel}" berhasil disimpan.`
+      );
+    } catch {
+      setAnalysisError('Gagal menyimpan hasil analisis miskonsepsi ke Firestore.');
+    } finally {
+      setSavingAnalysis(false);
+    }
+  };
+
+  const handleDeleteSavedAnalysis = async (analysisId: string) => {
+    if (!activeUserUid) return;
+    try {
+      await deleteMisconceptionAnalysis(activeUserUid, analysisId);
+      setSavedAnalyses((prev) => prev.filter((item) => item.id !== analysisId));
+    } catch {
+      setAnalysisError('Gagal menghapus arsip analisis miskonsepsi.');
+    }
+  };
+
+  const handleLoadSavedAnalysis = (item: SavedMisconceptionAnalysis) => {
+    setAnalysisResult({
+      summaryOverview: item.summaryOverview,
+      patterns: item.patterns,
+      classAnalogy: item.classAnalogy,
+    });
+    setAnalysisRombelName(item.rombelName);
+    setSaveAnalysisNotice(
+      `Menampilkan arsip analisis "${item.materiTitle}" (${item.rombelName}) · ${item.recordedAt}.`
+    );
   };
 
   const handleAddManualLog = (e: FormEvent) => {
@@ -376,10 +468,60 @@ export function TeacherModeView({
       );
       await deleteRombel(rombel.id);
       setConfirmDeleteRombelId(null);
+      setEditingRombelId(null);
       await onRefreshRombels();
       setRombelNotice(`Kelas "${rombel.name}" berhasil dihapus.`);
     } catch {
       setRombelError('Gagal menghapus kelas ini.');
+    } finally {
+      setRombelBusy(false);
+    }
+  };
+
+  const handleStartEditRombel = (rombel: Rombel) => {
+    setEditingRombelId(rombel.id);
+    setEditRombelName(rombel.name);
+    setEditRombelGrade(rombel.gradeLevel);
+    setEditRombelSubject(rombel.subject);
+    setEditRombelTeacher(rombel.teacherName);
+    setConfirmDeleteRombelId(null);
+    setRombelError(null);
+    setRombelNotice(null);
+  };
+
+  const handleSaveRombelEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingRombelId || !canManageSelectedRombel) return;
+
+    const cleanName = editRombelName.trim();
+    const cleanGrade = editRombelGrade.trim() || materi.gradeLevel;
+    const cleanSubject = editRombelSubject.trim() || materi.subject;
+    const cleanTeacher = editRombelTeacher.trim();
+
+    if (cleanName.length < 2) {
+      setRombelError('Nama kelas/rombel minimal 2 karakter.');
+      return;
+    }
+    if (cleanTeacher.length < 2) {
+      setRombelError('Nama guru pengampu minimal 2 karakter.');
+      return;
+    }
+
+    setRombelBusy(true);
+    setRombelError(null);
+    setRombelNotice(null);
+    try {
+      await updateRombelDetails(editingRombelId, {
+        name: cleanName,
+        gradeLevel: cleanGrade,
+        subject: cleanSubject,
+        teacherName: cleanTeacher,
+      });
+      setEditingRombelId(null);
+      await onRefreshRombels();
+      setRombelNotice(`Data kelas "${cleanName}" berhasil diperbarui.`);
+    } catch {
+      setRombelError('Gagal memperbarui data kelas/rombel.');
     } finally {
       setRombelBusy(false);
     }
@@ -954,6 +1096,7 @@ export function TeacherModeView({
                         onClick={() => {
                           setSelectedRombelId(rombel.id);
                           setConfirmDeleteRombelId(null);
+                          setEditingRombelId(null);
                         }}
                         className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                           isSelected
@@ -992,6 +1135,12 @@ export function TeacherModeView({
                       Kelola Rombel: {selectedRombel.name}
                     </h4>
                     <p className="mt-0.5 text-xs text-[#4B647D]">
+                      {selectedRombel.subject} · {selectedRombel.gradeLevel} · Guru:{' '}
+                      <span className="font-semibold text-[#0F2942]">
+                        {selectedRombel.teacherName}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#4B647D]">
                       Materi terhubung:{' '}
                       <span className="font-semibold text-[#1B4D8E]">
                         {selectedRombel.materialTitle}
@@ -1001,6 +1150,26 @@ export function TeacherModeView({
 
                   {canManageSelectedRombel && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={rombelBusy}
+                        onClick={() =>
+                          editingRombelId === selectedRombel.id
+                            ? setEditingRombelId(null)
+                            : handleStartEditRombel(selectedRombel)
+                        }
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                          editingRombelId === selectedRombel.id
+                            ? 'border-[#1B4D8E] bg-[#E0F2FE] text-[#1B4D8E]'
+                            : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:bg-[#E0F2FE]/40'
+                        }`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {editingRombelId === selectedRombel.id ? 'Tutup Edit' : 'Edit Kelas'}
+                        </span>
+                      </button>
+
                       <button
                         type="button"
                         disabled={rombelBusy}
@@ -1042,6 +1211,120 @@ export function TeacherModeView({
                     </div>
                   )}
                 </div>
+
+                {canManageSelectedRombel && editingRombelId === selectedRombel.id && (
+                  <form
+                    onSubmit={handleSaveRombelEdit}
+                    className="space-y-3 rounded-xl border border-[#BAE6FD] bg-white p-3.5"
+                  >
+                    <p className="text-xs font-bold text-[#1B4D8E]">
+                      Edit Data Kelas / Rombel
+                    </p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="edit-rombel-name"
+                          className="block text-[11px] font-medium text-[#4B647D]"
+                        >
+                          Nama Kelas / Rombel
+                        </label>
+                        <input
+                          id="edit-rombel-name"
+                          type="text"
+                          required
+                          value={editRombelName}
+                          onChange={(e) => setEditRombelName(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-rombel-teacher"
+                          className="block text-[11px] font-medium text-[#4B647D]"
+                        >
+                          Nama Guru Pengampu
+                        </label>
+                        <input
+                          id="edit-rombel-teacher"
+                          type="text"
+                          required
+                          value={editRombelTeacher}
+                          onChange={(e) => setEditRombelTeacher(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-rombel-grade"
+                          className="block text-[11px] font-medium text-[#4B647D]"
+                        >
+                          Tingkat SD
+                        </label>
+                        <select
+                          id="edit-rombel-grade"
+                          value={editRombelGrade}
+                          onChange={(e) => setEditRombelGrade(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                        >
+                          {!KURIKULUM_MERDEKA_SD_GRADES.includes(editRombelGrade) &&
+                            editRombelGrade && (
+                              <option value={editRombelGrade}>{editRombelGrade}</option>
+                            )}
+                          {KURIKULUM_MERDEKA_SD_GRADES.map((grade) => (
+                            <option key={grade} value={grade}>
+                              {grade}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-rombel-subject"
+                          className="block text-[11px] font-medium text-[#4B647D]"
+                        >
+                          Mata Pelajaran SD
+                        </label>
+                        <select
+                          id="edit-rombel-subject"
+                          value={editRombelSubject}
+                          onChange={(e) => setEditRombelSubject(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                        >
+                          {!KURIKULUM_MERDEKA_SD_SUBJECTS.some(
+                            (s) => s.name === editRombelSubject
+                          ) &&
+                            editRombelSubject && (
+                              <option value={editRombelSubject}>{editRombelSubject}</option>
+                            )}
+                          {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
+                            <option key={subj.name} value={subj.name}>
+                              {subj.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingRombelId(null)}
+                        className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-medium text-[#4B647D] cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={rombelBusy}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer"
+                      >
+                        {rombelBusy && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        )}
+                        <span>Simpan Perubahan Kelas</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {!canManageSelectedRombel && (
                   <p className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2 text-xs text-[#92400E]">
@@ -1274,15 +1557,73 @@ export function TeacherModeView({
                   <h3 className="font-display text-sm font-bold text-[#0F2942]">
                     Ringkasan Pemahaman Kelas
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowAnalysisJson((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-                  >
-                    <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{showAnalysisJson ? 'Tutup JSON' : 'Lihat JSON'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAnalysisJson((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                    >
+                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{showAnalysisJson ? 'Tutup JSON' : 'Lihat JSON'}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Simpan Hasil Analisis ke Riwayat */}
+                {activeUserUid && (
+                  <div className="flex flex-col gap-2.5 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-1 flex-wrap items-center gap-2">
+                      <label
+                        htmlFor="analysis-rombel-select"
+                        className="text-xs font-semibold text-[#0F766E] whitespace-nowrap"
+                      >
+                        Simpan untuk Kelas:
+                      </label>
+                      <select
+                        id="analysis-rombel-select"
+                        value={
+                          analysisRombelName ||
+                          selectedRombel?.name ||
+                          assignedClassName ||
+                          'Umum / Semua Kelas'
+                        }
+                        onChange={(e) => setAnalysisRombelName(e.target.value)}
+                        className="rounded-lg border border-[#BCE3E0] bg-white px-2.5 py-1.5 text-xs text-[#0F2942] focus:border-[#0D9488] focus:outline-none"
+                      >
+                        {visibleRombels.map((r) => (
+                          <option key={r.id} value={r.name}>
+                            {r.name}
+                          </option>
+                        ))}
+                        <option value="Umum / Semua Kelas">Umum / Semua Kelas</option>
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingAnalysis}
+                      onClick={handleSaveCurrentAnalysis}
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer shrink-0 transition-colors"
+                    >
+                      {savingAnalysis ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          <span>Menyimpan...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Simpan Hasil Analisis</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {saveAnalysisNotice && (
+                  <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] px-3.5 py-2.5 text-xs font-medium text-[#0F766E]">
+                    {saveAnalysisNotice}
+                  </div>
+                )}
 
                 {showAnalysisJson ? (
                   <pre className="max-h-72 overflow-auto rounded-xl bg-[#0F2942] p-4 font-mono text-xs text-[#BAE6FD]">
@@ -1343,6 +1684,75 @@ export function TeacherModeView({
                 )}
               </div>
             )}
+
+            {/* Riwayat Analisis Miskonsepsi Tersimpan */}
+            <div className="space-y-3 border-t border-[#D8E6F3] pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <History className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
+                  <h3 className="font-display text-sm font-bold text-[#0F2942]">
+                    Riwayat Analisis Tersimpan ({savedAnalyses.length})
+                  </h3>
+                </div>
+                {loadingSavedAnalyses && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
+                    <span>Memuat...</span>
+                  </span>
+                )}
+              </div>
+
+              {savedAnalyses.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-center text-xs text-[#4B647D]">
+                  Belum ada hasil analisis miskonsepsi yang disimpan. Jalankan analisis di atas
+                  lalu klik &ldquo;Simpan Hasil Analisis&rdquo;.
+                </p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {savedAnalyses.map((item) => (
+                    <li
+                      key={item.id}
+                      className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-3.5 space-y-2"
+                    >
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
+                            {item.materiTitle}{' '}
+                            <span className="font-semibold text-[#0D9488]">
+                              · {item.rombelName}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#4B647D]">
+                            {item.subject} · {item.gradeLevel} · {item.logCount} log ·{' '}
+                            {item.recordedAt}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleLoadSavedAnalysis(item)}
+                            className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                          >
+                            Tampilkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSavedAnalysis(item.id)}
+                            aria-label={`Hapus arsip analisis ${item.materiTitle}`}
+                            className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#1E3A5F] line-clamp-2">
+                        {item.summaryOverview}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         )}
 

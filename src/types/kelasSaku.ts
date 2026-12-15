@@ -88,6 +88,25 @@ export interface MisconceptionAnalysisResult {
   };
 }
 
+export interface SavedMisconceptionAnalysis {
+  id: string;
+  ownerUid: string;
+  rombelName: string;
+  materiTitle: string;
+  subject: string;
+  gradeLevel: string;
+  summaryOverview: string;
+  patterns: MisconceptionPattern[];
+  classAnalogy: {
+    title: string;
+    explanation: string;
+    classroomTip: string;
+  };
+  logCount: number;
+  recordedAt: string;
+  createdAt?: unknown;
+}
+
 export type QuizDifficulty = 'Mudah' | 'Sedang' | 'Tantangan';
 export type QuizQuestionType = 'Pilihan Ganda' | 'Isian Singkat' | 'Campuran';
 

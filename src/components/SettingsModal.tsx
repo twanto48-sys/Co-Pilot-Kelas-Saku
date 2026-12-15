@@ -5,6 +5,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  Pencil,
   Settings,
   ShieldAlert,
   Trash2,
@@ -19,7 +20,9 @@ import {
   removeTeacherAccess,
   signInWithGoogle,
   signOutAccount,
+  syncRombelFromTeacherEdit,
   toggleTeacherAccessActive,
+  updateTeacherAccess,
 } from '../services/accessService';
 import type {
   MateriGuru,
@@ -62,6 +65,13 @@ export function SettingsModal({
   const [displayName, setDisplayName] = useState('');
   const [schoolClass, setSchoolClass] = useState('');
   const [role, setRole] = useState<TeacherRole>('guru');
+
+  // Inline edit teacher state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editSchoolClass, setEditSchoolClass] = useState('');
+  const [editRole, setEditRole] = useState<TeacherRole>('guru');
+  const [editBusy, setEditBusy] = useState(false);
 
   const loadList = async () => {
     if (!isInisiator) return;
@@ -188,10 +198,73 @@ export function SettingsModal({
     setStatusError(null);
     try {
       await removeTeacherAccess(rec.id);
+      if (editingId === rec.id) {
+        setEditingId(null);
+      }
       await loadList();
       await onRefreshRole();
     } catch {
       setStatusError('Gagal menghapus akses guru.');
+    }
+  };
+
+  const handleStartEdit = (rec: TeacherAccessRecord) => {
+    setEditingId(rec.id);
+    setEditDisplayName(rec.displayName);
+    setEditSchoolClass(rec.schoolClass);
+    setEditRole(rec.role);
+    setStatusError(null);
+    setStatusNotice(null);
+  };
+
+  const handleSaveEdit = async (e: FormEvent, rec: TeacherAccessRecord) => {
+    e.preventDefault();
+    if (!user || !isInisiator) return;
+
+    const cleanName = editDisplayName.trim();
+    const cleanClass =
+      editSchoolClass.trim() ||
+      (editRole === 'inisiator' ? 'Inisiator Sekolah' : '');
+
+    if (cleanName.length < 2) {
+      setStatusError('Nama lengkap guru minimal 2 karakter.');
+      return;
+    }
+    if (cleanClass.length < 2) {
+      setStatusError('Nama kelas/rombel minimal 2 karakter.');
+      return;
+    }
+
+    setEditBusy(true);
+    setStatusError(null);
+    setStatusNotice(null);
+    try {
+      await updateTeacherAccess({
+        emailId: rec.id,
+        displayName: cleanName,
+        schoolClass: cleanClass,
+        role: editRole,
+      });
+
+      if (editRole === 'guru') {
+        await syncRombelFromTeacherEdit({
+          previousClassName: rec.schoolClass,
+          nextClassName: cleanClass,
+          teacherName: cleanName,
+          ownerUid: user.uid,
+          defaultMateri,
+        });
+        await onRombelsChanged?.();
+      }
+
+      setEditingId(null);
+      setStatusNotice(`Data akses guru ${rec.email} berhasil diperbarui.`);
+      await loadList();
+      await onRefreshRole();
+    } catch {
+      setStatusError('Gagal memperbarui data guru. Coba lagi.');
+    } finally {
+      setEditBusy(false);
     }
   };
 
@@ -477,50 +550,145 @@ export function SettingsModal({
                   </div>
                 ) : (
                   <ul className="divide-y divide-[#E5EFF8] rounded-2xl border border-[#CFE2F3] bg-white">
-                    {records.map((rec) => (
-                      <li
-                        key={rec.id}
-                        className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-display text-sm font-bold text-[#0F2942]">
-                            {rec.displayName}
-                          </p>
-                          <p className="mt-0.5 truncate text-xs text-[#4B647D]">
-                            {rec.email} · {rec.schoolClass} ·{' '}
-                            <span className="font-semibold text-[#1B4D8E]">
-                              {rec.role === 'inisiator' ? 'Inisiator' : 'Guru SD'}
-                            </span>
-                            {' · '}
-                            <span
-                              className={
-                                rec.active ? 'font-medium text-[#0D9488]' : 'font-medium text-[#B45309]'
-                              }
-                            >
-                              {rec.active ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                          </p>
-                        </div>
+                    {records.map((rec) => {
+                      const isEditing = editingId === rec.id;
+                      return (
+                        <li key={rec.id} className="p-4 space-y-3">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="min-w-0">
+                              <p className="font-display text-sm font-bold text-[#0F2942]">
+                                {rec.displayName}
+                              </p>
+                              <p className="mt-0.5 truncate text-xs text-[#4B647D]">
+                                {rec.email} · {rec.schoolClass} ·{' '}
+                                <span className="font-semibold text-[#1B4D8E]">
+                                  {rec.role === 'inisiator' ? 'Inisiator' : 'Guru SD'}
+                                </span>
+                                {' · '}
+                                <span
+                                  className={
+                                    rec.active ? 'font-medium text-[#0D9488]' : 'font-medium text-[#B45309]'
+                                  }
+                                >
+                                  {rec.active ? 'Aktif' : 'Nonaktif'}
+                                </span>
+                              </p>
+                            </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(rec)}
-                            className="rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-                          >
-                            {rec.active ? 'Nonaktifkan' : 'Aktifkan'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(rec)}
-                            aria-label={`Hapus akses ${rec.displayName}`}
-                            className="rounded-xl p-2 text-[#64748B] hover:bg-[#FEF3C7]/60 hover:text-[#DC2626] cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isEditing ? setEditingId(null) : handleStartEdit(rec)
+                                }
+                                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                  isEditing
+                                    ? 'border-[#1B4D8E] bg-[#E0F2FE] text-[#1B4D8E]'
+                                    : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:bg-[#F8FBFE]'
+                                }`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{isEditing ? 'Tutup Edit' : 'Edit'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(rec)}
+                                className="rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                              >
+                                {rec.active ? 'Nonaktifkan' : 'Aktifkan'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(rec)}
+                                aria-label={`Hapus akses ${rec.displayName}`}
+                                className="rounded-xl p-2 text-[#64748B] hover:bg-[#FEF3C7]/60 hover:text-[#DC2626] cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isEditing && (
+                            <form
+                              onSubmit={(e) => handleSaveEdit(e, rec)}
+                              className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#BAE6FD] bg-[#F8FBFE] p-3.5 sm:grid-cols-3"
+                            >
+                              <div>
+                                <label
+                                  htmlFor={`edit-name-${rec.id}`}
+                                  className="block text-[11px] font-medium text-[#4B647D]"
+                                >
+                                  Nama Lengkap Guru
+                                </label>
+                                <input
+                                  id={`edit-name-${rec.id}`}
+                                  type="text"
+                                  required
+                                  value={editDisplayName}
+                                  onChange={(e) => setEditDisplayName(e.target.value)}
+                                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor={`edit-role-${rec.id}`}
+                                  className="block text-[11px] font-medium text-[#4B647D]"
+                                >
+                                  Peran Akses
+                                </label>
+                                <select
+                                  id={`edit-role-${rec.id}`}
+                                  value={editRole}
+                                  onChange={(e) => setEditRole(e.target.value as TeacherRole)}
+                                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                                >
+                                  <option value="guru">Guru SD</option>
+                                  <option value="inisiator">Inisiator</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor={`edit-class-${rec.id}`}
+                                  className="block text-[11px] font-medium text-[#4B647D]"
+                                >
+                                  {editRole === 'guru' ? 'Kelas / Rombel' : 'Jabatan / Unit'}
+                                </label>
+                                <input
+                                  id={`edit-class-${rec.id}`}
+                                  type="text"
+                                  required
+                                  value={editSchoolClass}
+                                  onChange={(e) => setEditSchoolClass(e.target.value)}
+                                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                                />
+                              </div>
+
+                              <div className="sm:col-span-3 flex items-center justify-end gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingId(null)}
+                                  className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#0F2942] cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={editBusy}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer"
+                                >
+                                  {editBusy && (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                  )}
+                                  <span>Simpan Perubahan</span>
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>

@@ -226,6 +226,73 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidMisconceptionAnalysis(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'rombelName',
+          'materiTitle',
+          'subject',
+          'gradeLevel',
+          'summaryOverview',
+          'patterns',
+          'classAnalogy',
+          'logCount',
+          'recordedAt',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'rombelName',
+          'materiTitle',
+          'subject',
+          'gradeLevel',
+          'summaryOverview',
+          'patterns',
+          'classAnalogy',
+          'logCount',
+          'recordedAt',
+          'createdAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid == request.auth.uid &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.rombelName is string &&
+        data.rombelName.size() >= 1 &&
+        data.rombelName.size() <= 80 &&
+        data.materiTitle is string &&
+        data.materiTitle.size() >= 2 &&
+        data.materiTitle.size() <= 140 &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 60 &&
+        data.gradeLevel is string &&
+        data.gradeLevel.size() >= 2 &&
+        data.gradeLevel.size() <= 40 &&
+        data.summaryOverview is string &&
+        data.summaryOverview.size() >= 2 &&
+        data.summaryOverview.size() <= 2000 &&
+        data.patterns is list &&
+        data.patterns.size() <= 3 &&
+        (data.patterns.size() == 0 || data.patterns[0] is map) &&
+        data.classAnalogy is map &&
+        data.classAnalogy.keys().hasAll(['title', 'explanation', 'classroomTip']) &&
+        data.classAnalogy.keys().hasOnly(['title', 'explanation', 'classroomTip']) &&
+        data.classAnalogy.title is string &&
+        data.classAnalogy.title.size() <= 200 &&
+        data.classAnalogy.explanation is string &&
+        data.classAnalogy.explanation.size() <= 1500 &&
+        data.classAnalogy.classroomTip is string &&
+        data.classAnalogy.classroomTip.size() <= 600 &&
+        data.logCount is number &&
+        data.logCount >= 1 &&
+        data.logCount <= 500 &&
+        data.recordedAt is string &&
+        data.recordedAt.size() >= 2 &&
+        data.recordedAt.size() <= 60 &&
+        data.createdAt is timestamp;
+    }
+
     function isValidRombel(data) {
       return data.keys().hasAll([
           'name',
@@ -667,6 +734,32 @@ service cloud.firestore {
         allow delete: if isVerifiedAuth() &&
           isValidId(uid) &&
           isValidId(logId) &&
+          request.auth.uid == uid &&
+          isAuthorizedTeacher();
+      }
+
+      match /misconceptionAnalyses/{analysisId} {
+        allow get: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(analysisId) &&
+          request.auth.uid == uid &&
+          isAuthorizedTeacher();
+        allow list: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          request.auth.uid == uid &&
+          resource.data.ownerUid == request.auth.uid &&
+          isAuthorizedTeacher();
+        allow create: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(analysisId) &&
+          request.auth.uid == uid &&
+          isValidMisconceptionAnalysis(incoming()) &&
+          incoming().createdAt == request.time &&
+          isAuthorizedTeacher();
+        allow update: if false;
+        allow delete: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(analysisId) &&
           request.auth.uid == uid &&
           isAuthorizedTeacher();
       }

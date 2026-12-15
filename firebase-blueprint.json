@@ -228,6 +228,73 @@
         "createdAt"
       ]
     },
+    "TeacherMisconceptionAnalysis": {
+      "title": "TeacherMisconceptionAnalysis",
+      "description": "Hasil analisis miskonsepsi kelas yang disimpan oleh guru pada ruang kerjanya.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rombelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "materiTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "summaryOverview": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2000
+        },
+        "patterns": {
+          "type": "array"
+        },
+        "classAnalogy": {
+          "type": "object"
+        },
+        "logCount": {
+          "type": "number"
+        },
+        "recordedAt": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "rombelName",
+        "materiTitle",
+        "subject",
+        "gradeLevel",
+        "summaryOverview",
+        "patterns",
+        "classAnalogy",
+        "logCount",
+        "recordedAt",
+        "createdAt"
+      ]
+    },
     "Rombel": {
       "title": "Rombel",
       "description": "Data kelas / rombongan belajar SD beserta materi aktifnya yang dibuat guru.",
@@ -644,6 +711,10 @@
     "/teacherWorkspaces/{uid}/studentLogs/{logId}": {
       "schema": { "$ref": "#/entities/TeacherStudentLog" },
       "description": "Menyimpan log kesalahan siswa pada ruang kerja masing-masing guru."
+    },
+    "/teacherWorkspaces/{uid}/misconceptionAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/TeacherMisconceptionAnalysis" },
+      "description": "Menyimpan hasil analisis miskonsepsi kelas yang disimpan oleh guru."
     },
     "/rombels/{rombelId}": {
       "schema": { "$ref": "#/entities/Rombel" },
