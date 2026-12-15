@@ -3,24 +3,30 @@ import {
   handleMisconceptionAnalysis,
   handleQuizGeneration,
   handleStudentChat,
-} from '../backend/geminiKelasSaku';
+  resolveWorkerEnv,
+} from '../backend/geminiKelasSaku.ts';
 import {
   handleCreateExamAssignment,
   handleDeleteExamAssignment,
   handleStudentEnterExam,
   handleStudentSubmitExam,
   handleUpdateExamAssignment,
-} from '../backend/examService';
+  type ExamEnv,
+} from '../backend/examService.ts';
 
 interface AssetsBinding {
   fetch(request: Request): Promise<Response>;
 }
 
 export interface Env {
-  GEMINI_API_KEY?: string;
-  GEMINI_MODEL?: string;
-  EXAM_SIGNING_SECRET?: string;
+  GEMINI_API_KEY?: unknown;
+  API_key?: unknown;
+  API_KEY?: unknown;
+  GOOGLE_API_KEY?: unknown;
+  GEMINI_KEY?: unknown;
+  GEMINI_MODEL?: unknown;
   ASSETS: AssetsBinding;
+  [key: string]: unknown;
 }
 
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
@@ -60,8 +66,12 @@ export default {
         });
       }
 
+      const resolvedEnv = (await resolveWorkerEnv(
+        env as unknown as Record<string, unknown>
+      )) as ExamEnv;
+
       if (pathname === '/api/health' && request.method === 'GET') {
-        const result = handleHealthCheck(env, 'cloudflare-workers');
+        const result = handleHealthCheck(resolvedEnv, 'cloudflare-workers');
         return jsonResponse(result.status, result.body);
       }
 
@@ -83,7 +93,7 @@ export default {
             authHeader,
             assignmentId,
             parsedBody.data,
-            env
+            resolvedEnv
           );
           return jsonResponse(result.status, result.body);
         }
@@ -92,7 +102,7 @@ export default {
           const result = await handleDeleteExamAssignment(
             authHeader,
             assignmentId,
-            env
+            resolvedEnv
           );
           return jsonResponse(result.status, result.body);
         }
@@ -108,17 +118,23 @@ export default {
         }
 
         if (pathname === '/api/siswa/chat') {
-          const result = await handleStudentChat(parsedBody.data, env);
+          const result = await handleStudentChat(parsedBody.data, resolvedEnv);
           return jsonResponse(result.status, result.body);
         }
 
         if (pathname === '/api/guru/miskonsepsi') {
-          const result = await handleMisconceptionAnalysis(parsedBody.data, env);
+          const result = await handleMisconceptionAnalysis(
+            parsedBody.data,
+            resolvedEnv
+          );
           return jsonResponse(result.status, result.body);
         }
 
         if (pathname === '/api/guru/kuis') {
-          const result = await handleQuizGeneration(parsedBody.data, env);
+          const result = await handleQuizGeneration(
+            parsedBody.data,
+            resolvedEnv
+          );
           return jsonResponse(result.status, result.body);
         }
 
@@ -126,18 +142,24 @@ export default {
           const result = await handleCreateExamAssignment(
             request.headers.get('Authorization'),
             parsedBody.data,
-            env
+            resolvedEnv
           );
           return jsonResponse(result.status, result.body);
         }
 
         if (pathname === '/api/ujian/masuk') {
-          const result = await handleStudentEnterExam(parsedBody.data, env);
+          const result = await handleStudentEnterExam(
+            parsedBody.data,
+            resolvedEnv
+          );
           return jsonResponse(result.status, result.body);
         }
 
         if (pathname === '/api/ujian/submit') {
-          const result = await handleStudentSubmitExam(parsedBody.data, env);
+          const result = await handleStudentSubmitExam(
+            parsedBody.data,
+            resolvedEnv
+          );
           return jsonResponse(result.status, result.body);
         }
       }

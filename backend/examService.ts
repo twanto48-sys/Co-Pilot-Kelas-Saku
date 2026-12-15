@@ -1,9 +1,10 @@
 import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
+import {
+  resolveApiKey,
+  type BackendEnv,
+} from './geminiKelasSaku.ts';
 
-export interface ExamEnv {
-  GEMINI_API_KEY?: string;
-  EXAM_SIGNING_SECRET?: string;
-}
+export type ExamEnv = BackendEnv;
 
 export interface ExamApiResult {
   status: number;
@@ -56,15 +57,7 @@ interface VaultAnswerItem {
 }
 
 function resolveSigningSecret(env: ExamEnv): string | null {
-  const explicit = env.EXAM_SIGNING_SECRET?.trim();
-  if (explicit && explicit !== 'MY_EXAM_SIGNING_SECRET') {
-    return explicit;
-  }
-  const gemini = env.GEMINI_API_KEY?.trim();
-  if (gemini && gemini !== 'MY_GEMINI_API_KEY') {
-    return gemini;
-  }
-  return null;
+  return resolveApiKey(env);
 }
 
 function base64UrlToUint8Array(input: string): Uint8Array {
@@ -656,7 +649,7 @@ export async function handleCreateExamAssignment(
       body: {
         code: 'API_NOT_CONFIGURED',
         error:
-          'Konfigurasi keamanan server belum tersedia (GEMINI_API_KEY / EXAM_SIGNING_SECRET).',
+          'Konfigurasi kunci API server belum tersedia (GEMINI_API_KEY / API_key).',
       },
     };
   }

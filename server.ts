@@ -28,11 +28,7 @@ const PORT = Number(process.env.PORT) || 3000;
 app.use(express.json({ limit: '15mb' }));
 
 function getNodeEnv(): BackendEnv & ExamEnv {
-  return {
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-    GEMINI_MODEL: process.env.GEMINI_MODEL,
-    EXAM_SIGNING_SECRET: process.env.EXAM_SIGNING_SECRET,
-  };
+  return { ...process.env } as BackendEnv & ExamEnv;
 }
 
 app.get('/api/health', (_req, res) => {

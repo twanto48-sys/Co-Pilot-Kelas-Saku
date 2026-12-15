@@ -7,8 +7,16 @@ import {
 } from '@google/genai';
 
 export interface BackendEnv {
-  GEMINI_API_KEY?: string;
-  GEMINI_MODEL?: string;
+  GEMINI_API_KEY?: unknown;
+  API_key?: unknown;
+  API_KEY?: unknown;
+  GOOGLE_API_KEY?: unknown;
+  GOOGLE_GENERATIVE_AI_API_KEY?: unknown;
+  GEMINI_KEY?: unknown;
+  VITE_GEMINI_API_KEY?: unknown;
+  VITE_API_KEY?: unknown;
+  GEMINI_MODEL?: unknown;
+  [key: string]: unknown;
 }
 
 export interface ApiHandlerResult {
@@ -58,12 +66,127 @@ ATURAN WAJIB:
 2. PEMBUATAN KUIS: Saat diminta membuat soal dari [MATERI_GURU], hasilkan soal pilihan ganda atau isian singkat dengan tingkat kesulitan bertahap (Mudah, Sedang, Tantangan), lengkap dengan kunci jawaban dan pembahasan singkat 1 kalimat.
 3. OUTPUT TERSTRUKTUR: Jika diminta menghasilkan data kuis atau rekap kelas, keluarkan HANYA dalam format JSON valid sesuai skema yang diminta tanpa teks pembuka atau penutup tambahan.`;
 
-function resolveApiKey(env: BackendEnv): string | null {
-  const apiKey = env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+const PRIORITY_API_KEY_NAMES = [
+  'gemini_api_key',
+  'google_gemini_api_key',
+  'google_api_key',
+  'google_generative_ai_api_key',
+  'gemini_key',
+  'api_key',
+  'vite_gemini_api_key',
+  'vite_api_key',
+];
+
+const PLACEHOLDER_API_KEYS = new Set([
+  'MY_GEMINI_API_KEY',
+  'YOUR_GEMINI_API_KEY',
+  'YOUR_API_KEY',
+  'MY_API_KEY',
+]);
+
+export function cleanSecretString(value: unknown): string | null {
+  if (typeof value !== 'string') {
     return null;
   }
-  return apiKey;
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const unquoted = trimmed.replace(/^(['"])(.*)\1$/, '$2').trim();
+  if (!unquoted || PLACEHOLDER_API_KEYS.has(unquoted)) {
+    return null;
+  }
+  return unquoted;
+}
+
+function getProcessEnvSafe(): Record<string, unknown> {
+  try {
+    const proc = (
+      globalThis as { process?: { env?: Record<string, unknown> } }
+    ).process;
+    if (proc && proc.env && typeof proc.env === 'object') {
+      return proc.env;
+    }
+  } catch {
+    // Ignore environments where process.env is unavailable
+  }
+  return {};
+}
+
+export async function resolveWorkerEnv(
+  rawEnv: Record<string, unknown> | undefined
+): Promise<BackendEnv> {
+  const merged: Record<string, unknown> = {
+    ...getProcessEnvSafe(),
+    ...(rawEnv || {}),
+  };
+
+  if (rawEnv) {
+    const entries = Object.entries(rawEnv);
+    for (const [key, value] of entries) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        'get' in value &&
+        typeof (value as { get?: unknown }).get === 'function'
+      ) {
+        try {
+          const resolved = await (
+            value as { get: () => Promise<unknown> }
+          ).get();
+          if (typeof resolved === 'string') {
+            merged[key] = resolved;
+          }
+        } catch {
+          // Ignore binding read errors
+        }
+      }
+    }
+  }
+
+  return merged as BackendEnv;
+}
+
+export function resolveApiKeyWithSource(env: BackendEnv): {
+  apiKey: string | null;
+  source: string | null;
+} {
+  const combined: Record<string, unknown> = {
+    ...getProcessEnvSafe(),
+    ...(env || {}),
+  };
+
+  const lowerLookup = new Map<string, { originalKey: string; value: string }>();
+  for (const [originalKey, rawVal] of Object.entries(combined)) {
+    const cleaned = cleanSecretString(rawVal);
+    if (!cleaned) continue;
+    const lower = originalKey.toLowerCase();
+    if (!lowerLookup.has(lower)) {
+      lowerLookup.set(lower, { originalKey, value: cleaned });
+    }
+  }
+
+  for (const candidate of PRIORITY_API_KEY_NAMES) {
+    const hit = lowerLookup.get(candidate);
+    if (hit) {
+      return { apiKey: hit.value, source: hit.originalKey };
+    }
+  }
+
+  for (const [lower, hit] of lowerLookup.entries()) {
+    if (
+      (lower.includes('gemini') || (lower.includes('api') && lower.includes('key'))) &&
+      hit.value.startsWith('AIza')
+    ) {
+      return { apiKey: hit.value, source: hit.originalKey };
+    }
+  }
+
+  return { apiKey: null, source: null };
+}
+
+export function resolveApiKey(env: BackendEnv): string | null {
+  return resolveApiKeyWithSource(env).apiKey;
 }
 
 function getAiClient(env: BackendEnv): GoogleGenAI | null {
@@ -82,7 +205,7 @@ function getAiClient(env: BackendEnv): GoogleGenAI | null {
 }
 
 function getModelCandidates(env: BackendEnv): string[] {
-  const configuredModel = env.GEMINI_MODEL?.trim();
+  const configuredModel = cleanSecretString(env.GEMINI_MODEL);
   if (configuredModel) {
     return [configuredModel];
   }
@@ -213,14 +336,16 @@ function parseAttachment(att: unknown): { mimeType: string; data: string } | nul
 }
 
 export function handleHealthCheck(env: BackendEnv, runtime: string): ApiHandlerResult {
-  const geminiConfigured = Boolean(resolveApiKey(env));
-  const activeModel = env.GEMINI_MODEL?.trim() || DEFAULT_MODEL_NAME;
+  const { apiKey, source } = resolveApiKeyWithSource(env);
+  const geminiConfigured = Boolean(apiKey);
+  const activeModel = cleanSecretString(env.GEMINI_MODEL) || DEFAULT_MODEL_NAME;
   return {
     status: 200,
     body: {
       ok: true,
       runtime,
       geminiConfigured,
+      keySource: source,
       model: activeModel,
     },
   };
@@ -274,7 +399,7 @@ export async function handleStudentChat(
       body: {
         code: 'API_NOT_CONFIGURED',
         error:
-          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY sudah diatur pada server atau dashboard Cloudflare Workers.',
+          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY (atau API_key) sudah diatur pada server atau dashboard Cloudflare Workers.',
       },
     };
   }
@@ -414,7 +539,7 @@ export async function handleMisconceptionAnalysis(
       body: {
         code: 'API_NOT_CONFIGURED',
         error:
-          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY sudah diatur pada server atau dashboard Cloudflare Workers.',
+          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY (atau API_key) sudah diatur pada server atau dashboard Cloudflare Workers.',
       },
     };
   }
@@ -620,7 +745,7 @@ export async function handleQuizGeneration(
       body: {
         code: 'API_NOT_CONFIGURED',
         error:
-          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY sudah diatur pada server atau dashboard Cloudflare Workers.',
+          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY (atau API_key) sudah diatur pada server atau dashboard Cloudflare Workers.',
       },
     };
   }
