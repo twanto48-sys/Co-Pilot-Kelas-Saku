@@ -2,6 +2,7 @@ import {
   GoogleGenAI,
   HarmBlockThreshold,
   HarmCategory,
+  ThinkingLevel,
   Type,
   type Part,
 } from '@google/genai';
@@ -26,6 +27,7 @@ export interface ApiHandlerResult {
 
 const DEFAULT_MODEL_NAME = 'gemini-4-hydrogen';
 const FALLBACK_MODELS = ['gemini-3.5-flash-lite'];
+const FAST_FREE_FLASH_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
 const STRICT_SAFETY_SETTINGS = [
   {
@@ -235,6 +237,28 @@ function isModelUnavailableError(err: unknown): boolean {
   );
 }
 
+function isQuotaOrRateLimitError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  const status =
+    err && typeof err === 'object' && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : 0;
+  return (
+    status === 429 ||
+    message.includes('429') ||
+    message.includes('RESOURCE_EXHAUSTED')
+  );
+}
+
+function getFastFlashThinkingConfig(
+  model: string
+): { thinkingLevel: ThinkingLevel } | undefined {
+  if (model.startsWith('gemini-4-')) {
+    return { thinkingLevel: ThinkingLevel.LOW };
+  }
+  return undefined;
+}
+
 async function generateWithModelFallback<T>(
   env: BackendEnv,
   runner: (model: string) => Promise<T>
@@ -255,6 +279,39 @@ async function generateWithModelFallback<T>(
         continue;
       }
       throw err;
+    }
+  }
+
+  throw lastError;
+}
+
+async function generateWithFastFreeFlash<T>(
+  runner: (model: string) => Promise<T>
+): Promise<T> {
+  let lastError: unknown;
+  const maxAttempts = 2;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    for (let i = 0; i < FAST_FREE_FLASH_MODELS.length; i += 1) {
+      try {
+        return await runner(FAST_FREE_FLASH_MODELS[i]);
+      } catch (err) {
+        lastError = err;
+        const canRetryModel =
+          isModelNotFoundError(err) ||
+          isModelUnavailableError(err) ||
+          isQuotaOrRateLimitError(err);
+
+        if (!canRetryModel) {
+          throw err;
+        }
+      }
+    }
+
+    if (attempt < maxAttempts - 1 && isModelUnavailableError(lastError)) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    } else {
+      break;
     }
   }
 
@@ -573,13 +630,15 @@ export async function handleMisconceptionAnalysis(
       'Analisislah log di atas. Rangkum maksimal 3 pola kesalahan konsep paling umum secara objektif dan ringkas, serta berikan 1 saran penjelasan ulang menggunakan analogi sederhana untuk dibahas guru di kelas.',
     ].join('\n');
 
-    const response = await generateWithModelFallback(env, (model) =>
-      ai.models.generateContent({
+    const response = await generateWithFastFreeFlash((model) => {
+      const thinkingConfig = getFastFlashThinkingConfig(model);
+      return ai.models.generateContent({
         model,
         contents: prompt,
         config: {
           systemInstruction: TEACHER_SYSTEM_INSTRUCTION,
           safetySettings: STRICT_SAFETY_SETTINGS,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -637,8 +696,8 @@ export async function handleMisconceptionAnalysis(
             required: ['summaryOverview', 'patterns', 'classAnalogy'],
           },
         },
-      })
-    );
+      });
+    });
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {
@@ -776,13 +835,15 @@ export async function handleQuizGeneration(
       });
     }
 
-    const response = await generateWithModelFallback(env, (model) =>
-      ai.models.generateContent({
+    const response = await generateWithFastFreeFlash((model) => {
+      const thinkingConfig = getFastFlashThinkingConfig(model);
+      return ai.models.generateContent({
         model,
         contents: { parts },
         config: {
           systemInstruction: TEACHER_SYSTEM_INSTRUCTION,
           safetySettings: STRICT_SAFETY_SETTINGS,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -841,8 +902,8 @@ export async function handleQuizGeneration(
             required: ['quizTitle', 'questions'],
           },
         },
-      })
-    );
+      });
+    });
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {

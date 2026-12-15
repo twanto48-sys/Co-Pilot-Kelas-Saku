@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  AlertCircle,
+  ArrowLeft,
   ArrowLeftRight,
   BookOpen,
   Camera,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   ClipboardCheck,
   GraduationCap,
   Loader2,
   RotateCcw,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -71,9 +73,10 @@ export function StudentModeView({
     onChangeTab?.(next);
   };
 
-  const [expandedRombelId, setExpandedRombelId] = useState<string>(
-    selectedRombel?.id || rombels[0]?.id || ''
+  const [selectedGateRombelId, setSelectedGateRombelId] = useState<string | null>(
+    null
   );
+  const [rombelSearchQuery, setRombelSearchQuery] = useState('');
   const [typedStudentName, setTypedStudentName] = useState<string>('');
   const [nameInputError, setNameInputError] = useState<string | null>(null);
 
@@ -87,37 +90,49 @@ export function StudentModeView({
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (rombels.length === 0) {
-      setExpandedRombelId('');
-      return;
-    }
-    if (expandedRombelId && !rombels.some((r) => r.id === expandedRombelId)) {
-      setExpandedRombelId(rombels[0].id);
+    if (
+      selectedGateRombelId &&
+      !rombels.some((r) => r.id === selectedGateRombelId)
+    ) {
+      setSelectedGateRombelId(null);
       setTypedStudentName('');
       setNameInputError(null);
-    } else if (!expandedRombelId) {
-      setExpandedRombelId(rombels[0].id);
     }
-  }, [rombels, expandedRombelId]);
+  }, [rombels, selectedGateRombelId]);
+
+  const normalizeStudentName = (value: string) =>
+    value.trim().replace(/\s+/g, ' ').toLowerCase();
 
   const handleIndependentNameSubmit = (e: FormEvent, rombel: Rombel) => {
     e.preventDefault();
-    const cleanInput = typedStudentName.trim();
+    const cleanInput = typedStudentName.trim().replace(/\s+/g, ' ');
     if (cleanInput.length < 2) {
-      setNameInputError('Ketik namamu minimal 2 huruf terlebih dahulu.');
+      setNameInputError('Ketik nama lengkapmu terlebih dahulu.');
+      return;
+    }
+
+    if (rombel.students.length === 0) {
+      setNameInputError(
+        `Daftar nama siswa di kelas ${rombel.name} belum didaftarkan oleh guru. Kamu belum dapat masuk ke kelas ini.`
+      );
       return;
     }
 
     const matchedRegistered = rombel.students.find(
-      (s) => s.studentName.trim().toLowerCase() === cleanInput.toLowerCase()
+      (s) => normalizeStudentName(s.studentName) === normalizeStudentName(cleanInput)
     );
-    const confirmedName = matchedRegistered
-      ? matchedRegistered.studentName
-      : cleanInput;
+
+    if (!matchedRegistered) {
+      setNameInputError(
+        `Nama "${cleanInput}" tidak terdaftar atau tidak cocok dengan daftar siswa di kelas ${rombel.name}. Pastikan ejaan namamu sesuai dengan yang didaftarkan guru.`
+      );
+      return;
+    }
 
     setNameInputError(null);
     setTypedStudentName('');
-    onConfirmStudentIdentity(rombel, confirmedName);
+    setSelectedGateRombelId(null);
+    onConfirmStudentIdentity(rombel, matchedRegistered.studentName);
   };
 
   const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -274,6 +289,82 @@ export function StudentModeView({
   }
 
   if (!confirmedStudentName || !selectedRombel) {
+    const selectedGateRombel = selectedGateRombelId
+      ? rombels.find((r) => r.id === selectedGateRombelId) || null
+      : null;
+
+    const searchLower = rombelSearchQuery.trim().toLowerCase();
+    const filteredRombels = searchLower
+      ? rombels.filter(
+          (r) =>
+            r.name.toLowerCase().includes(searchLower) ||
+            r.subject.toLowerCase().includes(searchLower) ||
+            r.teacherName.toLowerCase().includes(searchLower) ||
+            r.gradeLevel.toLowerCase().includes(searchLower)
+        )
+      : rombels;
+
+    const GRADE_ORDER = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+    const DIGIT_TO_ROMAN: Record<string, string> = {
+      '1': 'I',
+      '2': 'II',
+      '3': 'III',
+      '4': 'IV',
+      '5': 'V',
+      '6': 'VI',
+    };
+
+    const detectGradeCode = (text: string): string | null => {
+      const romanMatch = text.match(
+        /\b(?:kelas\s*)?(vi|iv|v|iii|ii|i)(?=$|[\s\-_./]|[a-f](?=$|[\s\-_./]))/i
+      );
+      if (romanMatch) {
+        return romanMatch[1].toUpperCase();
+      }
+      const digitMatch = text.match(
+        /\b(?:kelas\s*)?([1-6])(?=$|[\s\-_./]|[a-f](?=$|[\s\-_./]))/i
+      );
+      if (digitMatch) {
+        return DIGIT_TO_ROMAN[digitMatch[1]] || null;
+      }
+      return null;
+    };
+
+    const groupMap = new Map<string, Rombel[]>();
+    for (const rombel of filteredRombels) {
+      const code =
+        detectGradeCode(rombel.name) ||
+        detectGradeCode(rombel.gradeLevel) ||
+        'LAINNYA';
+      const existing = groupMap.get(code) || [];
+      existing.push(rombel);
+      groupMap.set(code, existing);
+    }
+
+    const groupedRombels = Array.from(groupMap.entries())
+      .map(([code, items]) => ({
+        code,
+        label: code === 'LAINNYA' ? 'Kelas Lainnya' : `Kelas ${code}`,
+        items: [...items].sort((a, b) =>
+          a.name.localeCompare(b.name, 'id', {
+            numeric: true,
+            sensitivity: 'base',
+          })
+        ),
+      }))
+      .sort((a, b) => {
+        const idxA = GRADE_ORDER.indexOf(
+          a.code as (typeof GRADE_ORDER)[number]
+        );
+        const idxB = GRADE_ORDER.indexOf(
+          b.code as (typeof GRADE_ORDER)[number]
+        );
+        if (idxA === -1 && idxB === -1) return a.label.localeCompare(b.label);
+        if (idxA === -1) return 1;
+        if (idxB === -1) return -1;
+        return idxA - idxB;
+      });
+
     return (
       <div>
         {studentTabSwitcher}
@@ -281,173 +372,238 @@ export function StudentModeView({
           aria-label="Pilih kelas dan konfirmasi nama siswa"
           className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xs"
         >
-        <div className="flex items-center gap-4 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-5 py-5 sm:px-6">
-          <img
-            src={APP_LOGO_SRC}
-            alt="Logo Co-Pilot Kelas Saku"
-            referrerPolicy="no-referrer"
-            className="h-14 w-14 shrink-0 rounded-2xl border border-[#BAE6FD] object-contain bg-white p-1 shadow-xs"
-          />
-          <div>
-            <h2 className="font-display text-lg font-bold text-[#0F2942] sm:text-xl">
-              Pilih Kelas &amp; Masuk Belajar
-            </h2>
-            <p className="mt-0.5 text-xs sm:text-sm text-[#4B647D]">
-              Pilih kelasmu di bawah, lalu ketik namamu di dalam menu kelas untuk langsung masuk ke
-              Materi Hari Ini dan Tanya Saku.
-            </p>
-          </div>
-        </div>
-
-        <div className="p-5 sm:p-6 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-bold text-[#1B4D8E]">
-              Daftar Kelas (Rombel)
-            </h3>
-            {isLoadingRombels && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D9488]" aria-hidden="true" />
-                <span>Memuat kelas...</span>
-              </span>
-            )}
-          </div>
-
-          {rombels.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs sm:text-sm text-[#4B647D]">
-              Belum ada kelas (rombel) yang terdaftar. Kelas akan muncul otomatis setelah
-              didaftarkan oleh Inisiator atau Guru.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {rombels.map((rombel, index) => {
-                const isExpanded = expandedRombelId === rombel.id;
-                const emblemTone = rombelEmblemTones[index % rombelEmblemTones.length];
-                const matchedStudent =
-                  isExpanded && typedStudentName.trim().length >= 2
-                    ? rombel.students.find(
-                        (s) =>
-                          s.studentName.trim().toLowerCase() ===
-                          typedStudentName.trim().toLowerCase()
-                      )
-                    : undefined;
-
-                return (
-                  <div
-                    key={rombel.id}
-                    className={`overflow-hidden rounded-2xl border transition-colors ${
-                      isExpanded
-                        ? 'border-[#0D9488] bg-[#F0FDFA]/55'
-                        : 'border-[#D8E6F3] bg-[#F8FBFE] hover:border-[#0284C7]/60 hover:bg-white'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      aria-expanded={isExpanded}
-                      onClick={() => {
-                        setExpandedRombelId(isExpanded ? '' : rombel.id);
-                        setTypedStudentName('');
-                        setNameInputError(null);
-                      }}
-                      className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3.5 text-left cursor-pointer"
-                    >
-                      <div className="flex min-w-0 items-center gap-3.5">
-                        <div
-                          className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${emblemTone}`}
-                        >
-                          <GraduationCap className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-display text-sm sm:text-base font-bold text-[#0F2942]">
-                              {rombel.name}
-                            </span>
-                            <span className="text-xs font-semibold text-[#1B4D8E]">
-                              · {rombel.subject} ({rombel.gradeLevel})
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-xs text-[#4B647D] truncate">
-                            Guru: {rombel.teacherName} · Materi: {rombel.materialTitle}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0 text-xs font-semibold text-[#0D9488]">
-                        <span className="hidden sm:inline">
-                          {isExpanded ? 'Tutup' : 'Pilih Kelas'}
-                        </span>
-                        {isExpanded ? (
-                          <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                        )}
-                      </div>
-                    </button>
-
-                    {/* Konfirmasi Nama Siswa Mandiri di dalam Menu Rombel */}
-                    {isExpanded && (
-                      <form
-                        onSubmit={(e) => handleIndependentNameSubmit(e, rombel)}
-                        className="border-t border-[#BCE3E0] bg-white px-4 py-4 sm:px-5 space-y-3.5"
-                      >
-                        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#78350F]">
-                          <span className="font-semibold text-[#B45309]">Materi hari ini: </span>
-                          <span className="font-bold text-[#0F2942]">{rombel.materialTitle}</span>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor={`student-name-${rombel.id}`}
-                            className="block text-xs font-semibold text-[#0F2942]"
-                          >
-                            Ketik Nama Kamu untuk Masuk {rombel.name}
-                          </label>
-                          <div className="mt-1.5 flex flex-col gap-2.5 sm:flex-row">
-                            <input
-                              id={`student-name-${rombel.id}`}
-                              type="text"
-                              required
-                              autoFocus
-                              value={typedStudentName}
-                              onChange={(e) => {
-                                setTypedStudentName(e.target.value);
-                                if (nameInputError) setNameInputError(null);
-                              }}
-                              placeholder="Ketik nama lengkapmu di sini..."
-                              className="flex-1 min-h-[48px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3.5 py-2.5 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
-                            />
-                            <button
-                              type="submit"
-                              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0F766E] transition-colors cursor-pointer"
-                            >
-                              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                              <span>Konfirmasi &amp; Masuk Belajar</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {matchedStudent && (
-                          <p className="flex items-center gap-1.5 text-xs font-medium text-[#0F766E]">
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span>
-                              Nama <strong>{matchedStudent.studentName}</strong> terdaftar di{' '}
-                              {rombel.name}.
-                            </span>
-                          </p>
-                        )}
-
-                        {nameInputError && (
-                          <p role="alert" className="text-xs font-medium text-[#B45309]">
-                            {nameInputError}
-                          </p>
-                        )}
-                      </form>
-                    )}
-                  </div>
-                );
-              })}
+          <div className="flex items-center gap-3.5 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-5 py-4">
+            <img
+              src={APP_LOGO_SRC}
+              alt="Logo Co-Pilot Kelas Saku"
+              referrerPolicy="no-referrer"
+              className="h-11 w-11 shrink-0 rounded-xl border border-[#BAE6FD] object-contain bg-white p-1 shadow-xs"
+            />
+            <div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#0F2942]">
+                {selectedGateRombel
+                  ? `Masuk ke ${selectedGateRombel.name}`
+                  : 'Pilih Kelas (Rombel) & Masuk Belajar'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#4B647D]">
+                {selectedGateRombel
+                  ? 'Ketik nama lengkapmu sesuai daftar siswa kelas ini untuk konfirmasi.'
+                  : 'Klik kelasmu di bawah untuk mengisi nama siswa dan mulai belajar.'}
+              </p>
             </div>
+          </div>
+
+          {!selectedGateRombel ? (
+            <div className="p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-xs sm:text-sm font-bold text-[#1B4D8E]">
+                  Daftar Kelas ({rombels.length})
+                </h3>
+                {isLoadingRombels && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin text-[#0D9488]"
+                      aria-hidden="true"
+                    />
+                    <span>Memuat kelas...</span>
+                  </span>
+                )}
+              </div>
+
+              {rombels.length > 4 && (
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={rombelSearchQuery}
+                    onChange={(e) => setRombelSearchQuery(e.target.value)}
+                    placeholder="Cari nama kelas, mata pelajaran, atau guru..."
+                    className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] pl-8 pr-3 py-1.5 text-xs text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {rombels.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs sm:text-sm text-[#4B647D]">
+                  Belum ada kelas (rombel) yang terdaftar. Kelas akan muncul
+                  otomatis setelah didaftarkan oleh Inisiator atau Guru.
+                </p>
+              ) : filteredRombels.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
+                  Tidak ada kelas yang cocok dengan pencarian &quot;
+                  {rombelSearchQuery}&quot;.
+                </p>
+              ) : (
+                <div className="space-y-3.5 max-h-[480px] overflow-y-auto pr-0.5">
+                  {groupedRombels.map((group, groupIdx) => {
+                    const emblemTone =
+                      rombelEmblemTones[groupIdx % rombelEmblemTones.length];
+
+                    return (
+                      <div
+                        key={group.code}
+                        className="rounded-xl border border-[#DCEAF6] bg-[#F8FBFE]/75 p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`inline-flex h-6 w-6 items-center justify-center rounded-md border text-[11px] font-extrabold ${emblemTone}`}
+                            >
+                              {group.code === 'LAINNYA' ? '•' : group.code}
+                            </span>
+                            <h4 className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
+                              {group.label}
+                            </h4>
+                          </div>
+                          <span className="text-[11px] font-medium text-[#4B647D]">
+                            {group.items.length} kelas
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {group.items.map((rombel) => (
+                            <button
+                              key={rombel.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedGateRombelId(rombel.id);
+                                setTypedStudentName('');
+                                setNameInputError(null);
+                              }}
+                              className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 text-left transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA]/65 cursor-pointer"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <div
+                                  className={`hidden sm:inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${emblemTone}`}
+                                >
+                                  <GraduationCap
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
+                                    {rombel.name}
+                                  </p>
+                                  <p className="text-[11px] font-semibold text-[#1B4D8E] truncate">
+                                    {rombel.subject}
+                                  </p>
+                                  <p className="text-[11px] text-[#4B647D] truncate">
+                                    {rombel.teacherName}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <ChevronRight
+                                className="h-4 w-4 shrink-0 text-[#0D9488]"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => handleIndependentNameSubmit(e, selectedGateRombel)}
+              className="p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedGateRombelId(null);
+                    setTypedStudentName('');
+                    setNameInputError(null);
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kembali ke Daftar Kelas</span>
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F7FC] px-4 py-3 text-xs space-y-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-display text-sm font-bold text-[#0F2942]">
+                    {selectedGateRombel.name}
+                  </span>
+                  <span className="font-semibold text-[#1B4D8E]">
+                    · {selectedGateRombel.subject}
+                  </span>
+                </div>
+                <p className="text-[#4B647D]">
+                  Guru:{' '}
+                  <strong className="text-[#0F2942]">
+                    {selectedGateRombel.teacherName}
+                  </strong>
+                </p>
+                <p className="text-[#0F766E]">
+                  Materi hari ini:{' '}
+                  <strong className="text-[#0F2942]">
+                    {selectedGateRombel.materialTitle}
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={`student-name-${selectedGateRombel.id}`}
+                  className="flex items-center gap-1.5 text-xs font-bold text-[#0F2942]"
+                >
+                  <UserCheck
+                    className="h-3.5 w-3.5 text-[#0D9488]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Ketik Nama Lengkap Kamu (sesuai daftar siswa{' '}
+                    {selectedGateRombel.name})
+                  </span>
+                </label>
+                <input
+                  id={`student-name-${selectedGateRombel.id}`}
+                  type="text"
+                  required
+                  autoFocus
+                  value={typedStudentName}
+                  onChange={(e) => {
+                    setTypedStudentName(e.target.value);
+                    if (nameInputError) setNameInputError(null);
+                  }}
+                  placeholder="Ketik nama lengkapmu sesuai yang didaftarkan guru..."
+                  className="mt-1.5 w-full min-h-[48px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-4 py-2.5 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+                />
+              </div>
+
+              {nameInputError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#991B1B]"
+                >
+                  <AlertCircle
+                    className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]"
+                    aria-hidden="true"
+                  />
+                  <span>{nameInputError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#0F766E] transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <span>Konfirmasi &amp; Masuk Belajar</span>
+              </button>
+            </form>
           )}
-        </div>
         </section>
       </div>
     );
