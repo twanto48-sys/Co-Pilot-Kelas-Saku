@@ -1,0 +1,354 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { auth, db, googleProvider } from '../firebase';
+import type {
+  MateriGuru,
+  StudentErrorLog,
+  TeacherAccessRecord,
+  TeacherRole,
+} from '../types/kelasSaku';
+
+export const BOOTSTRAPPED_INISIATOR_EMAIL = 'twanto48@gmail.com';
+const ACTIVE_MATERIAL_DOC_ID = 'active-sd-materi';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export async function signInWithGoogle(selectAccount = false): Promise<User> {
+  const provider = selectAccount
+    ? (() => {
+        const p = new GoogleAuthProvider();
+        p.setCustomParameters({ prompt: 'select_account' });
+        return p;
+      })()
+    : googleProvider;
+  const result = await signInWithPopup(auth, provider);
+  return result.user;
+}
+
+export async function signOutAccount(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function resolveUserRole(user: User | null): Promise<{
+  isAuthorizedTeacher: boolean;
+  isInisiator: boolean;
+  record: TeacherAccessRecord | null;
+}> {
+  if (!user || !user.email || !user.emailVerified) {
+    return { isAuthorizedTeacher: false, isInisiator: false, record: null };
+  }
+
+  const normalizedEmail = user.email.trim().toLowerCase();
+  const isBootstrapped = normalizedEmail === BOOTSTRAPPED_INISIATOR_EMAIL;
+
+  const path = `teacherAccess/${normalizedEmail}`;
+  try {
+    const snap = await getDoc(doc(db, 'teacherAccess', normalizedEmail));
+    if (snap.exists()) {
+      const data = snap.data() as Omit<TeacherAccessRecord, 'id'>;
+      const record: TeacherAccessRecord = { id: snap.id, ...data };
+      const active = record.active === true;
+      const inisiator = isBootstrapped || (active && record.role === 'inisiator');
+      const teacher =
+        isBootstrapped ||
+        (active && (record.role === 'guru' || record.role === 'inisiator'));
+      return {
+        isAuthorizedTeacher: teacher,
+        isInisiator: inisiator,
+        record,
+      };
+    }
+
+    return {
+      isAuthorizedTeacher: isBootstrapped,
+      isInisiator: isBootstrapped,
+      record: null,
+    };
+  } catch (error) {
+    if (isBootstrapped) {
+      return { isAuthorizedTeacher: true, isInisiator: true, record: null };
+    }
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function listTeacherAccessRecords(): Promise<TeacherAccessRecord[]> {
+  const path = 'teacherAccess';
+  try {
+    const q = query(
+      collection(db, path),
+      orderBy('createdAt', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<TeacherAccessRecord, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function addTeacherAccess(payload: {
+  email: string;
+  displayName: string;
+  schoolClass: string;
+  role: TeacherRole;
+  addedByUid: string;
+  addedByEmail: string;
+}): Promise<void> {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const path = `teacherAccess/${normalizedEmail}`;
+  try {
+    await setDoc(doc(db, 'teacherAccess', normalizedEmail), {
+      email: normalizedEmail,
+      displayName: payload.displayName.trim(),
+      schoolClass: payload.schoolClass.trim(),
+      role: payload.role,
+      active: true,
+      addedByUid: payload.addedByUid,
+      addedByEmail: payload.addedByEmail.trim().toLowerCase(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleTeacherAccessActive(
+  emailId: string,
+  nextActive: boolean
+): Promise<void> {
+  const path = `teacherAccess/${emailId}`;
+  try {
+    await updateDoc(doc(db, 'teacherAccess', emailId), {
+      active: nextActive,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeTeacherAccess(emailId: string): Promise<void> {
+  const path = `teacherAccess/${emailId}`;
+  try {
+    await deleteDoc(doc(db, 'teacherAccess', emailId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadActiveSdMaterial(): Promise<MateriGuru | null> {
+  const path = `classMaterials/${ACTIVE_MATERIAL_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'classMaterials', ACTIVE_MATERIAL_DOC_ID));
+    if (!snap.exists()) return null;
+    const data = snap.data() as {
+      title: string;
+      subject: string;
+      gradeLevel: string;
+      content: string;
+    };
+    return {
+      id: snap.id,
+      title: data.title,
+      subject: data.subject,
+      gradeLevel: data.gradeLevel,
+      content: data.content,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function publishActiveSdMaterial(
+  materi: MateriGuru,
+  user: User
+): Promise<void> {
+  const path = `classMaterials/${ACTIVE_MATERIAL_DOC_ID}`;
+  try {
+    await setDoc(doc(db, 'classMaterials', ACTIVE_MATERIAL_DOC_ID), {
+      title: materi.title.trim(),
+      subject: materi.subject.trim(),
+      gradeLevel: materi.gradeLevel.trim(),
+      content: materi.content.trim(),
+      updatedByName: (user.displayName || user.email || 'Guru SD').slice(0, 80),
+      updatedByUid: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadTeacherWorkspace(uid: string): Promise<{
+  materi: MateriGuru | null;
+  logs: StudentErrorLog[];
+}> {
+  const workspacePath = `teacherWorkspaces/${uid}`;
+  let materi: MateriGuru | null = null;
+  try {
+    const wsSnap = await getDoc(doc(db, 'teacherWorkspaces', uid));
+    if (wsSnap.exists()) {
+      const data = wsSnap.data() as {
+        title: string;
+        subject: string;
+        gradeLevel: string;
+        content: string;
+      };
+      materi = {
+        id: `ws-${uid}`,
+        title: data.title,
+        subject: data.subject,
+        gradeLevel: data.gradeLevel,
+        content: data.content,
+      };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, workspacePath);
+  }
+
+  const logsPath = `teacherWorkspaces/${uid}/studentLogs`;
+  try {
+    const q = query(
+      collection(db, logsPath),
+      where('ownerUid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const logs: StudentErrorLog[] = snap.docs.map((d) => {
+      const data = d.data() as Omit<StudentErrorLog, 'id'>;
+      return {
+        id: d.id,
+        studentName: data.studentName,
+        question: data.question,
+        studentAttempt: data.studentAttempt,
+        errorNote: data.errorNote,
+        recordedAt: data.recordedAt,
+        source: data.source,
+      };
+    });
+    return { materi, logs };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, logsPath);
+  }
+}
+
+export async function saveTeacherWorkspaceMateri(
+  uid: string,
+  materi: MateriGuru
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}`;
+  try {
+    await setDoc(doc(db, 'teacherWorkspaces', uid), {
+      ownerUid: uid,
+      title: materi.title.trim(),
+      subject: materi.subject.trim(),
+      gradeLevel: materi.gradeLevel.trim(),
+      content: materi.content.trim(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function addTeacherWorkspaceLog(
+  uid: string,
+  log: StudentErrorLog
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/studentLogs/${log.id}`;
+  try {
+    await setDoc(doc(db, 'teacherWorkspaces', uid, 'studentLogs', log.id), {
+      ownerUid: uid,
+      studentName: log.studentName.slice(0, 80),
+      question: log.question.slice(0, 500),
+      studentAttempt: (log.studentAttempt || '-').slice(0, 500),
+      errorNote: (log.errorNote || '-').slice(0, 300),
+      recordedAt: log.recordedAt.slice(0, 40),
+      source: log.source,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteTeacherWorkspaceLog(
+  uid: string,
+  logId: string
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/studentLogs/${logId}`;
+  try {
+    await deleteDoc(doc(db, 'teacherWorkspaces', uid, 'studentLogs', logId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

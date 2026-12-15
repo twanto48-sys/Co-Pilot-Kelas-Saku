@@ -1,0 +1,342 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedAuth() {
+      return isSignedIn() &&
+        request.auth.token.email != null &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 2 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string &&
+        id.size() >= 5 &&
+        id.size() <= 128 &&
+        id.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$');
+    }
+
+    function isBootstrappedInisiator() {
+      return isVerifiedAuth() &&
+        request.auth.token.email.lower() == 'twanto48@gmail.com';
+    }
+
+    function isInisiator() {
+      return isBootstrappedInisiator() || (
+        isVerifiedAuth() &&
+        exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.active == true &&
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.role == 'inisiator'
+      );
+    }
+
+    function isAuthorizedTeacher() {
+      return isInisiator() || (
+        isVerifiedAuth() &&
+        exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.active == true &&
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.role in ['guru', 'inisiator']
+      );
+    }
+
+    function isValidTeacherAccess(data, emailId) {
+      return data.keys().hasAll([
+          'email',
+          'displayName',
+          'schoolClass',
+          'role',
+          'active',
+          'addedByUid',
+          'addedByEmail',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email',
+          'displayName',
+          'schoolClass',
+          'role',
+          'active',
+          'addedByUid',
+          'addedByEmail',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.email is string &&
+        data.email == emailId &&
+        isValidEmailDocId(data.email) &&
+        data.displayName is string &&
+        data.displayName.size() >= 2 &&
+        data.displayName.size() <= 80 &&
+        data.schoolClass is string &&
+        data.schoolClass.size() >= 2 &&
+        data.schoolClass.size() <= 80 &&
+        data.role in ['guru', 'inisiator'] &&
+        data.active is bool &&
+        data.addedByUid is string &&
+        data.addedByUid.size() >= 1 &&
+        data.addedByUid.size() <= 128 &&
+        data.addedByEmail is string &&
+        data.addedByEmail.size() >= 5 &&
+        data.addedByEmail.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassMaterial(data) {
+      return data.keys().hasAll([
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'updatedByName',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'updatedByName',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        data.title is string &&
+        data.title.size() >= 2 &&
+        data.title.size() <= 140 &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 60 &&
+        data.gradeLevel is string &&
+        data.gradeLevel.size() >= 2 &&
+        data.gradeLevel.size() <= 40 &&
+        data.content is string &&
+        data.content.size() >= 10 &&
+        data.content.size() <= 8000 &&
+        data.updatedByName is string &&
+        data.updatedByName.size() >= 1 &&
+        data.updatedByName.size() <= 80 &&
+        data.updatedByUid is string &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedByUid.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherWorkspace(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid == request.auth.uid &&
+        data.ownerUid.size() <= 128 &&
+        data.title is string &&
+        data.title.size() >= 2 &&
+        data.title.size() <= 140 &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 60 &&
+        data.gradeLevel is string &&
+        data.gradeLevel.size() >= 2 &&
+        data.gradeLevel.size() <= 40 &&
+        data.content is string &&
+        data.content.size() >= 10 &&
+        data.content.size() <= 8000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentLog(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'studentName',
+          'question',
+          'studentAttempt',
+          'errorNote',
+          'recordedAt',
+          'source',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'studentName',
+          'question',
+          'studentAttempt',
+          'errorNote',
+          'recordedAt',
+          'source',
+          'createdAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid == request.auth.uid &&
+        data.ownerUid.size() <= 128 &&
+        data.studentName is string &&
+        data.studentName.size() >= 1 &&
+        data.studentName.size() <= 80 &&
+        data.question is string &&
+        data.question.size() >= 2 &&
+        data.question.size() <= 500 &&
+        data.studentAttempt is string &&
+        data.studentAttempt.size() <= 500 &&
+        data.errorNote is string &&
+        data.errorNote.size() <= 300 &&
+        data.recordedAt is string &&
+        data.recordedAt.size() <= 40 &&
+        data.source in ['Sesi Siswa', 'Catatan Kelas'] &&
+        data.createdAt is timestamp;
+    }
+
+    // Teacher Access RBAC collection (PII isolated to owner & initiator)
+    match /teacherAccess/{emailId} {
+      allow get: if isInisiator() || (
+        isVerifiedAuth() &&
+        request.auth.token.email.lower() == emailId
+      );
+      allow list: if isInisiator();
+      allow create: if isVerifiedAuth() &&
+        isValidEmailDocId(emailId) &&
+        isValidTeacherAccess(incoming(), emailId) &&
+        incoming().addedByUid == request.auth.uid &&
+        incoming().addedByEmail == request.auth.token.email.lower() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isInisiator();
+      allow update: if isVerifiedAuth() &&
+        isValidEmailDocId(emailId) &&
+        isValidTeacherAccess(incoming(), emailId) &&
+        incoming().email == existing().email &&
+        incoming().addedByUid == existing().addedByUid &&
+        incoming().addedByEmail == existing().addedByEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'schoolClass',
+          'role',
+          'active',
+          'updatedAt'
+        ]) &&
+        isInisiator();
+      allow delete: if isValidEmailDocId(emailId) && isInisiator();
+    }
+
+    // Shared SD curriculum materials (non-PII, readable by students, writable by authorized teachers)
+    match /classMaterials/{materialId} {
+      allow get: if isValidId(materialId);
+      allow list: if true;
+      allow create: if isVerifiedAuth() &&
+        isValidId(materialId) &&
+        isValidClassMaterial(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAuthorizedTeacher();
+      allow update: if isVerifiedAuth() &&
+        isValidId(materialId) &&
+        isValidClassMaterial(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'updatedByName',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        isAuthorizedTeacher();
+      allow delete: if isValidId(materialId) && isInisiator();
+    }
+
+    // Private per-teacher workspace (each logged-in teacher manages their own SD draft & logs)
+    match /teacherWorkspaces/{uid} {
+      allow get: if isVerifiedAuth() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isAuthorizedTeacher();
+      allow list: if false;
+      allow create: if isVerifiedAuth() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidTeacherWorkspace(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAuthorizedTeacher();
+      allow update: if isVerifiedAuth() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidTeacherWorkspace(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'updatedAt'
+        ]) &&
+        isAuthorizedTeacher();
+      allow delete: if isVerifiedAuth() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isAuthorizedTeacher();
+
+      match /studentLogs/{logId} {
+        allow get: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(logId) &&
+          request.auth.uid == uid &&
+          isAuthorizedTeacher();
+        allow list: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          request.auth.uid == uid &&
+          resource.data.ownerUid == request.auth.uid &&
+          isAuthorizedTeacher();
+        allow create: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(logId) &&
+          request.auth.uid == uid &&
+          isValidStudentLog(incoming()) &&
+          incoming().createdAt == request.time &&
+          isAuthorizedTeacher();
+        allow update: if false;
+        allow delete: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(logId) &&
+          request.auth.uid == uid &&
+          isAuthorizedTeacher();
+      }
+    }
+  }
+}

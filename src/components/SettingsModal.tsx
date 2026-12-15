@@ -1,0 +1,479 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  CheckCircle2,
+  Loader2,
+  LogIn,
+  LogOut,
+  Settings,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  addTeacherAccess,
+  BOOTSTRAPPED_INISIATOR_EMAIL,
+  listTeacherAccessRecords,
+  removeTeacherAccess,
+  signInWithGoogle,
+  signOutAccount,
+  toggleTeacherAccessActive,
+} from '../services/accessService';
+import type { TeacherAccessRecord, TeacherRole } from '../types/kelasSaku';
+
+interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  user: User | null;
+  authReady: boolean;
+  isAuthorizedTeacher: boolean;
+  isInisiator: boolean;
+  onRefreshRole: () => Promise<void>;
+}
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  user,
+  authReady,
+  isAuthorizedTeacher,
+  isInisiator,
+  onRefreshRole,
+}: SettingsModalProps) {
+  const [records, setRecords] = useState<TeacherAccessRecord[]>([]);
+  const [isLoadingList, setIsLoadingList] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Add teacher form state
+  const [email, setEmail] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [schoolClass, setSchoolClass] = useState('Wali Kelas V SD');
+  const [role, setRole] = useState<TeacherRole>('guru');
+
+  const loadList = async () => {
+    if (!isInisiator) return;
+    setIsLoadingList(true);
+    setStatusError(null);
+    try {
+      const list = await listTeacherAccessRecords();
+      setRecords(list);
+    } catch {
+      setStatusError('Gagal memuat daftar akses guru dari Firestore.');
+    } finally {
+      setIsLoadingList(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && isInisiator) {
+      void loadList();
+    }
+  }, [isOpen, isInisiator]);
+
+  if (!isOpen) return null;
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setStatusError(null);
+    setStatusNotice(null);
+    try {
+      await signInWithGoogle();
+      await onRefreshRole();
+    } catch {
+      setStatusError('Gagal masuk dengan akun Google. Pastikan pop-up tidak diblokir browser.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    setStatusError(null);
+    setStatusNotice(null);
+    try {
+      await signOutAccount();
+      setRecords([]);
+      await onRefreshRole();
+    } catch {
+      setStatusError('Gagal keluar dari akun.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleAddTeacher = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user || !user.email || !isInisiator) return;
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes('@') || displayName.trim().length < 2) {
+      setStatusError('Isi email Google guru dan nama lengkap dengan benar.');
+      return;
+    }
+
+    setSubmitBusy(true);
+    setStatusError(null);
+    setStatusNotice(null);
+    try {
+      await addTeacherAccess({
+        email: cleanEmail,
+        displayName: displayName.trim(),
+        schoolClass: schoolClass.trim() || 'Guru SD',
+        role,
+        addedByUid: user.uid,
+        addedByEmail: user.email,
+      });
+      setEmail('');
+      setDisplayName('');
+      setSchoolClass('Wali Kelas V SD');
+      setRole('guru');
+      setStatusNotice(`Akses untuk ${cleanEmail} berhasil ditambahkan.`);
+      await loadList();
+      await onRefreshRole();
+    } catch {
+      setStatusError('Tidak dapat menyimpan akses guru. Periksa format email atau izin Inisiator.');
+    } finally {
+      setSubmitBusy(false);
+    }
+  };
+
+  const handleToggleActive = async (rec: TeacherAccessRecord) => {
+    setStatusError(null);
+    try {
+      await toggleTeacherAccessActive(rec.id, !rec.active);
+      await loadList();
+      await onRefreshRole();
+    } catch {
+      setStatusError('Gagal memperbarui status akses guru.');
+    }
+  };
+
+  const handleDelete = async (rec: TeacherAccessRecord) => {
+    setStatusError(null);
+    try {
+      await removeTeacherAccess(rec.id);
+      await loadList();
+      await onRefreshRole();
+    } catch {
+      setStatusError('Gagal menghapus akses guru.');
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#132A2E]/40 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E4E4DF] bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-[#EFEFE9] bg-[#FAF9F6] px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <Settings className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
+            <div>
+              <h2
+                id="settings-modal-title"
+                className="font-display text-lg font-semibold text-[#132A2E]"
+              >
+                Pengaturan Akses Guru &amp; Inisiator
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                Kelola akun guru SD yang diizinkan membuka Mode Guru
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup pengaturan"
+            className="rounded-xl p-2 text-[#64748B] hover:bg-[#E4E4DF]/50 hover:text-[#132A2E] cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="overflow-y-auto p-6 space-y-6">
+          {/* Account Card */}
+          <section className="rounded-2xl border border-[#E4E4DF] bg-[#FAF9F6] p-4">
+            {!authReady ? (
+              <div className="flex items-center gap-2 text-xs text-[#64748B]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" aria-hidden="true" />
+                <span>Memeriksa status masuk akun...</span>
+              </div>
+            ) : !user ? (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-display text-sm font-semibold text-[#132A2E]">
+                    Masuk sebagai Inisiator atau Guru SD
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#64748B]">
+                    Gunakan akun Google untuk mengelola akses guru atau membuka Mode Guru.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleSignIn}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {authBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>Masuk dengan Google</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-display text-sm font-semibold text-[#132A2E]">
+                    {user.displayName || user.email}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#475569]">
+                    {user.email} ·{' '}
+                    <span className="font-semibold text-[#0F766E]">
+                      {isInisiator
+                        ? 'Peran: Inisiator'
+                        : isAuthorizedTeacher
+                        ? 'Peran: Guru SD Terdaftar'
+                        : 'Belum memiliki akses guru'}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleSignOut}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-white px-3.5 py-2 text-xs font-medium text-[#475569] hover:text-[#132A2E] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Keluar</span>
+                </button>
+              </div>
+            )}
+          </section>
+
+          {statusError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E]"
+            >
+              {statusError}
+            </div>
+          )}
+
+          {statusNotice && (
+            <div className="flex items-center gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA] px-4 py-3 text-xs font-medium text-[#0F766E]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{statusNotice}</span>
+            </div>
+          )}
+
+          {/* Initiator Section: Add Teacher Access */}
+          {user && !isInisiator && (
+            <div className="flex items-start gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-4 text-xs text-[#92400E]">
+              <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Menu penambahan akses khusus Inisiator</p>
+                <p className="mt-1 leading-relaxed">
+                  {isAuthorizedTeacher
+                    ? 'Akun Anda sudah terdaftar sebagai Guru SD dan dapat langsung menggunakan Mode Guru. Penambahan daftar guru baru hanya dapat dilakukan oleh Inisiator.'
+                    : `Email ${user.email} belum terdaftar sebagai Guru SD. Hubungi Inisiator (${BOOTSTRAPPED_INISIATOR_EMAIL}) untuk menambahkan email Anda.`}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {user && isInisiator && (
+            <>
+              <section aria-label="Formulir tambah akses guru" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+                  <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                    Tambah Akses Guru SD Baru
+                  </h3>
+                </div>
+
+                <form
+                  onSubmit={handleAddTeacher}
+                  className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E4E4DF] bg-[#FCFBF8] p-4 sm:grid-cols-2"
+                >
+                  <div>
+                    <label
+                      htmlFor="teacher-email-input"
+                      className="block text-xs font-medium text-[#475569]"
+                    >
+                      Email Akun Google Guru
+                    </label>
+                    <input
+                      id="teacher-email-input"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="contoh: ibu.sari@sdn.sch.id"
+                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="teacher-name-input"
+                      className="block text-xs font-medium text-[#475569]"
+                    >
+                      Nama Lengkap Guru
+                    </label>
+                    <input
+                      id="teacher-name-input"
+                      type="text"
+                      required
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="contoh: Ibu Sari Dewi"
+                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="teacher-class-input"
+                      className="block text-xs font-medium text-[#475569]"
+                    >
+                      Kelas / Mapel SD
+                    </label>
+                    <input
+                      id="teacher-class-input"
+                      type="text"
+                      required
+                      value={schoolClass}
+                      onChange={(e) => setSchoolClass(e.target.value)}
+                      placeholder="contoh: Wali Kelas IV SD"
+                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="teacher-role-select"
+                      className="block text-xs font-medium text-[#475569]"
+                    >
+                      Peran Akses
+                    </label>
+                    <select
+                      id="teacher-role-select"
+                      value={role}
+                      onChange={(e) => setRole(e.target.value as TeacherRole)}
+                      className="mt-1 w-full rounded-xl border border-[#DCE7E5] bg-white px-3 py-2 text-sm text-[#132A2E] focus:border-[#0F766E] focus:outline-none"
+                    >
+                      <option value="guru">Guru SD (Akses Mode Guru)</option>
+                      <option value="inisiator">Inisiator (Kelola Guru + Mode Guru)</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2 flex justify-end pt-1">
+                    <button
+                      type="submit"
+                      disabled={submitBusy}
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
+                    >
+                      {submitBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <UserPlus className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>Tambahkan Akses Guru</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              {/* Teacher List */}
+              <section aria-label="Daftar guru terdaftar" className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+                    Daftar Akses Guru SD ({records.length})
+                  </h3>
+                  <span className="text-xs text-[#64748B]">
+                    Inisiator utama: {BOOTSTRAPPED_INISIATOR_EMAIL}
+                  </span>
+                </div>
+
+                {isLoadingList ? (
+                  <div className="space-y-2">
+                    {[1, 2].map((i) => (
+                      <div key={i} className="h-16 animate-pulse rounded-xl bg-[#FAF9F6]" />
+                    ))}
+                  </div>
+                ) : records.length === 0 ? (
+                  <div className="rounded-xl border border-[#E4E4DF] bg-[#FAF9F6] p-4 text-center text-xs text-[#64748B]">
+                    Belum ada akun guru tambahan yang didaftarkan. Tambahkan email guru SD di
+                    formulir di atas.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#EFEFE9] rounded-2xl border border-[#E4E4DF] bg-white">
+                    {records.map((rec) => (
+                      <li
+                        key={rec.id}
+                        className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-display text-sm font-semibold text-[#132A2E]">
+                            {rec.displayName}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-[#475569]">
+                            {rec.email} · {rec.schoolClass} ·{' '}
+                            <span className="font-medium text-[#0F766E]">
+                              {rec.role === 'inisiator' ? 'Inisiator' : 'Guru SD'}
+                            </span>
+                            {' · '}
+                            <span
+                              className={
+                                rec.active ? 'text-[#0F766E]' : 'text-[#B45309]'
+                              }
+                            >
+                              {rec.active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActive(rec)}
+                            className="rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                          >
+                            {rec.active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(rec)}
+                            aria-label={`Hapus akses ${rec.displayName}`}
+                            className="rounded-xl p-2 text-[#94A3B8] hover:bg-[#FEF3C7]/60 hover:text-[#DC2626] cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

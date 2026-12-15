@@ -1,0 +1,551 @@
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  ArrowLeft,
+  BookOpen,
+  Info,
+  Loader2,
+  Lock,
+  LogIn,
+  Settings,
+} from 'lucide-react';
+import { HeaderBar } from './components/HeaderBar';
+import { LoginModal } from './components/LoginModal';
+import { RulesModal } from './components/RulesModal';
+import { SettingsModal } from './components/SettingsModal';
+import { StudentModeView } from './components/StudentModeView';
+import { TeacherModeView } from './components/TeacherModeView';
+import {
+  INITIAL_STUDENT_LOGS,
+  PRESET_MATERI_GURU,
+} from './data/kelasSakuPresets';
+import { auth, testFirestoreConnection } from './firebase';
+import {
+  addTeacherWorkspaceLog,
+  deleteTeacherWorkspaceLog,
+  loadActiveSdMaterial,
+  loadTeacherWorkspace,
+  publishActiveSdMaterial,
+  resolveUserRole,
+  saveTeacherWorkspaceMateri,
+} from './services/accessService';
+import type {
+  AppMode,
+  MateriGuru,
+  StudentChatMessage,
+  StudentErrorLog,
+  TeacherAccessRecord,
+} from './types/kelasSaku';
+
+const INITIAL_WELCOME_MESSAGE: StudentChatMessage = {
+  id: 'msg-welcome',
+  role: 'model',
+  text: [
+    'Halo! Saya **Co-Pilot Kelas Saku**, teman belajarmu hari ini.',
+    '',
+    '- Kirim pertanyaanmu seputar **materi guru SD hari ini**.',
+    '- Kamu juga bisa unggah **foto coretan PR** untuk saya periksa langkahnya.',
+    '',
+    'Yuk, ketik bagian mana yang sedang kamu pelajari sekarang!',
+  ].join('\n'),
+  timestamp: 'Siap membantu',
+};
+
+function detectInitialPortalView(): AppMode {
+  if (typeof window === 'undefined') return 'siswa';
+  const path = window.location.pathname.toLowerCase();
+  const search = new URLSearchParams(window.location.search);
+  const hash = window.location.hash.toLowerCase();
+  if (
+    path === '/guru' ||
+    path.startsWith('/guru/') ||
+    search.get('akses') === 'guru' ||
+    hash === '#guru'
+  ) {
+    return 'guru';
+  }
+  return 'siswa';
+}
+
+export default function App() {
+  const [portalView, setPortalView] = useState<AppMode>(detectInitialPortalView);
+  const [materi, setMateri] = useState<MateriGuru>(PRESET_MATERI_GURU[0]);
+  const [messages, setMessages] = useState<StudentChatMessage[]>([
+    INITIAL_WELCOME_MESSAGE,
+  ]);
+  const [studentLogs, setStudentLogs] =
+    useState<StudentErrorLog[]>(INITIAL_STUDENT_LOGS);
+
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+
+  // Firebase Auth & RBAC state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAuthorizedTeacher, setIsAuthorizedTeacher] = useState(false);
+  const [isInisiator, setIsInisiator] = useState(false);
+  const [teacherRecord, setTeacherRecord] =
+    useState<TeacherAccessRecord | null>(null);
+
+  // Material publish feedback
+  const [isPublishingMateri, setIsPublishingMateri] = useState(false);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
+
+  const syncRoleAndWorkspace = async (targetUser: User | null) => {
+    try {
+      const roleInfo = await resolveUserRole(targetUser);
+      setIsAuthorizedTeacher(roleInfo.isAuthorizedTeacher);
+      setIsInisiator(roleInfo.isInisiator);
+      setTeacherRecord(roleInfo.record);
+
+      if (targetUser && roleInfo.isAuthorizedTeacher) {
+        const ws = await loadTeacherWorkspace(targetUser.uid);
+        if (ws.materi) {
+          setMateri(ws.materi);
+        }
+        if (ws.logs.length > 0) {
+          setStudentLogs(ws.logs);
+        } else {
+          setStudentLogs(INITIAL_STUDENT_LOGS);
+        }
+      }
+    } catch {
+      setIsAuthorizedTeacher(false);
+      setIsInisiator(false);
+      setTeacherRecord(null);
+    }
+  };
+
+  useEffect(() => {
+    void testFirestoreConnection();
+
+    loadActiveSdMaterial()
+      .then((saved) => {
+        if (saved) setMateri(saved);
+      })
+      .catch(() => {
+        // Gunakan materi SD bawaan jika belum ada dokumen tersimpan
+      });
+
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      await syncRoleAndWorkspace(nextUser);
+      setAuthReady(true);
+    });
+
+    return unsubscribe;
+  }, []);
+
+  // Pintasan keyboard tersembunyi (Ctrl+Shift+G) & sinkron hash #guru untuk Portal Guru
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setPortalView('guru');
+      }
+    };
+    const handleHashChange = () => {
+      if (window.location.hash.toLowerCase() === '#guru') {
+        setPortalView('guru');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('hashchange', handleHashChange);
+    };
+  }, []);
+
+  const handleLockToStudentMode = () => {
+    setRulesOpen(false);
+    setSettingsOpen(false);
+    setLoginOpen(false);
+    setPortalView('siswa');
+    if (window.location.hash === '#guru') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
+
+  const handleEnterGuruPortal = () => {
+    setPortalView('guru');
+  };
+
+  const handleAppendMessages = (
+    newMsgs: StudentChatMessage[],
+    logContext?: { question: string; hasPhoto: boolean }
+  ) => {
+    setMessages((prev) => [...prev, ...newMsgs]);
+
+    if (logContext) {
+      const nowTime = new Intl.DateTimeFormat('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date());
+
+      const newLog: StudentErrorLog = {
+        id: `log-live-${Date.now()}`,
+        studentName: 'Siswa SD (Sesi Saku)',
+        question: logContext.question,
+        studentAttempt: logContext.hasPhoto
+          ? 'Mengirim foto coretan langkah kerja'
+          : logContext.question,
+        errorNote: 'Tercatat otomatis dari percakapan Mode Siswa',
+        recordedAt: `${nowTime} WIB`,
+        source: 'Sesi Siswa',
+      };
+
+      setStudentLogs((prev) => [newLog, ...prev]);
+
+      if (user && isAuthorizedTeacher) {
+        void addTeacherWorkspaceLog(user.uid, newLog).catch(() => {
+          // Tetap simpan di memori sesi bila penulisan background gagal
+        });
+      }
+    }
+  };
+
+  const handleResetChat = () => {
+    setMessages([INITIAL_WELCOME_MESSAGE]);
+  };
+
+  const handleAddManualLog = (
+    log: Omit<StudentErrorLog, 'id' | 'recordedAt' | 'source'>
+  ) => {
+    const nowTime = new Intl.DateTimeFormat('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date());
+
+    const created: StudentErrorLog = {
+      ...log,
+      id: `log-manual-${Date.now()}`,
+      recordedAt: `${nowTime} WIB`,
+      source: 'Catatan Kelas',
+    };
+
+    setStudentLogs((prev) => [created, ...prev]);
+
+    if (user && isAuthorizedTeacher) {
+      void addTeacherWorkspaceLog(user.uid, created).catch(() => {
+        // Abaikan kegagalan sinkron latar belakang agar UI tetap responsif
+      });
+    }
+  };
+
+  const handleRemoveLog = (id: string) => {
+    setStudentLogs((prev) => prev.filter((item) => item.id !== id));
+    if (user && isAuthorizedTeacher && !id.startsWith('log-sd-')) {
+      void deleteTeacherWorkspaceLog(user.uid, id).catch(() => {
+        // Abaikan jika dokumen bawaan lokal
+      });
+    }
+  };
+
+  const handleSavePersonalDraft = async () => {
+    if (!user || !isAuthorizedTeacher) return;
+    setIsPublishingMateri(true);
+    setPublishNotice(null);
+    try {
+      await saveTeacherWorkspaceMateri(user.uid, materi);
+      setPublishNotice('Draf materi SD tersimpan di ruang kerja pribadi Anda.');
+      setTimeout(() => setPublishNotice(null), 3500);
+    } catch {
+      setPublishNotice('Gagal menyimpan draf pribadi. Periksa panjang teks materi.');
+    } finally {
+      setIsPublishingMateri(false);
+    }
+  };
+
+  const handlePublishMateri = async () => {
+    if (!user || !isAuthorizedTeacher) return;
+    setIsPublishingMateri(true);
+    setPublishNotice(null);
+    try {
+      await Promise.all([
+        saveTeacherWorkspaceMateri(user.uid, materi),
+        publishActiveSdMaterial(materi, user),
+      ]);
+      setPublishNotice(
+        'Materi SD tersimpan di ruang kerja Anda dan diterapkan ke Mode Siswa.'
+      );
+      setTimeout(() => setPublishNotice(null), 3500);
+    } catch {
+      setPublishNotice('Gagal menyimpan materi ke database. Periksa kembali isi materi.');
+    } finally {
+      setIsPublishingMateri(false);
+    }
+  };
+
+  const activeTeacherName =
+    teacherRecord?.displayName ||
+    user?.displayName ||
+    user?.email?.split('@')[0] ||
+    undefined;
+
+  const activeTeacherClass =
+    teacherRecord?.schoolClass || (isInisiator ? 'Inisiator' : 'Guru SD');
+
+  const headerTeacherLabel = user ? activeTeacherName || 'Akun Guru' : null;
+
+  return (
+    <div id="top" className="min-h-screen bg-[#FAF9F6] text-[#132A2E] flex flex-col">
+      <HeaderBar
+        portalView={portalView}
+        isAuthorizedTeacher={isAuthorizedTeacher}
+        teacherLabel={headerTeacherLabel}
+        onResetStudentChat={handleResetChat}
+        onEnterGuruPortal={handleEnterGuruPortal}
+        onLockToStudentMode={handleLockToStudentMode}
+        onOpenRules={() => setRulesOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenLogin={() => setLoginOpen(true)}
+      />
+
+      <main className="mx-auto w-full max-w-[1280px] flex-1 space-y-6 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
+        {/* MODE SISWA TERISOLASI: Hanya menampilkan materi & pendamping belajar siswa */}
+        {portalView === 'siswa' ? (
+          <>
+            <section className="flex flex-col gap-3 rounded-2xl border border-[#E4E4DF] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div>
+                <h1 className="font-display text-xl font-bold tracking-tight text-[#132A2E] sm:text-2xl text-balance">
+                  Ruang Belajar Siswa SD
+                </h1>
+                <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                  Materi hari ini:{' '}
+                  <span className="font-semibold text-[#0F766E]">{materi.title}</span>
+                  {' · '}
+                  <span>
+                    {materi.subject} ({materi.gradeLevel})
+                  </span>
+                </p>
+              </div>
+
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#0F766E] shrink-0">
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
+                <span>Belajar Langkah demi Langkah</span>
+              </div>
+            </section>
+
+            <div id="tanya-saku">
+              <StudentModeView
+                materi={materi}
+                messages={messages}
+                onAppendMessages={handleAppendMessages}
+                onResetChat={handleResetChat}
+              />
+            </div>
+          </>
+        ) : (
+          /* PORTAL GURU: Hanya muncul jika diakses lewat /guru, #guru, ?akses=guru, Ctrl+Shift+G, atau triple-click logo */
+          <>
+            <section className="flex flex-col gap-4 rounded-2xl border border-[#E4E4DF] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div>
+                <h1 className="font-display text-xl font-bold tracking-tight text-[#132A2E] sm:text-2xl text-balance">
+                  Portal Guru SD · Ruang Kerja &amp; Kuis Terstruktur
+                </h1>
+                <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                  Materi aktif:{' '}
+                  <span className="font-semibold text-[#0F766E]">{materi.title}</span>
+                  {' · '}
+                  <span>
+                    {materi.subject} ({materi.gradeLevel})
+                  </span>
+                  {user && isAuthorizedTeacher && activeTeacherName ? (
+                    <>
+                      {' · '}
+                      <span className="font-medium text-[#132A2E]">
+                        Guru: {activeTeacherName}
+                      </span>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                {isAuthorizedTeacher && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                    >
+                      <Settings className="h-4 w-4" aria-hidden="true" />
+                      <span>Pengaturan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRulesOpen(true)}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                    >
+                      <Info className="h-4 w-4" aria-hidden="true" />
+                      <span>Aturan AI</span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleLockToStudentMode}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-medium text-white hover:bg-[#115E59] cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  <span>Buka Mode Siswa</span>
+                </button>
+              </div>
+            </section>
+
+            {!authReady ? (
+              <div className="flex items-center justify-center rounded-2xl border border-[#E4E4DF] bg-white p-12">
+                <div className="flex items-center gap-2.5 text-sm text-[#475569]">
+                  <Loader2 className="h-5 w-5 animate-spin text-[#0F766E]" aria-hidden="true" />
+                  <span>Memeriksa akses Mode Guru...</span>
+                </div>
+              </div>
+            ) : !isAuthorizedTeacher ? (
+              <section
+                aria-label="Menu login Mode Guru"
+                className="mx-auto max-w-xl rounded-2xl border border-[#E4E4DF] bg-white p-6 sm:p-8 text-center"
+              >
+                <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#B45309]">
+                  <Lock className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <h2 className="mt-4 font-display text-lg font-bold text-[#132A2E]">
+                  {!user
+                    ? 'Login Mode Guru untuk Memulai Pekerjaan'
+                    : 'Akun Belum Terdaftar sebagai Guru SD'}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+                  {!user
+                    ? 'Silakan login dengan akun Google guru Anda agar dapat mengakses ruang kerja materi SD pribadi, analisis miskonsepsi kelas, dan pembuat kuis.'
+                    : `Anda sedang login sebagai ${user.email}, namun akun ini belum ditambahkan oleh Inisiator. Silakan ganti ke akun guru terdaftar atau hubungi Inisiator.`}
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setLoginOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] cursor-pointer"
+                  >
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
+                    <span>{!user ? 'Login Akun Guru' : 'Ganti Akun / Cek Status'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleLockToStudentMode}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-5 py-2.5 text-sm font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    <span>Kembali ke Mode Siswa</span>
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <>
+                <div className="rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] px-4 py-3 text-xs text-[#0F766E]">
+                  <strong>Info Mode Siswa:</strong> Saat siswa menggunakan Mode Siswa, menu
+                  Mode Guru, Pengaturan, dan Aturan AI otomatis disembunyikan sepenuhnya. Untuk
+                  kembali ke Portal Guru dari Mode Siswa, gunakan alamat{' '}
+                  <span className="font-mono font-semibold">/guru</span> (atau{' '}
+                  <span className="font-mono font-semibold">#guru</span>), tekan{' '}
+                  <span className="font-mono font-semibold">Ctrl+Shift+G</span>, atau klik 3x
+                  pada judul <strong>Co-Pilot Kelas Saku</strong>.
+                </div>
+
+                <TeacherModeView
+                  materi={materi}
+                  onChangeMateri={setMateri}
+                  onPublishMateri={handlePublishMateri}
+                  onSavePersonalDraft={handleSavePersonalDraft}
+                  isPublishingMateri={isPublishingMateri}
+                  publishNotice={publishNotice}
+                  activeTeacherName={activeTeacherName}
+                  activeTeacherClass={activeTeacherClass}
+                  studentLogs={studentLogs}
+                  onAddLog={handleAddManualLog}
+                  onRemoveLog={handleRemoveLog}
+                />
+              </>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Footer bersih: siswa hanya melihat identitas belajar siswa */}
+      <footer className="border-t border-[#E4E4DF] bg-white/70 py-4 mt-6">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-4 text-xs text-[#64748B] sm:flex-row sm:px-6 lg:px-8">
+          {portalView === 'siswa' ? (
+            <>
+              <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
+              <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
+            </>
+          ) : (
+            <>
+              <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setLoginOpen(true)}
+                  className="font-medium text-[#0F766E] hover:underline cursor-pointer"
+                >
+                  Login Guru
+                </button>
+                {isAuthorizedTeacher && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="font-medium text-[#0F766E] hover:underline cursor-pointer"
+                    >
+                      Pengaturan Akses
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRulesOpen(true)}
+                      className="font-medium text-[#475569] hover:underline cursor-pointer"
+                    >
+                      Aturan AI
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </footer>
+
+      {/* Modal khusus guru hanya dirender saat berada di Portal Guru */}
+      {portalView === 'guru' && (
+        <>
+          <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />
+
+          <LoginModal
+            isOpen={loginOpen}
+            onClose={() => setLoginOpen(false)}
+            user={user}
+            authReady={authReady}
+            isAuthorizedTeacher={isAuthorizedTeacher}
+            isInisiator={isInisiator}
+            teacherRecord={teacherRecord}
+            onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
+            onStartTeacherWork={() => setPortalView('guru')}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+
+          <SettingsModal
+            isOpen={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            user={user}
+            authReady={authReady}
+            isAuthorizedTeacher={isAuthorizedTeacher}
+            isInisiator={isInisiator}
+            onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
+          />
+        </>
+      )}
+    </div>
+  );
+}

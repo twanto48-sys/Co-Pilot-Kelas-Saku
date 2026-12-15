@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "TeacherAccess": {
+      "title": "TeacherAccess",
+      "description": "Daftar izin akses guru SD dan inisiator yang dikelola oleh Inisiator.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128,
+          "description": "Alamat email Google guru (huruf kecil)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nama lengkap guru."
+        },
+        "schoolClass": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Kelas atau mata pelajaran SD yang diampu (misal: Wali Kelas V SD)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["guru", "inisiator"],
+          "description": "Peran akses pengguna."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Status aktif atau nonaktif izin akses."
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID Inisiator yang menambahkan akses."
+        },
+        "addedByEmail": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Email Inisiator yang menambahkan akses."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu penambahan akses (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan akses terakhir (server timestamp)."
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "schoolClass",
+        "role",
+        "active",
+        "addedByUid",
+        "addedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassMaterial": {
+      "title": "ClassMaterial",
+      "description": "Materi pembelajaran SD aktif yang disusun guru untuk acuan Mode Siswa.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Judul topik materi SD."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Mata pelajaran SD."
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Tingkat kelas SD (misal: Kelas V SD)."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 8000,
+          "description": "Ringkasan isi [MATERI_GURU]."
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Nama guru yang terakhir memperbarui materi."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID guru yang terakhir memperbarui materi."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir (server timestamp)."
+        }
+      },
+      "required": [
+        "title",
+        "subject",
+        "gradeLevel",
+        "content",
+        "updatedByName",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "TeacherWorkspace": {
+      "title": "TeacherWorkspace",
+      "description": "Ruang kerja draf materi SD pribadi masing-masing guru yang sedang login.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID pemilik ruang kerja guru."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Judul materi draf guru."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Mata pelajaran SD."
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Tingkat kelas SD."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 8000,
+          "description": "Isi materi draf guru."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan ruang kerja (server timestamp)."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "title",
+        "subject",
+        "gradeLevel",
+        "content",
+        "updatedAt"
+      ]
+    },
+    "TeacherStudentLog": {
+      "title": "TeacherStudentLog",
+      "description": "Catatan log pertanyaan dan kesalahan siswa milik masing-masing guru.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID guru pemilik catatan."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nama siswa SD."
+        },
+        "question": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500,
+          "description": "Pertanyaan atau soal siswa."
+        },
+        "studentAttempt": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Langkah atau jawaban siswa."
+        },
+        "errorNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Catatan singkat letak kesalahan."
+        },
+        "recordedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Label waktu pencatatan."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["Sesi Siswa", "Catatan Kelas"],
+          "description": "Sumber log."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan dokumen (server timestamp)."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "studentName",
+        "question",
+        "studentAttempt",
+        "errorNote",
+        "recordedAt",
+        "source",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/teacherAccess/{emailId}": {
+      "schema": { "$ref": "#/entities/TeacherAccess" },
+      "description": "Menyimpan daftar email guru dan inisiator yang diizinkan mengakses Mode Guru."
+    },
+    "/classMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/ClassMaterial" },
+      "description": "Menyimpan materi pembelajaran SD aktif untuk disinkronkan ke Mode Siswa."
+    },
+    "/teacherWorkspaces/{uid}": {
+      "schema": { "$ref": "#/entities/TeacherWorkspace" },
+      "description": "Menyimpan ruang kerja draf materi pribadi masing-masing guru."
+    },
+    "/teacherWorkspaces/{uid}/studentLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TeacherStudentLog" },
+      "description": "Menyimpan log kesalahan siswa pada ruang kerja masing-masing guru."
+    }
+  }
+}

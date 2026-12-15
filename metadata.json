@@ -1,0 +1,6 @@
+{
+  "name": "Co-Pilot Kelas Saku",
+  "description": "Asisten belajar Socratic untuk siswa Indonesia berbasis materi guru, dilengkapi analisis miskonsepsi dan pembuat kuis terstruktur untuk guru.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
