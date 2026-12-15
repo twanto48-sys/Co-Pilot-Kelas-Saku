@@ -16,6 +16,8 @@ import { GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebas
 import { auth, db, googleProvider } from '../firebase';
 import type {
   MateriGuru,
+  Rombel,
+  RombelStudent,
   StudentErrorLog,
   TeacherAccessRecord,
   TeacherRole,
@@ -352,3 +354,181 @@ export async function deleteTeacherWorkspaceLog(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function listRombelsWithStudents(): Promise<Rombel[]> {
+  const rombelPath = 'rombels';
+  try {
+    const q = query(
+      collection(db, rombelPath),
+      orderBy('createdAt', 'asc'),
+      limit(30)
+    );
+    const snap = await getDocs(q);
+
+    const rombels = await Promise.all(
+      snap.docs.map(async (d) => {
+        const data = d.data() as {
+          name: string;
+          gradeLevel: string;
+          subject: string;
+          teacherName: string;
+          ownerUid: string;
+          materialTitle: string;
+          materialContent: string;
+        };
+
+        const stuPath = `rombels/${d.id}/students`;
+        let students: RombelStudent[] = [];
+        try {
+          const stuSnap = await getDocs(
+            query(
+              collection(db, stuPath),
+              orderBy('studentName', 'asc'),
+              limit(60)
+            )
+          );
+          students = stuSnap.docs.map((s) => {
+            const sData = s.data() as {
+              rombelId: string;
+              studentName: string;
+              ownerUid: string;
+            };
+            return {
+              id: s.id,
+              rombelId: sData.rombelId,
+              studentName: sData.studentName,
+              ownerUid: sData.ownerUid,
+            };
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, stuPath);
+        }
+
+        return {
+          id: d.id,
+          name: data.name,
+          gradeLevel: data.gradeLevel,
+          subject: data.subject,
+          teacherName: data.teacherName,
+          ownerUid: data.ownerUid,
+          materialTitle: data.materialTitle,
+          materialContent: data.materialContent,
+          students,
+        };
+      })
+    );
+
+    return rombels;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, rombelPath);
+  }
+}
+
+export async function createRombel(payload: {
+  name: string;
+  gradeLevel: string;
+  subject: string;
+  teacherName: string;
+  ownerUid: string;
+  materialTitle: string;
+  materialContent: string;
+}): Promise<string> {
+  const rombelId = `rombel-${Date.now()}`;
+  const path = `rombels/${rombelId}`;
+  try {
+    await setDoc(doc(db, 'rombels', rombelId), {
+      name: payload.name.trim(),
+      gradeLevel: payload.gradeLevel.trim(),
+      subject: payload.subject.trim(),
+      teacherName: payload.teacherName.trim(),
+      ownerUid: payload.ownerUid,
+      materialTitle: payload.materialTitle.trim(),
+      materialContent: payload.materialContent.trim(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return rombelId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRombelMaterial(
+  rombelId: string,
+  payload: {
+    name?: string;
+    gradeLevel: string;
+    subject: string;
+    materialTitle: string;
+    materialContent: string;
+  }
+): Promise<void> {
+  const path = `rombels/${rombelId}`;
+  try {
+    const updateBody: Record<string, unknown> = {
+      gradeLevel: payload.gradeLevel.trim(),
+      subject: payload.subject.trim(),
+      materialTitle: payload.materialTitle.trim(),
+      materialContent: payload.materialContent.trim(),
+      updatedAt: serverTimestamp(),
+    };
+    if (payload.name) {
+      updateBody.name = payload.name.trim();
+    }
+    await updateDoc(doc(db, 'rombels', rombelId), updateBody);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRombel(rombelId: string): Promise<void> {
+  const path = `rombels/${rombelId}`;
+  try {
+    await deleteDoc(doc(db, 'rombels', rombelId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addRombelStudents(
+  rombelId: string,
+  studentNames: string[],
+  ownerUid: string
+): Promise<void> {
+  const cleanNames = studentNames
+    .map((n) => n.trim())
+    .filter((n) => n.length >= 2 && n.length <= 80);
+
+  if (cleanNames.length === 0) return;
+
+  const baseTs = Date.now();
+  await Promise.all(
+    cleanNames.map(async (studentName, idx) => {
+      const studentId = `stu-${baseTs}-${idx}`;
+      const path = `rombels/${rombelId}/students/${studentId}`;
+      try {
+        await setDoc(doc(db, 'rombels', rombelId, 'students', studentId), {
+          rombelId,
+          studentName,
+          ownerUid,
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    })
+  );
+}
+
+export async function removeRombelStudent(
+  rombelId: string,
+  studentId: string
+): Promise<void> {
+  const path = `rombels/${rombelId}/students/${studentId}`;
+  try {
+    await deleteDoc(doc(db, 'rombels', rombelId, 'students', studentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

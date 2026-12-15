@@ -16,6 +16,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { StudentModeView } from './components/StudentModeView';
 import { TeacherModeView } from './components/TeacherModeView';
 import {
+  DEFAULT_SD_ROMBELS,
   INITIAL_STUDENT_LOGS,
   PRESET_MATERI_GURU,
 } from './data/kelasSakuPresets';
@@ -23,6 +24,7 @@ import { auth, testFirestoreConnection } from './firebase';
 import {
   addTeacherWorkspaceLog,
   deleteTeacherWorkspaceLog,
+  listRombelsWithStudents,
   loadActiveSdMaterial,
   loadTeacherWorkspace,
   publishActiveSdMaterial,
@@ -32,6 +34,7 @@ import {
 import type {
   AppMode,
   MateriGuru,
+  Rombel,
   StudentChatMessage,
   StudentErrorLog,
   TeacherAccessRecord,
@@ -88,9 +91,45 @@ export default function App() {
   const [teacherRecord, setTeacherRecord] =
     useState<TeacherAccessRecord | null>(null);
 
+  // Rombel & Student confirmation state
+  const [firestoreRombels, setFirestoreRombels] = useState<Rombel[]>([]);
+  const [isLoadingRombels, setIsLoadingRombels] = useState<boolean>(true);
+  const [selectedRombelId, setSelectedRombelId] = useState<string | null>(null);
+  const [confirmedStudentName, setConfirmedStudentName] = useState<string | null>(
+    null
+  );
+
   // Material publish feedback
   const [isPublishingMateri, setIsPublishingMateri] = useState(false);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+
+  const hasFirestoreRombels = firestoreRombels.length > 0;
+  const effectiveRombels = hasFirestoreRombels
+    ? firestoreRombels
+    : DEFAULT_SD_ROMBELS;
+  const selectedRombel =
+    effectiveRombels.find((r) => r.id === selectedRombelId) || null;
+
+  const refreshRombels = async () => {
+    setIsLoadingRombels(true);
+    try {
+      const loaded = await listRombelsWithStudents();
+      setFirestoreRombels(loaded);
+
+      if (selectedRombelId) {
+        const listToCheck = loaded.length > 0 ? loaded : DEFAULT_SD_ROMBELS;
+        const matched = listToCheck.find((r) => r.id === selectedRombelId);
+        if (!matched) {
+          setSelectedRombelId(null);
+          setConfirmedStudentName(null);
+        }
+      }
+    } catch {
+      // Gunakan fallback contoh rombel jika gagal membaca daftar kelas
+    } finally {
+      setIsLoadingRombels(false);
+    }
+  };
 
   const syncRoleAndWorkspace = async (targetUser: User | null) => {
     try {
@@ -119,6 +158,7 @@ export default function App() {
 
   useEffect(() => {
     void testFirestoreConnection();
+    void refreshRombels();
 
     loadActiveSdMaterial()
       .then((saved) => {
@@ -164,6 +204,7 @@ export default function App() {
     setSettingsOpen(false);
     setLoginOpen(false);
     setPortalView('siswa');
+    void refreshRombels();
     if (window.location.hash === '#guru') {
       window.history.replaceState(null, '', window.location.pathname);
     }
@@ -171,6 +212,40 @@ export default function App() {
 
   const handleEnterGuruPortal = () => {
     setPortalView('guru');
+  };
+
+  const buildPersonalizedWelcome = (
+    studentName?: string | null,
+    rombel?: Rombel | null
+  ): StudentChatMessage => {
+    if (studentName && rombel) {
+      return {
+        id: `msg-welcome-${Date.now()}`,
+        role: 'model',
+        text: [
+          `Halo **${studentName}**! Selamat belajar bersama **Co-Pilot Kelas Saku** di **${rombel.name}**.`,
+          '',
+          `- Hari ini kita belajar topik **${rombel.materialTitle}** (${rombel.subject}).`,
+          '- Ketik pertanyaanmu atau unggah **foto coretan PR** agar saya bantu langkah demi langkah.',
+          '',
+          'Bagian mana yang ingin kamu coba pahami sekarang?',
+        ].join('\n'),
+        timestamp: 'Siap membantu',
+      };
+    }
+    return INITIAL_WELCOME_MESSAGE;
+  };
+
+  const handleConfirmStudentIdentity = (rombel: Rombel, studentName: string) => {
+    setSelectedRombelId(rombel.id);
+    setConfirmedStudentName(studentName);
+    setMessages([buildPersonalizedWelcome(studentName, rombel)]);
+  };
+
+  const handleResetStudentIdentity = () => {
+    setConfirmedStudentName(null);
+    setSelectedRombelId(null);
+    setMessages([INITIAL_WELCOME_MESSAGE]);
   };
 
   const handleAppendMessages = (
@@ -185,9 +260,14 @@ export default function App() {
         minute: '2-digit',
       }).format(new Date());
 
+      const loggedName =
+        confirmedStudentName && selectedRombel
+          ? `${confirmedStudentName} (${selectedRombel.name})`
+          : 'Siswa SD (Sesi Saku)';
+
       const newLog: StudentErrorLog = {
         id: `log-live-${Date.now()}`,
-        studentName: 'Siswa SD (Sesi Saku)',
+        studentName: loggedName,
         question: logContext.question,
         studentAttempt: logContext.hasPhoto
           ? 'Mengirim foto coretan langkah kerja'
@@ -208,7 +288,7 @@ export default function App() {
   };
 
   const handleResetChat = () => {
-    setMessages([INITIAL_WELCOME_MESSAGE]);
+    setMessages([buildPersonalizedWelcome(confirmedStudentName, selectedRombel)]);
   };
 
   const handleAddManualLog = (
@@ -313,14 +393,22 @@ export default function App() {
                 <h1 className="font-display text-xl font-bold tracking-tight text-[#132A2E] sm:text-2xl text-balance">
                   Ruang Belajar Siswa SD
                 </h1>
-                <p className="mt-1 text-xs sm:text-sm text-[#475569]">
-                  Materi hari ini:{' '}
-                  <span className="font-semibold text-[#0F766E]">{materi.title}</span>
-                  {' · '}
-                  <span>
-                    {materi.subject} ({materi.gradeLevel})
-                  </span>
-                </p>
+                {confirmedStudentName && selectedRombel ? (
+                  <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                    Materi {selectedRombel.name}:{' '}
+                    <span className="font-semibold text-[#0F766E]">
+                      {selectedRombel.materialTitle}
+                    </span>
+                    {' · '}
+                    <span>
+                      {selectedRombel.subject} ({selectedRombel.gradeLevel})
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs sm:text-sm text-[#475569]">
+                    Pilih kelasmu dan ketik namamu di dalam menu kelas untuk langsung masuk belajar.
+                  </p>
+                )}
               </div>
 
               <div className="inline-flex items-center gap-2 text-xs font-medium text-[#0F766E] shrink-0">
@@ -331,7 +419,24 @@ export default function App() {
 
             <div id="tanya-saku">
               <StudentModeView
-                materi={materi}
+                materi={
+                  confirmedStudentName && selectedRombel
+                    ? {
+                        id: selectedRombel.id,
+                        title: selectedRombel.materialTitle,
+                        subject: selectedRombel.subject,
+                        gradeLevel: selectedRombel.gradeLevel,
+                        content: selectedRombel.materialContent,
+                        attachment: null,
+                      }
+                    : materi
+                }
+                rombels={effectiveRombels}
+                selectedRombel={selectedRombel}
+                confirmedStudentName={confirmedStudentName}
+                isLoadingRombels={isLoadingRombels}
+                onConfirmStudentIdentity={handleConfirmStudentIdentity}
+                onResetStudentIdentity={handleResetStudentIdentity}
                 messages={messages}
                 onAppendMessages={handleAppendMessages}
                 onResetChat={handleResetChat}
@@ -464,6 +569,12 @@ export default function App() {
                   publishNotice={publishNotice}
                   activeTeacherName={activeTeacherName}
                   activeTeacherClass={activeTeacherClass}
+                  activeUserUid={user?.uid}
+                  isInisiator={isInisiator}
+                  rombels={effectiveRombels}
+                  hasFirestoreRombels={hasFirestoreRombels}
+                  isLoadingRombels={isLoadingRombels}
+                  onRefreshRombels={refreshRombels}
                   studentLogs={studentLogs}
                   onAddLog={handleAddManualLog}
                   onRemoveLog={handleRemoveLog}

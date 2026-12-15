@@ -1,12 +1,16 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  ArrowLeftRight,
   BookOpen,
   Camera,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   RotateCcw,
   Send,
   ShieldCheck,
-  Sparkles,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { STUDENT_STARTER_PROMPTS } from '../data/kelasSakuPresets';
@@ -18,23 +22,46 @@ import {
 import type {
   MateriGuru,
   MediaAttachment,
+  Rombel,
   StudentChatMessage,
 } from '../types/kelasSaku';
+import { APP_LOGO_SRC } from './PWAInstallButton';
 import { SafeFormattedText } from './SafeFormattedText';
 
 interface StudentModeViewProps {
   materi: MateriGuru;
+  rombels: Rombel[];
+  selectedRombel: Rombel | null;
+  confirmedStudentName: string | null;
+  isLoadingRombels?: boolean;
+  onConfirmStudentIdentity: (rombel: Rombel, studentName: string) => void;
+  onResetStudentIdentity: () => void;
   messages: StudentChatMessage[];
-  onAppendMessages: (newMsgs: StudentChatMessage[], logText?: { question: string; hasPhoto: boolean }) => void;
+  onAppendMessages: (
+    newMsgs: StudentChatMessage[],
+    logText?: { question: string; hasPhoto: boolean }
+  ) => void;
   onResetChat: () => void;
 }
 
 export function StudentModeView({
   materi,
+  rombels,
+  selectedRombel,
+  confirmedStudentName,
+  isLoadingRombels = false,
+  onConfirmStudentIdentity,
+  onResetStudentIdentity,
   messages,
   onAppendMessages,
   onResetChat,
 }: StudentModeViewProps) {
+  const [expandedRombelId, setExpandedRombelId] = useState<string>(
+    selectedRombel?.id || rombels[0]?.id || ''
+  );
+  const [typedStudentName, setTypedStudentName] = useState<string>('');
+  const [nameInputError, setNameInputError] = useState<string | null>(null);
+
   const [inputText, setInputText] = useState('');
   const [studentPhoto, setStudentPhoto] = useState<MediaAttachment | null>(null);
   const [isSending, setIsSending] = useState(false);
@@ -43,6 +70,40 @@ export function StudentModeView({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (rombels.length === 0) {
+      setExpandedRombelId('');
+      return;
+    }
+    if (expandedRombelId && !rombels.some((r) => r.id === expandedRombelId)) {
+      setExpandedRombelId(rombels[0].id);
+      setTypedStudentName('');
+      setNameInputError(null);
+    } else if (!expandedRombelId) {
+      setExpandedRombelId(rombels[0].id);
+    }
+  }, [rombels, expandedRombelId]);
+
+  const handleIndependentNameSubmit = (e: FormEvent, rombel: Rombel) => {
+    e.preventDefault();
+    const cleanInput = typedStudentName.trim();
+    if (cleanInput.length < 2) {
+      setNameInputError('Ketik namamu minimal 2 huruf terlebih dahulu.');
+      return;
+    }
+
+    const matchedRegistered = rombel.students.find(
+      (s) => s.studentName.trim().toLowerCase() === cleanInput.toLowerCase()
+    );
+    const confirmedName = matchedRegistered
+      ? matchedRegistered.studentName
+      : cleanInput;
+
+    setNameInputError(null);
+    setTypedStudentName('');
+    onConfirmStudentIdentity(rombel, confirmedName);
+  };
 
   const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -140,261 +201,458 @@ export function StudentModeView({
     void submitStudentTurn();
   };
 
+  // Gerbang pilih kelas (rombel) berbaris ke bawah + konfirmasi nama mandiri di dalam menu rombel
+  if (!confirmedStudentName || !selectedRombel) {
+    return (
+      <section
+        aria-label="Pilih kelas dan konfirmasi nama siswa"
+        className="mx-auto max-w-3xl rounded-2xl border border-[#E4E4DF] bg-white p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex items-center gap-3.5 border-b border-[#EFEFE9] pb-4">
+          <img
+            src={APP_LOGO_SRC}
+            alt="Logo Co-Pilot Kelas Saku"
+            referrerPolicy="no-referrer"
+            className="h-12 w-12 shrink-0 rounded-xl border border-[#DCE7E5] object-contain bg-[#E9EDEE]"
+          />
+          <div>
+            <h2 className="font-display text-lg font-bold text-[#132A2E] sm:text-xl">
+              Pilih Kelas &amp; Masuk Belajar
+            </h2>
+            <p className="mt-0.5 text-xs sm:text-sm text-[#475569]">
+              Pilih kelasmu di bawah, lalu ketik namamu di dalam menu kelas untuk langsung masuk ke
+              Materi Hari Ini dan Tanya Saku.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+              Daftar Kelas (Rombel)
+            </h3>
+            {isLoadingRombels && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Memuat kelas...</span>
+              </span>
+            )}
+          </div>
+
+          {rombels.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAF9F6] p-4 text-xs text-[#64748B]">
+              Belum ada kelas yang tersedia. Minta gurumu menambahkan kelas terlebih dahulu.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {rombels.map((rombel) => {
+                const isExpanded = expandedRombelId === rombel.id;
+                const matchedStudent =
+                  isExpanded && typedStudentName.trim().length >= 2
+                    ? rombel.students.find(
+                        (s) =>
+                          s.studentName.trim().toLowerCase() ===
+                          typedStudentName.trim().toLowerCase()
+                      )
+                    : undefined;
+
+                return (
+                  <div
+                    key={rombel.id}
+                    className={`overflow-hidden rounded-xl border transition-colors ${
+                      isExpanded
+                        ? 'border-[#0F766E] bg-[#F0FDFA]/40'
+                        : 'border-[#E4E4DF] bg-[#FCFBF8] hover:border-[#0F766E]/40'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => {
+                        setExpandedRombelId(isExpanded ? '' : rombel.id);
+                        setTypedStudentName('');
+                        setNameInputError(null);
+                      }}
+                      className="flex w-full min-h-[60px] items-center justify-between gap-3 px-4 py-3.5 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm sm:text-base font-semibold text-[#132A2E]">
+                            {rombel.name}
+                          </span>
+                          <span className="text-xs font-medium text-[#0F766E]">
+                            · {rombel.subject} ({rombel.gradeLevel})
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[#64748B] truncate">
+                          Guru: {rombel.teacherName} · Materi: {rombel.materialTitle}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 text-xs font-medium text-[#0F766E]">
+                        <span className="hidden sm:inline">
+                          {isExpanded ? 'Tutup' : 'Pilih Kelas'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </div>
+                    </button>
+
+                    {/* Konfirmasi Nama Siswa Mandiri di dalam Menu Rombel */}
+                    {isExpanded && (
+                      <form
+                        onSubmit={(e) => handleIndependentNameSubmit(e, rombel)}
+                        className="border-t border-[#DCE7E5] bg-white px-4 py-4 space-y-3"
+                      >
+                        <div className="text-xs text-[#475569]">
+                          Materi hari ini:{' '}
+                          <span className="font-semibold text-[#0F766E]">
+                            {rombel.materialTitle}
+                          </span>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`student-name-${rombel.id}`}
+                            className="block text-xs font-semibold text-[#132A2E]"
+                          >
+                            Ketik Nama Kamu untuk Masuk {rombel.name}
+                          </label>
+                          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                            <input
+                              id={`student-name-${rombel.id}`}
+                              type="text"
+                              required
+                              autoFocus
+                              value={typedStudentName}
+                              onChange={(e) => {
+                                setTypedStudentName(e.target.value);
+                                if (nameInputError) setNameInputError(null);
+                              }}
+                              placeholder="Ketik nama lengkapmu di sini..."
+                              className="flex-1 min-h-[44px] rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#132A2E] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
+                            />
+                            <button
+                              type="submit"
+                              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] transition-colors cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                              <span>Konfirmasi &amp; Masuk Belajar</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {matchedStudent && (
+                          <p className="flex items-center gap-1.5 text-xs font-medium text-[#0F766E]">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              Nama <strong>{matchedStudent.studentName}</strong> terdaftar di{' '}
+                              {rombel.name}.
+                            </span>
+                          </p>
+                        )}
+
+                        {nameInputError && (
+                          <p role="alert" className="text-xs font-medium text-[#B45309]">
+                            {nameInputError}
+                          </p>
+                        )}
+                      </form>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Left Column: Active [MATERI_GURU] Context + Starter Prompts */}
-      <aside id="materi-siswa" className="space-y-4 lg:col-span-4">
-        <section className="rounded-2xl border border-[#E4E4DF] bg-white p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0F766E]">
-                <BookOpen className="h-5 w-5" aria-hidden="true" />
+    <div className="space-y-4">
+      {/* Bar Identitas Siswa Terkonfirmasi */}
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-[#DCE7E5] bg-[#F0FDFA] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#132A2E]">
+          <UserCheck className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
+          <span>
+            Siswa: <strong className="text-[#0F766E]">{confirmedStudentName}</strong> ·{' '}
+            <span className="font-medium">{selectedRombel.name}</span> ({selectedRombel.subject}) ·
+            Guru: {selectedRombel.teacherName}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onResetStudentIdentity}
+          className="inline-flex min-h-[38px] self-start sm:self-auto items-center gap-1.5 rounded-xl border border-[#DCE7E5] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] hover:border-[#0F766E]/40 hover:text-[#0F766E] cursor-pointer"
+        >
+          <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Ganti Kelas / Nama</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left Column: Active [MATERI_GURU] Context + Starter Prompts */}
+        <aside id="materi-siswa" className="space-y-4 lg:col-span-4">
+          <section className="rounded-2xl border border-[#E4E4DF] bg-white p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0F766E]">
+                  <BookOpen className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="font-display text-base font-semibold text-[#132A2E]">
+                    Materi {selectedRombel.name}
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    {materi.subject} · {materi.gradeLevel}
+                  </p>
+                </div>
               </div>
+            </div>
+
+            <h3 className="mt-4 font-display text-sm font-semibold text-[#0F766E]">
+              {materi.title}
+            </h3>
+
+            <div className="mt-2 rounded-xl bg-[#FAF9F6] p-3.5 text-xs leading-relaxed text-[#475569]">
+              <p className={showFullMateri ? 'whitespace-pre-line' : 'line-clamp-5 whitespace-pre-line'}>
+                {materi.content}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowFullMateri((prev) => !prev)}
+                className="mt-2 font-medium text-[#0F766E] hover:underline cursor-pointer"
+              >
+                {showFullMateri ? 'Tutup ringkasan' : 'Baca selengkapnya'}
+              </button>
+            </div>
+
+            {materi.attachment && (
+              <p className="mt-2.5 text-xs text-[#475569]">
+                Lampiran guru: <span className="font-medium text-[#132A2E]">{materi.attachment.name}</span>
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-[#E4E4DF] bg-white p-5">
+            <h3 className="font-display text-sm font-semibold text-[#132A2E]">
+              Contoh Pertanyaan Siswa
+            </h3>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Ketuk contoh berikut untuk langsung menulis pertanyaan ke papan ketik:
+            </p>
+            <div className="mt-3 space-y-2">
+              {STUDENT_STARTER_PROMPTS.map((starter) => (
+                <button
+                  key={starter.label}
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => {
+                    setInputText(starter.text);
+                  }}
+                  className="w-full min-h-[44px] rounded-xl border border-[#E4E4DF] bg-[#FAF9F6] px-3.5 py-2.5 text-left transition-colors hover:border-[#0F766E]/40 hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
+                >
+                  <span className="block text-xs font-semibold text-[#0F766E]">
+                    {starter.label}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-[#475569] line-clamp-2">
+                    {starter.text}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </aside>
+
+        {/* Right Column: Mobile-Friendly Socratic Chat Stream */}
+        <section
+          aria-label="Ruang tanya jawab Socratic siswa"
+          className="flex flex-col overflow-hidden rounded-2xl border border-[#E4E4DF] bg-white lg:col-span-8 min-h-[540px] max-h-[760px]"
+        >
+          {/* Chat Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEFE9] bg-[#FAF9F6] px-5 py-3.5">
+            <div className="flex items-center gap-3">
+              <img
+                src={APP_LOGO_SRC}
+                alt="Logo Co-Pilot Kelas Saku"
+                referrerPolicy="no-referrer"
+                className="h-10 w-10 rounded-xl border border-[#DCE7E5] object-contain bg-[#E9EDEE]"
+              />
               <div>
                 <h2 className="font-display text-base font-semibold text-[#132A2E]">
-                  Materi Guru Hari Ini
+                  Co-Pilot Kelas Saku
                 </h2>
-                <p className="text-xs text-[#64748B]">
-                  {materi.subject} · {materi.gradeLevel}
+                <p className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                  <span>Teman belajar · Sesuai materi pelajaran hari ini</span>
                 </p>
               </div>
             </div>
-          </div>
 
-          <h3 className="mt-4 font-display text-sm font-semibold text-[#0F766E]">
-            {materi.title}
-          </h3>
-
-          <div className="mt-2 rounded-xl bg-[#FAF9F6] p-3.5 text-xs leading-relaxed text-[#475569]">
-            <p className={showFullMateri ? 'whitespace-pre-line' : 'line-clamp-5 whitespace-pre-line'}>
-              {materi.content}
-            </p>
             <button
               type="button"
-              onClick={() => setShowFullMateri((prev) => !prev)}
-              className="mt-2 font-medium text-[#0F766E] hover:underline cursor-pointer"
+              onClick={onResetChat}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E4DF] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] hover:text-[#132A2E] transition-colors cursor-pointer"
             >
-              {showFullMateri ? 'Tutup ringkasan' : 'Baca selengkapnya'}
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sesi Baru</span>
             </button>
           </div>
 
-          {materi.attachment && (
-            <p className="mt-2.5 text-xs text-[#475569]">
-              Lampiran guru: <span className="font-medium text-[#132A2E]">{materi.attachment.name}</span>
-            </p>
-          )}
-        </section>
-
-        <section className="rounded-2xl border border-[#E4E4DF] bg-white p-5">
-          <h3 className="font-display text-sm font-semibold text-[#132A2E]">
-            Contoh Pertanyaan Siswa
-          </h3>
-          <p className="mt-1 text-xs text-[#64748B]">
-            Uji pendekatan Socratic (anti-contek) atau batas topik materi:
-          </p>
-          <div className="mt-3 space-y-2">
-            {STUDENT_STARTER_PROMPTS.map((starter) => (
-              <button
-                key={starter.label}
-                type="button"
-                disabled={isSending}
-                onClick={() => {
-                  setInputText(starter.text);
-                }}
-                className="w-full min-h-[44px] rounded-xl border border-[#E4E4DF] bg-[#FAF9F6] px-3.5 py-2.5 text-left transition-colors hover:border-[#0F766E]/40 hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
-              >
-                <span className="block text-xs font-semibold text-[#0F766E]">
-                  {starter.label}
-                </span>
-                <span className="mt-0.5 block text-xs text-[#475569] line-clamp-2">
-                  {starter.text}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      </aside>
-
-      {/* Right Column: Mobile-Friendly Socratic Chat Stream */}
-      <section
-        aria-label="Ruang tanya jawab Socratic siswa"
-        className="flex flex-col overflow-hidden rounded-2xl border border-[#E4E4DF] bg-white lg:col-span-8 min-h-[540px] max-h-[760px]"
-      >
-        {/* Chat Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEFE9] bg-[#FAF9F6] px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F766E] text-white">
-              <Sparkles className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="font-display text-base font-semibold text-[#132A2E]">
-                Co-Pilot Kelas Saku
-              </h2>
-              <p className="flex items-center gap-1.5 text-xs text-[#64748B]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
-                <span>Teman belajar · Sesuai materi pelajaran hari ini</span>
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onResetChat}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E4E4DF] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] hover:text-[#132A2E] transition-colors cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sesi Baru</span>
-          </button>
-        </div>
-
-        {/* Messages Feed */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#FCFBF8]">
-          {messages.map((msg) => {
-            const isUser = msg.role === 'user';
-            return (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
-              >
+          {/* Messages Feed */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#FCFBF8]">
+            {messages.map((msg) => {
+              const isUser = msg.role === 'user';
+              return (
                 <div
-                  className={`max-w-[92%] sm:max-w-[78%] rounded-2xl px-4 py-3 ${
-                    isUser
-                      ? 'bg-[#0F766E] text-white'
-                      : msg.blockedBySafety
-                      ? 'border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
-                      : 'border border-[#E4E4DF] bg-white text-[#132A2E]'
-                  }`}
+                  key={msg.id}
+                  className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                 >
-                  {msg.photoPreviewUrl && (
-                    <div className="mb-2.5 overflow-hidden rounded-xl border border-white/20">
-                      <img
-                        src={msg.photoPreviewUrl}
-                        alt="Foto coretan langkah kerja siswa"
-                        referrerPolicy="no-referrer"
-                        className="max-h-56 w-auto object-contain bg-black/5"
-                      />
-                    </div>
-                  )}
+                  <div
+                    className={`max-w-[92%] sm:max-w-[78%] rounded-2xl px-4 py-3 ${
+                      isUser
+                        ? 'bg-[#0F766E] text-white'
+                        : msg.blockedBySafety
+                        ? 'border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+                        : 'border border-[#E4E4DF] bg-white text-[#132A2E]'
+                    }`}
+                  >
+                    {msg.photoPreviewUrl && (
+                      <div className="mb-2.5 overflow-hidden rounded-xl border border-white/20">
+                        <img
+                          src={msg.photoPreviewUrl}
+                          alt="Foto coretan langkah kerja siswa"
+                          referrerPolicy="no-referrer"
+                          className="max-h-56 w-auto object-contain bg-black/5"
+                        />
+                      </div>
+                    )}
 
-                  {isUser ? (
-                    <p className="text-sm leading-relaxed whitespace-pre-line">
-                      {msg.text}
-                    </p>
-                  ) : (
-                    <SafeFormattedText text={msg.text} />
-                  )}
+                    {isUser ? (
+                      <p className="text-sm leading-relaxed whitespace-pre-line">
+                        {msg.text}
+                      </p>
+                    ) : (
+                      <SafeFormattedText text={msg.text} />
+                    )}
+                  </div>
+                  <span className="mt-1 px-1 text-[11px] text-[#64748B] tabular-nums">
+                    {isUser ? confirmedStudentName : 'Co-Pilot Kelas Saku'} · {msg.timestamp}
+                  </span>
                 </div>
-                <span className="mt-1 px-1 text-[11px] text-[#64748B] tabular-nums">
-                  {isUser ? 'Kamu' : 'Co-Pilot Kelas Saku'} · {msg.timestamp}
-                </span>
-              </div>
-            );
-          })}
+              );
+            })}
 
-          {isSending && (
-            <div className="flex flex-col items-start">
-              <div className="flex items-center gap-2 rounded-2xl border border-[#E4E4DF] bg-white px-4 py-3 text-xs text-[#475569]">
-                <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" aria-hidden="true" />
-                <span>Sedang memeriksa langkahmu berdasarkan materi guru...</span>
+            {isSending && (
+              <div className="flex flex-col items-start">
+                <div className="flex items-center gap-2 rounded-2xl border border-[#E4E4DF] bg-white px-4 py-3 text-xs text-[#475569]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" aria-hidden="true" />
+                  <span>Sedang memeriksa langkahmu berdasarkan materi guru...</span>
+                </div>
               </div>
+            )}
+
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* Error Alert */}
+          {errorMsg && (
+            <div
+              role="alert"
+              className="border-t border-[#FDE68A] bg-[#FFFBEB] px-5 py-2.5 text-xs text-[#92400E]"
+            >
+              {errorMsg}
             </div>
           )}
 
-          <div ref={chatEndRef} />
-        </div>
-
-        {/* Error Alert */}
-        {errorMsg && (
-          <div
-            role="alert"
-            className="border-t border-[#FDE68A] bg-[#FFFBEB] px-5 py-2.5 text-xs text-[#92400E]"
+          {/* Composer */}
+          <form
+            onSubmit={handleFormSubmit}
+            className="border-t border-[#EFEFE9] bg-white p-3.5 sm:p-4 space-y-3"
           >
-            {errorMsg}
-          </div>
-        )}
-
-        {/* Composer */}
-        <form
-          onSubmit={handleFormSubmit}
-          className="border-t border-[#EFEFE9] bg-white p-3.5 sm:p-4 space-y-3"
-        >
-          {studentPhoto && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] p-2.5">
-              <div className="flex items-center gap-3 min-w-0">
-                {studentPhoto.previewUrl && (
-                  <img
-                    src={studentPhoto.previewUrl}
-                    alt="Pratinjau foto coretan"
-                    referrerPolicy="no-referrer"
-                    className="h-12 w-12 shrink-0 rounded-lg object-cover border border-[#CCFBF1]"
-                  />
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-[#0F766E]">
-                    Foto coretan siap diperiksa
-                  </p>
-                  <p className="truncate text-[11px] text-[#475569]">
-                    {studentPhoto.name}
-                  </p>
+            {studentPhoto && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#DCE7E5] bg-[#F0FDFA] p-2.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  {studentPhoto.previewUrl && (
+                    <img
+                      src={studentPhoto.previewUrl}
+                      alt="Pratinjau foto coretan"
+                      referrerPolicy="no-referrer"
+                      className="h-12 w-12 shrink-0 rounded-lg object-cover border border-[#CCFBF1]"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[#0F766E]">
+                      Foto coretan siap diperiksa
+                    </p>
+                    <p className="truncate text-[11px] text-[#475569]">
+                      {studentPhoto.name}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setStudentPhoto(null)}
+                  aria-label="Hapus foto"
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#475569] hover:bg-white hover:text-[#132A2E] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
+            )}
+
+            <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoSelect}
+                className="hidden"
+                id="student-photo-upload"
+              />
               <button
                 type="button"
-                onClick={() => setStudentPhoto(null)}
-                aria-label="Hapus foto"
-                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#475569] hover:bg-white hover:text-[#132A2E] cursor-pointer"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSending}
+                title="Unggah foto coretan PR / langkah kerja"
+                aria-label="Unggah foto coretan PR"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] text-[#334155] hover:border-[#0F766E]/50 hover:bg-[#F0FDFA] hover:text-[#0F766E] transition-colors cursor-pointer"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <Camera className="h-5 w-5" aria-hidden="true" />
+              </button>
+
+              <textarea
+                rows={2}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void submitStudentTurn();
+                  }
+                }}
+                placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
+                className="flex-1 resize-none rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#132A2E] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
+              />
+
+              <button
+                type="submit"
+                disabled={isSending || (!inputText.trim() && !studentPhoto)}
+                aria-label="Kirim pesan"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Kirim</span>
               </button>
             </div>
-          )}
-
-          <div className="flex items-end gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handlePhotoSelect}
-              className="hidden"
-              id="student-photo-upload"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isSending}
-              title="Unggah foto coretan PR / langkah kerja"
-              aria-label="Unggah foto coretan PR"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] text-[#334155] hover:border-[#0F766E]/50 hover:bg-[#F0FDFA] hover:text-[#0F766E] transition-colors cursor-pointer"
-            >
-              <Camera className="h-5 w-5" aria-hidden="true" />
-            </button>
-
-            <textarea
-              rows={2}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void submitStudentTurn();
-                }
-              }}
-              placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
-              className="flex-1 resize-none rounded-xl border border-[#DCE7E5] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#132A2E] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
-            />
-
-            <button
-              type="submit"
-              disabled={isSending || (!inputText.trim() && !studentPhoto)}
-              aria-label="Kirim pesan"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#115E59] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Kirim</span>
-            </button>
-          </div>
-        </form>
-      </section>
+          </form>
+        </section>
+      </div>
     </div>
   );
 }

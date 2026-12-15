@@ -1,8 +1,27 @@
 export type AppMode = 'siswa' | 'guru';
 
-export type GuruStudioTab = 'miskonsepsi' | 'kuis';
+export type GuruStudioTab = 'rombel' | 'miskonsepsi' | 'kuis';
 
 export type TeacherRole = 'guru' | 'inisiator';
+
+export interface RombelStudent {
+  id: string;
+  rombelId: string;
+  studentName: string;
+  ownerUid: string;
+}
+
+export interface Rombel {
+  id: string;
+  name: string;
+  gradeLevel: string;
+  subject: string;
+  teacherName: string;
+  ownerUid: string;
+  materialTitle: string;
+  materialContent: string;
+  students: RombelStudent[];
+}
 
 export interface TeacherAccessRecord {
   id: string; // normalized lowercase email

@@ -227,6 +227,109 @@
         "source",
         "createdAt"
       ]
+    },
+    "Rombel": {
+      "title": "Rombel",
+      "description": "Data kelas / rombongan belajar SD beserta materi aktifnya yang dibuat guru.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Nama rombel atau kelas (misal: Kelas V A)."
+        },
+        "gradeLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Tingkat kelas SD."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Mata pelajaran rombel."
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nama guru pengampu rombel."
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID guru pembuat rombel."
+        },
+        "materialTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Judul materi aktif rombel."
+        },
+        "materialContent": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 8000,
+          "description": "Ringkasan materi [MATERI_GURU] khusus rombel."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan rombel (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan rombel (server timestamp)."
+        }
+      },
+      "required": [
+        "name",
+        "gradeLevel",
+        "subject",
+        "teacherName",
+        "ownerUid",
+        "materialTitle",
+        "materialContent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RombelStudent": {
+      "title": "RombelStudent",
+      "description": "Nama siswa yang didaftarkan oleh guru pada rombel tertentu untuk konfirmasi identitas di Ruang Belajar Siswa.",
+      "type": "object",
+      "properties": {
+        "rombelId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID rombel induk."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nama lengkap siswa dalam rombel."
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID guru yang mendaftarkan siswa."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pendaftaran siswa (server timestamp)."
+        }
+      },
+      "required": [
+        "rombelId",
+        "studentName",
+        "ownerUid",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -245,6 +348,14 @@
     "/teacherWorkspaces/{uid}/studentLogs/{logId}": {
       "schema": { "$ref": "#/entities/TeacherStudentLog" },
       "description": "Menyimpan log kesalahan siswa pada ruang kerja masing-masing guru."
+    },
+    "/rombels/{rombelId}": {
+      "schema": { "$ref": "#/entities/Rombel" },
+      "description": "Menyimpan daftar kelas / rombel SD yang dibuat guru."
+    },
+    "/rombels/{rombelId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/RombelStudent" },
+      "description": "Menyimpan daftar nama siswa yang terdaftar pada masing-masing rombel."
     }
   }
 }
