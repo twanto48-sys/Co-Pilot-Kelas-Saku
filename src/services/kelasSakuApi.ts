@@ -50,6 +50,38 @@ export async function readFileAsAttachment(file: File): Promise<MediaAttachment>
   });
 }
 
+async function parseApiJson(
+  response: Response,
+  fallbackError: string
+): Promise<Record<string, unknown>> {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new KelasSakuApiError(
+      'Endpoint AI (/api) belum merespons dalam format JSON. Pastikan Cloudflare Worker dan GEMINI_API_KEY sudah aktif.',
+      'NON_JSON_RESPONSE'
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new KelasSakuApiError(fallbackError, 'INVALID_JSON_RESPONSE');
+  }
+
+  const record =
+    data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+
+  if (!response.ok) {
+    throw new KelasSakuApiError(
+      typeof record.error === 'string' ? record.error : fallbackError,
+      typeof record.code === 'string' ? record.code : 'REQUEST_FAILED'
+    );
+  }
+
+  return record;
+}
+
 export async function sendStudentSocraticMessage(payload: {
   message: string;
   materiGuru: string;
@@ -84,16 +116,20 @@ export async function sendStudentSocraticMessage(payload: {
     }),
   });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  const data = await parseApiJson(
+    response,
+    'Gagal menghubungi Co-Pilot Kelas Saku.'
+  );
+  const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
+  if (!reply) {
     throw new KelasSakuApiError(
-      typeof data.error === 'string' ? data.error : 'Gagal menghubungi Co-Pilot Kelas Saku.',
-      typeof data.code === 'string' ? data.code : 'REQUEST_FAILED'
+      'Respons AI kosong. Silakan kirim ulang pertanyaanmu.',
+      'EMPTY_AI_REPLY'
     );
   }
 
   return {
-    reply: String(data.reply ?? ''),
+    reply,
     blockedBySafety: Boolean(data.blockedBySafety),
   };
 }
@@ -109,15 +145,12 @@ export async function analyzeClassMisconceptions(payload: {
     body: JSON.stringify(payload),
   });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new KelasSakuApiError(
-      typeof data.error === 'string' ? data.error : 'Gagal menganalisis miskonsepsi kelas.',
-      typeof data.code === 'string' ? data.code : 'REQUEST_FAILED'
-    );
-  }
+  const data = await parseApiJson(
+    response,
+    'Gagal menganalisis miskonsepsi kelas.'
+  );
 
-  return data as MisconceptionAnalysisResult;
+  return data as unknown as MisconceptionAnalysisResult;
 }
 
 export async function generateStructuredQuiz(payload: {
@@ -144,13 +177,10 @@ export async function generateStructuredQuiz(payload: {
     }),
   });
 
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new KelasSakuApiError(
-      typeof data.error === 'string' ? data.error : 'Gagal menyusun kuis bertahap.',
-      typeof data.code === 'string' ? data.code : 'REQUEST_FAILED'
-    );
-  }
+  const data = await parseApiJson(
+    response,
+    'Gagal menyusun kuis bertahap.'
+  );
 
-  return data as QuizGenerationResult;
+  return data as unknown as QuizGenerationResult;
 }
