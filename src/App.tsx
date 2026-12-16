@@ -15,14 +15,10 @@ import { RulesModal } from './components/RulesModal';
 import { SettingsModal } from './components/SettingsModal';
 import { StudentModeView } from './components/StudentModeView';
 import { TeacherModeView } from './components/TeacherModeView';
-import {
-  INITIAL_STUDENT_LOGS,
-  PRESET_MATERI_GURU,
-} from './data/kelasSakuPresets';
+import { PRESET_MATERI_GURU } from './data/kelasSakuPresets';
 import { auth, testFirestoreConnection } from './firebase';
 import {
-  addTeacherWorkspaceLog,
-  deleteTeacherWorkspaceLog,
+  addRombelStudentLog,
   ensureRombelForTeacherAccess,
   formatMaterialDate,
   listRombelsWithStudents,
@@ -39,7 +35,6 @@ import type {
   Rombel,
   RombelMaterialEntry,
   StudentChatMessage,
-  StudentErrorLog,
   StudentPortalTab,
   TeacherAccessRecord,
 } from './types/kelasSaku';
@@ -50,8 +45,7 @@ const INITIAL_WELCOME_MESSAGE: StudentChatMessage = {
   text: [
     'Halo! Saya **Co-Pilot Kelas Saku**, teman belajarmu hari ini.',
     '',
-    '- Kirim pertanyaanmu seputar **materi guru SD hari ini**.',
-    '- Kamu juga bisa unggah **foto coretan PR** untuk saya periksa langkahnya.',
+    '- Kirim pertanyaanmu atau tulis **langkah kerjamu** seputar **materi guru SD hari ini**.',
     '',
     'Yuk, ketik bagian mana yang sedang kamu pelajari sekarang!',
   ].join('\n'),
@@ -81,8 +75,6 @@ export default function App() {
   const [messages, setMessages] = useState<StudentChatMessage[]>([
     INITIAL_WELCOME_MESSAGE,
   ]);
-  const [studentLogs, setStudentLogs] =
-    useState<StudentErrorLog[]>(INITIAL_STUDENT_LOGS);
 
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -104,6 +96,9 @@ export default function App() {
   const [selectedSessionBucket, setSelectedSessionBucket] = useState<
     'hari_ini' | 'terdahulu' | null
   >(null);
+  const [confirmedStudentId, setConfirmedStudentId] = useState<string | null>(
+    null
+  );
   const [confirmedStudentName, setConfirmedStudentName] = useState<string | null>(
     null
   );
@@ -137,6 +132,7 @@ export default function App() {
           setSelectedRombelId(null);
           setSelectedMaterialId(null);
           setSelectedSessionBucket(null);
+          setConfirmedStudentId(null);
           setConfirmedStudentName(null);
         } else if (
           selectedMaterialId &&
@@ -145,6 +141,7 @@ export default function App() {
           setSelectedRombelId(null);
           setSelectedMaterialId(null);
           setSelectedSessionBucket(null);
+          setConfirmedStudentId(null);
           setConfirmedStudentName(null);
         }
       }
@@ -166,11 +163,6 @@ export default function App() {
         const ws = await loadTeacherWorkspace(targetUser.uid);
         if (ws.materi) {
           setMateri(ws.materi);
-        }
-        if (ws.logs.length > 0) {
-          setStudentLogs(ws.logs);
-        } else {
-          setStudentLogs(INITIAL_STUDENT_LOGS);
         }
 
         if (
@@ -275,7 +267,7 @@ export default function App() {
           `Halo **${studentName}**! Selamat belajar bersama **Co-Pilot Kelas Saku** di **${rombel.name}**.`,
           '',
           `- Kita belajar topik **${topicTitle}** (${topicSubject})${dateSuffix}.`,
-          '- Ketik pertanyaanmu atau unggah **foto coretan PR** agar saya bantu langkah demi langkah.',
+          '- Ketik pertanyaan atau langkah kerjamu agar saya bantu pahami langkah demi langkah.',
           '',
           'Bagian mana yang ingin kamu coba pahami sekarang?',
         ].join('\n'),
@@ -287,6 +279,7 @@ export default function App() {
 
   const handleConfirmStudentIdentity = (
     rombel: Rombel,
+    studentId: string,
     studentName: string,
     materialEntry: RombelMaterialEntry,
     bucket: 'hari_ini' | 'terdahulu'
@@ -294,11 +287,13 @@ export default function App() {
     setSelectedRombelId(rombel.id);
     setSelectedMaterialId(materialEntry.id);
     setSelectedSessionBucket(bucket);
+    setConfirmedStudentId(studentId);
     setConfirmedStudentName(studentName);
     setMessages([buildPersonalizedWelcome(studentName, rombel, materialEntry)]);
   };
 
   const handleResetStudentIdentity = () => {
+    setConfirmedStudentId(null);
     setConfirmedStudentName(null);
     setSelectedRombelId(null);
     setSelectedMaterialId(null);
@@ -312,20 +307,22 @@ export default function App() {
   ) => {
     setMessages((prev) => [...prev, ...newMsgs]);
 
-    if (logContext) {
+    if (
+      logContext &&
+      selectedRombel &&
+      confirmedStudentId &&
+      confirmedStudentName
+    ) {
       const nowTime = new Intl.DateTimeFormat('id-ID', {
         hour: '2-digit',
         minute: '2-digit',
       }).format(new Date());
 
-      const loggedName =
-        confirmedStudentName && selectedRombel
-          ? `${confirmedStudentName} (${selectedRombel.name})`
-          : 'Siswa SD (Sesi Saku)';
-
-      const newLog: StudentErrorLog = {
-        id: `log-live-${Date.now()}`,
-        studentName: loggedName,
+      void addRombelStudentLog({
+        rombelId: selectedRombel.id,
+        rombelName: selectedRombel.name,
+        studentId: confirmedStudentId,
+        studentName: confirmedStudentName,
         question: logContext.question,
         studentAttempt: logContext.hasPhoto
           ? 'Mengirim foto coretan langkah kerja'
@@ -333,15 +330,9 @@ export default function App() {
         errorNote: 'Tercatat otomatis dari percakapan Mode Siswa',
         recordedAt: `${nowTime} WIB`,
         source: 'Sesi Siswa',
-      };
-
-      setStudentLogs((prev) => [newLog, ...prev]);
-
-      if (user && isAuthorizedTeacher) {
-        void addTeacherWorkspaceLog(user.uid, newLog).catch(() => {
-          // Tetap simpan di memori sesi bila penulisan background gagal
-        });
-      }
+      }).catch(() => {
+        // Tetap biarkan chat siswa lancar bila penulisan log latar belakang gagal
+      });
     }
   };
 
@@ -349,39 +340,6 @@ export default function App() {
     setMessages([
       buildPersonalizedWelcome(confirmedStudentName, selectedRombel, selectedMaterial),
     ]);
-  };
-
-  const handleAddManualLog = (
-    log: Omit<StudentErrorLog, 'id' | 'recordedAt' | 'source'>
-  ) => {
-    const nowTime = new Intl.DateTimeFormat('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date());
-
-    const created: StudentErrorLog = {
-      ...log,
-      id: `log-manual-${Date.now()}`,
-      recordedAt: `${nowTime} WIB`,
-      source: 'Catatan Kelas',
-    };
-
-    setStudentLogs((prev) => [created, ...prev]);
-
-    if (user && isAuthorizedTeacher) {
-      void addTeacherWorkspaceLog(user.uid, created).catch(() => {
-        // Abaikan kegagalan sinkron latar belakang agar UI tetap responsif
-      });
-    }
-  };
-
-  const handleRemoveLog = (id: string) => {
-    setStudentLogs((prev) => prev.filter((item) => item.id !== id));
-    if (user && isAuthorizedTeacher && !id.startsWith('log-sd-')) {
-      void deleteTeacherWorkspaceLog(user.uid, id).catch(() => {
-        // Abaikan jika dokumen bawaan lokal
-      });
-    }
   };
 
   const handleSavePersonalDraft = async () => {
@@ -511,13 +469,9 @@ export default function App() {
                   <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
                     Arsip materi kelas yang telah melewati 3 hari beserta tanggal pembuatannya.
                   </p>
-                ) : studentTab === 'kuis' ? (
-                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Pilih kelas dan kerjakan kuis aktif dari gurumu secara mandiri.
-                  </p>
                 ) : (
                   <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Pilih kelasmu untuk mempelajari materi terbaru dalam 3 hari terakhir.
+                    Pilih kelasmu untuk mempelajari materi terbaru dan mengerjakan kuis dari gurumu.
                   </p>
                 )}
               </div>
@@ -691,9 +645,6 @@ export default function App() {
                   rombels={firestoreRombels}
                   isLoadingRombels={isLoadingRombels}
                   onRefreshRombels={refreshRombels}
-                  studentLogs={studentLogs}
-                  onAddLog={handleAddManualLog}
-                  onRemoveLog={handleRemoveLog}
                 />
               </>
             )}
@@ -721,13 +672,6 @@ export default function App() {
               </div>
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
-                <button
-                  type="button"
-                  onClick={handleEnterGuruPortal}
-                  className="font-semibold text-[#1B4D8E] hover:text-[#0D9488] hover:underline cursor-pointer"
-                >
-                  Portal Guru SD
-                </button>
               </div>
             </>
           ) : (
@@ -744,33 +688,6 @@ export default function App() {
                   </>
                 )}
                 <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => setLoginOpen(true)}
-                  className="font-semibold text-[#1B4D8E] hover:underline cursor-pointer"
-                >
-                  Login Guru
-                </button>
-                {isAuthorizedTeacher && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(true)}
-                      className="font-semibold text-[#0D9488] hover:underline cursor-pointer"
-                    >
-                      Pengaturan Akses
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRulesOpen(true)}
-                      className="font-semibold text-[#4B647D] hover:underline cursor-pointer"
-                    >
-                      Aturan AI
-                    </button>
-                  </>
-                )}
               </div>
             </>
           )}

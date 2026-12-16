@@ -412,6 +412,55 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidRombelStudentLog(data, rombelId) {
+      return data.keys().hasAll([
+          'rombelId',
+          'rombelName',
+          'studentId',
+          'studentName',
+          'question',
+          'studentAttempt',
+          'errorNote',
+          'recordedAt',
+          'source',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'rombelId',
+          'rombelName',
+          'studentId',
+          'studentName',
+          'question',
+          'studentAttempt',
+          'errorNote',
+          'recordedAt',
+          'source',
+          'createdAt'
+        ]) &&
+        data.rombelId is string &&
+        data.rombelId == rombelId &&
+        isValidId(data.rombelId) &&
+        data.rombelName is string &&
+        data.rombelName.size() >= 2 &&
+        data.rombelName.size() <= 60 &&
+        data.studentId is string &&
+        data.studentId.size() <= 128 &&
+        data.studentName is string &&
+        data.studentName.size() >= 1 &&
+        data.studentName.size() <= 80 &&
+        data.question is string &&
+        data.question.size() >= 2 &&
+        data.question.size() <= 500 &&
+        data.studentAttempt is string &&
+        data.studentAttempt.size() <= 500 &&
+        data.errorNote is string &&
+        data.errorNote.size() <= 300 &&
+        data.recordedAt is string &&
+        data.recordedAt.size() <= 40 &&
+        data.source in ['Sesi Siswa', 'Catatan Kelas'] &&
+        data.createdAt is timestamp;
+    }
+
     function isValidQuiz(data) {
       return data.keys().hasAll([
           'ownerUid',
@@ -888,6 +937,48 @@ service cloud.firestore {
           isValidId(materialId) &&
           exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
           (existing().ownerUid == request.auth.uid || isInisiator()) &&
+          isAuthorizedTeacher();
+      }
+
+      match /studentLogs/{logId} {
+        allow get: if isVerifiedAuth() &&
+          isValidId(rombelId) &&
+          isValidId(logId) &&
+          exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
+          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
+          isAuthorizedTeacher();
+        allow list: if isVerifiedAuth() &&
+          isValidId(rombelId) &&
+          resource.data.rombelId == rombelId &&
+          exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
+          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
+          isAuthorizedTeacher();
+        allow create: if isValidId(rombelId) &&
+          isValidId(logId) &&
+          isValidRombelStudentLog(incoming(), rombelId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
+          get(/databases/$(database)/documents/rombels/$(rombelId)).data.name == incoming().rombelName &&
+          (
+            (
+              incoming().source == 'Sesi Siswa' &&
+              isValidId(incoming().studentId) &&
+              exists(/databases/$(database)/documents/rombels/$(rombelId)/students/$(incoming().studentId)) &&
+              get(/databases/$(database)/documents/rombels/$(rombelId)/students/$(incoming().studentId)).data.studentName == incoming().studentName
+            ) ||
+            (
+              incoming().source == 'Catatan Kelas' &&
+              isVerifiedAuth() &&
+              (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
+              isAuthorizedTeacher()
+            )
+          );
+        allow update: if false;
+        allow delete: if isVerifiedAuth() &&
+          isValidId(rombelId) &&
+          isValidId(logId) &&
+          exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
+          (get(/databases/$(database)/documents/rombels/$(rombelId)).data.ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
           isAuthorizedTeacher();
       }
     }

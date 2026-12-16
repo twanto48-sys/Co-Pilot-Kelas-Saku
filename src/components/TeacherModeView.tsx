@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Code2,
   Eraser,
-  FileUp,
   History,
   Lightbulb,
   ListChecks,
@@ -22,18 +21,23 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  ALL_PHASE_SUBJECT_PRESETS,
   KURIKULUM_MERDEKA_SD_GRADES,
+  KURIKULUM_MERDEKA_SD_PHASES,
   KURIKULUM_MERDEKA_SD_SUBJECTS,
-  PRESET_MATERI_GURU,
+  type KurikulumMerdekaPhaseId,
 } from '../data/kelasSakuPresets';
 import {
+  addRombelStudentLog,
   addRombelStudents,
   createRombel,
   deleteMisconceptionAnalysis,
   deleteRombel,
   deleteRombelMaterialEntry,
+  deleteRombelStudentLog,
   formatMaterialDate,
   isMaterialOlderThanThreeDays,
+  listRombelStudentLogs,
   listSavedMisconceptionAnalyses,
   removeRombelStudent,
   saveMisconceptionAnalysis,
@@ -43,7 +47,6 @@ import {
 import {
   analyzeClassMisconceptions,
   KelasSakuApiError,
-  readFileAsAttachment,
 } from '../services/kelasSakuApi';
 import type {
   GuruStudioTab,
@@ -72,9 +75,6 @@ interface TeacherModeViewProps {
   rombels: Rombel[];
   isLoadingRombels?: boolean;
   onRefreshRombels: () => Promise<void>;
-  studentLogs: StudentErrorLog[];
-  onAddLog: (log: Omit<StudentErrorLog, 'id' | 'recordedAt' | 'source'>) => void;
-  onRemoveLog: (id: string) => void;
 }
 
 export function TeacherModeView({
@@ -92,9 +92,6 @@ export function TeacherModeView({
   rombels,
   isLoadingRombels = false,
   onRefreshRombels,
-  studentLogs,
-  onAddLog,
-  onRemoveLog,
 }: TeacherModeViewProps) {
   const [activeTab, setActiveTab] = useState<GuruStudioTab>('rombel');
 
@@ -147,7 +144,13 @@ export function TeacherModeView({
     }
   }, [visibleRombels, selectedRombelId, activeUserUid, assignedClassName, isInisiator]);
 
-  // Misconception state
+  // Misconception state (terisolasi per kelas/rombel guru yang login)
+  const [selectedAnalysisRombelId, setSelectedAnalysisRombelId] = useState<string>('');
+  const [rombelLogs, setRombelLogs] = useState<StudentErrorLog[]>([]);
+  const [loadingRombelLogs, setLoadingRombelLogs] = useState(false);
+  const [rombelLogsError, setRombelLogsError] = useState<string | null>(null);
+  const [savingManualLog, setSavingManualLog] = useState(false);
+
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisResult, setAnalysisResult] =
@@ -174,7 +177,9 @@ export function TeacherModeView({
   const [customSubjectMode, setCustomSubjectMode] = useState(false);
   const subjectMenuRef = useRef<HTMLDivElement>(null);
 
-  const materiFileRef = useRef<HTMLInputElement>(null);
+  // Referensi contoh materi cepat (Fase A-C & Semua Mapel SD)
+  const [quickRefPhase, setQuickRefPhase] = useState<KurikulumMerdekaPhaseId>('C');
+  const [quickRefSubject, setQuickRefSubject] = useState<string>('Matematika');
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -189,22 +194,87 @@ export function TeacherModeView({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleMateriAttachment = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const activeAnalysisRombel =
+    visibleRombels.find((r) => r.id === selectedAnalysisRombelId) ||
+    visibleRombels[0] ||
+    null;
+
+  useEffect(() => {
+    if (visibleRombels.length === 0) {
+      setSelectedAnalysisRombelId('');
+      return;
+    }
+    if (
+      !selectedAnalysisRombelId ||
+      !visibleRombels.some((r) => r.id === selectedAnalysisRombelId)
+    ) {
+      const preferred =
+        selectedRombelId && visibleRombels.some((r) => r.id === selectedRombelId)
+          ? selectedRombelId
+          : visibleRombels[0].id;
+      setSelectedAnalysisRombelId(preferred);
+    }
+  }, [visibleRombels, selectedAnalysisRombelId, selectedRombelId]);
+
+  useEffect(() => {
+    if (activeAnalysisRombel) {
+      setAnalysisRombelName(activeAnalysisRombel.name);
+    } else {
+      setAnalysisRombelName('');
+    }
+    setAnalysisResult(null);
+    setAnalysisError(null);
+    setSaveAnalysisNotice(null);
+  }, [activeAnalysisRombel?.id, activeAnalysisRombel?.name]);
+
+  const fetchAnalysisRombelLogs = async (rombel: Rombel | null) => {
+    if (!rombel) {
+      setRombelLogs([]);
+      return;
+    }
+    setLoadingRombelLogs(true);
+    setRombelLogsError(null);
     try {
-      const att = await readFileAsAttachment(file);
-      onChangeMateri({ ...materi, attachment: att });
-    } catch (err) {
-      setQuizError(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal membaca lampiran materi.'
+      const logs = await listRombelStudentLogs(rombel.id);
+      setRombelLogs(logs);
+    } catch {
+      setRombelLogs([]);
+      setRombelLogsError(
+        `Gagal memuat log siswa untuk ${rombel.name}. Pastikan kelas ini terhubung dengan akun guru Anda.`
       );
     } finally {
-      if (materiFileRef.current) materiFileRef.current.value = '';
+      setLoadingRombelLogs(false);
     }
   };
+
+  useEffect(() => {
+    if (activeTab !== 'miskonsepsi') return;
+    if (!activeAnalysisRombel?.id) {
+      setRombelLogs([]);
+      return;
+    }
+    let active = true;
+    setLoadingRombelLogs(true);
+    setRombelLogsError(null);
+    listRombelStudentLogs(activeAnalysisRombel.id)
+      .then((logs) => {
+        if (active) setRombelLogs(logs);
+      })
+      .catch(() => {
+        if (active) {
+          setRombelLogs([]);
+          setRombelLogsError(
+            `Gagal memuat log siswa untuk ${activeAnalysisRombel.name}. Pastikan kelas ini terhubung dengan akun guru Anda.`
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingRombelLogs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, activeAnalysisRombel?.id, activeAnalysisRombel?.name]);
 
   useEffect(() => {
     if (!activeUserUid || activeTab !== 'miskonsepsi') return;
@@ -226,14 +296,18 @@ export function TeacherModeView({
   }, [activeUserUid, activeTab]);
 
   const handleRunMisconceptionAnalysis = async () => {
+    if (!activeAnalysisRombel) {
+      setAnalysisError('Pilih atau buat kelas Anda terlebih dahulu.');
+      return;
+    }
     setIsAnalyzing(true);
     setAnalysisError(null);
     setSaveAnalysisNotice(null);
     try {
       const result = await analyzeClassMisconceptions({
-        materiGuru: materi.content,
-        materiTitle: materi.title,
-        studentLogs,
+        materiGuru: materi.content || activeAnalysisRombel.materialContent,
+        materiTitle: `${materi.title || activeAnalysisRombel.materialTitle} (${activeAnalysisRombel.name})`,
+        studentLogs: rombelLogs,
       });
       setAnalysisResult(result);
     } catch (err) {
@@ -248,22 +322,21 @@ export function TeacherModeView({
   };
 
   const handleSaveCurrentAnalysis = async () => {
-    if (!activeUserUid || !analysisResult) return;
+    if (!activeUserUid || !analysisResult || !activeAnalysisRombel) return;
     setSavingAnalysis(true);
     setAnalysisError(null);
     setSaveAnalysisNotice(null);
     try {
       const chosenRombel =
         analysisRombelName.trim() ||
-        selectedRombel?.name ||
-        assignedClassName ||
-        'Umum / Semua Kelas';
+        activeAnalysisRombel.name ||
+        assignedClassName;
       const saved = await saveMisconceptionAnalysis(activeUserUid, {
         rombelName: chosenRombel,
-        materiTitle: materi.title,
-        subject: materi.subject,
-        gradeLevel: materi.gradeLevel,
-        logCount: studentLogs.length || 1,
+        materiTitle: materi.title || activeAnalysisRombel.materialTitle,
+        subject: materi.subject || activeAnalysisRombel.subject,
+        gradeLevel: materi.gradeLevel || activeAnalysisRombel.gradeLevel,
+        logCount: rombelLogs.length || 1,
         result: analysisResult,
       });
       setSavedAnalyses((prev) => [saved, ...prev]);
@@ -299,20 +372,51 @@ export function TeacherModeView({
     );
   };
 
-  const handleAddManualLog = (e: FormEvent) => {
+  const handleAddManualLog = async (e: FormEvent) => {
     e.preventDefault();
-    if (!logQuestion.trim()) return;
-    onAddLog({
-      studentName: logName.trim() || 'Siswa SD',
-      question: logQuestion.trim(),
-      studentAttempt: logAttempt.trim() || '-',
-      errorNote: logErrorNote.trim() || 'Perlu peninjauan konsep',
-    });
-    setLogName('');
-    setLogQuestion('');
-    setLogAttempt('');
-    setLogErrorNote('');
-    setShowAddLog(false);
+    if (!activeAnalysisRombel || !logQuestion.trim()) return;
+    setSavingManualLog(true);
+    setRombelLogsError(null);
+    const nowTime = new Intl.DateTimeFormat('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date());
+
+    try {
+      const created = await addRombelStudentLog({
+        rombelId: activeAnalysisRombel.id,
+        rombelName: activeAnalysisRombel.name,
+        studentId: '',
+        studentName: logName.trim() || 'Siswa SD',
+        question: logQuestion.trim(),
+        studentAttempt: logAttempt.trim() || '-',
+        errorNote: logErrorNote.trim() || 'Perlu peninjauan konsep',
+        recordedAt: `${nowTime} WIB`,
+        source: 'Catatan Kelas',
+      });
+      setRombelLogs((prev) => [created, ...prev]);
+      setLogName('');
+      setLogQuestion('');
+      setLogAttempt('');
+      setLogErrorNote('');
+      setShowAddLog(false);
+    } catch {
+      setRombelLogsError(
+        `Gagal menyimpan log kelas untuk ${activeAnalysisRombel.name}.`
+      );
+    } finally {
+      setSavingManualLog(false);
+    }
+  };
+
+  const handleDeleteRombelLog = async (logId: string) => {
+    if (!activeAnalysisRombel) return;
+    try {
+      await deleteRombelStudentLog(activeAnalysisRombel.id, logId);
+      setRombelLogs((prev) => prev.filter((item) => item.id !== logId));
+    } catch {
+      setRombelLogsError('Gagal menghapus catatan log siswa ini.');
+    }
   };
 
   const selectedRombel =
@@ -469,12 +573,18 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      // Hapus seluruh dokumen siswa dan riwayat materi di subkoleksi sebelum menghapus dokumen rombel
+      // Hapus seluruh dokumen siswa, riwayat materi, dan log miskonsepsi rombel sebelum menghapus dokumen rombel
+      const rombelStudentLogs = await listRombelStudentLogs(rombel.id).catch(
+        () => []
+      );
       await Promise.all([
         ...rombel.students.map((stu) => removeRombelStudent(rombel.id, stu.id)),
         ...rombel.materials
           .filter((mat) => !mat.isLegacyFallback)
           .map((mat) => deleteRombelMaterialEntry(rombel.id, mat.id)),
+        ...rombelStudentLogs.map((log) =>
+          deleteRombelStudentLog(rombel.id, log.id)
+        ),
       ]);
       await deleteRombel(rombel.id);
       setConfirmDeleteRombelId(null);
@@ -774,36 +884,104 @@ export function TeacherModeView({
               />
             </div>
 
-            {/* Referensi cepat opsional */}
-            <div className="pt-1">
-              <span className="block text-[11px] text-[#4B647D]">
-                Referensi contoh materi cepat (opsional):
-              </span>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {PRESET_MATERI_GURU.map((preset) => {
-                  const active = materi.id === preset.id;
-                  return (
+            {/* Referensi contoh materi cepat (semua fase & semua mata pelajaran SD) */}
+            {(() => {
+              const phasePresets = ALL_PHASE_SUBJECT_PRESETS.filter(
+                (p) => p.phase === quickRefPhase
+              );
+              const selectedQuickPreset =
+                phasePresets.find((p) => p.subject === quickRefSubject) ||
+                phasePresets[0] ||
+                ALL_PHASE_SUBJECT_PRESETS[0];
+              const isPresetActive = materi.id === selectedQuickPreset.id;
+
+              return (
+                <div className="rounded-xl border border-[#DCEAF6] bg-white/85 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#1B4D8E]">
+                      Referensi contoh materi cepat (opsional):
+                    </span>
+                    <span className="text-[11px] text-[#4B647D]">
+                      Semua fase &amp; mata pelajaran SD
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="quick-ref-phase"
+                        className="block text-[11px] font-medium text-[#4B647D] mb-1"
+                      >
+                        Fase / Kelas
+                      </label>
+                      <select
+                        id="quick-ref-phase"
+                        value={quickRefPhase}
+                        onChange={(e) =>
+                          setQuickRefPhase(e.target.value as KurikulumMerdekaPhaseId)
+                        }
+                        className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                      >
+                        {KURIKULUM_MERDEKA_SD_PHASES.map((phase) => (
+                          <option key={phase.id} value={phase.id}>
+                            {phase.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="quick-ref-subject"
+                        className="block text-[11px] font-medium text-[#4B647D] mb-1"
+                      >
+                        Mata Pelajaran
+                      </label>
+                      <select
+                        id="quick-ref-subject"
+                        value={quickRefSubject}
+                        onChange={(e) => setQuickRefSubject(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                      >
+                        {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
+                          <option key={subj.name} value={subj.name}>
+                            {subj.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#0F2942] truncate">
+                        {selectedQuickPreset.title}
+                      </p>
+                      <p className="text-[11px] text-[#4B647D] truncate">
+                        {selectedQuickPreset.subject} · {selectedQuickPreset.gradeLevel}
+                      </p>
+                    </div>
                     <button
-                      key={preset.id}
                       type="button"
                       onClick={() => {
-                        onChangeMateri({ ...preset, attachment: null });
-                        setNewRombelSubject(preset.subject);
-                        setNewRombelGrade(preset.gradeLevel);
+                        onChangeMateri({ ...selectedQuickPreset, attachment: null });
+                        setNewRombelSubject(selectedQuickPreset.subject);
+                        setNewRombelGrade(selectedQuickPreset.gradeLevel);
                         setCustomSubjectMode(false);
                       }}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#1B4D8E] text-white'
-                          : 'border border-[#CFE2F3] bg-white text-[#4B647D] hover:border-[#1B4D8E]/50 hover:text-[#1B4D8E]'
+                      className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        isPresetActive
+                          ? 'bg-[#0D9488] text-white'
+                          : 'bg-[#1B4D8E] text-white hover:bg-[#163F75]'
                       }`}
                     >
-                      {preset.subject} ({preset.gradeLevel})
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{isPresetActive ? 'Sedang Dipakai' : 'Pakai Contoh'}</span>
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {(onSavePersonalDraft || onPublishMateri) && (
@@ -846,48 +1024,6 @@ export function TeacherModeView({
               )}
             </div>
           )}
-
-          {/* PDF / Image Material Upload */}
-          <div className="rounded-xl border border-dashed border-[#BAE6FD] bg-[#F8FBFE] p-3.5">
-            <input
-              ref={materiFileRef}
-              type="file"
-              accept="application/pdf,image/*"
-              onChange={handleMateriAttachment}
-              className="hidden"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-[#0F2942]">
-                  Lampiran PDF atau Foto Catatan (Opsional)
-                </p>
-                <p className="text-[11px] text-[#4B647D] truncate">
-                  {materi.attachment
-                    ? materi.attachment.name
-                    : 'AI membaca PDF & foto tulisan tangan'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {materi.attachment && (
-                  <button
-                    type="button"
-                    onClick={() => onChangeMateri({ ...materi, attachment: null })}
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#B45309] hover:bg-[#FEF3C7] cursor-pointer"
-                  >
-                    Hapus
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => materiFileRef.current?.click()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
-                >
-                  <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Unggah PDF/Foto</span>
-                </button>
-              </div>
-            </div>
-          </div>
         </section>
       </aside>
 
@@ -1536,351 +1672,459 @@ export function TeacherModeView({
           </div>
         )}
 
-        {/* Tab 1: Analisis Miskonsepsi */}
-        {activeTab === 'miskonsepsi' && (
-          <div className="p-5 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                  Log Pertanyaan &amp; Kesalahan Siswa ({studentLogs.length})
-                </h3>
-                <p className="text-xs text-[#4B647D]">
-                  Pertanyaan dari Mode Siswa otomatis tercatat di daftar ini
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddLog((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Tambah Log Kelas</span>
-              </button>
-            </div>
+        {/* Tab 1: Analisis Miskonsepsi (Terisolasi Per Kelas Guru) */}
+        {activeTab === 'miskonsepsi' && (() => {
+          const visibleClassNameSet = new Set(
+            visibleRombels.map((r) => r.name.trim().toLowerCase())
+          );
+          const filteredSavedAnalyses = activeAnalysisRombel
+            ? savedAnalyses.filter(
+                (item) =>
+                  item.rombelName.trim().toLowerCase() ===
+                  activeAnalysisRombel.name.trim().toLowerCase()
+              )
+            : isInisiator
+            ? savedAnalyses
+            : savedAnalyses.filter((item) =>
+                visibleClassNameSet.has(item.rombelName.trim().toLowerCase())
+              );
 
-            {showAddLog && (
-              <form
-                onSubmit={handleAddManualLog}
-                className="space-y-3 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4"
-              >
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={logName}
-                    onChange={(e) => setLogName(e.target.value)}
-                    placeholder="Nama siswa (misal: Rafi)"
-                    className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={logErrorNote}
-                    onChange={(e) => setLogErrorNote(e.target.value)}
-                    placeholder="Catatan kekeliruan singkat"
-                    className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
-                  />
+          return (
+            <div className="p-5 space-y-5">
+              {/* Filter Kelas Guru: Menjamin siswa kelas lain tidak pernah tampil */}
+              <div className="flex flex-col gap-3 rounded-xl border border-[#BAE6FD] bg-[#F0F7FC] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-[#1B4D8E]">
+                    Kelas yang Dianalisis (Terisolasi per Kelas Guru)
+                  </p>
+                  {activeAnalysisRombel ? (
+                    <p className="text-xs text-[#4B647D]">
+                      Menampilkan hanya log siswa{' '}
+                      <strong className="text-[#0F2942]">
+                        {activeAnalysisRombel.name}
+                      </strong>{' '}
+                      · Guru: {activeAnalysisRombel.teacherName}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[#92400E]">
+                      Belum ada kelas terdaftar untuk akun Anda. Buat atau periksa kelas Anda di tab Kelas &amp; Siswa terlebih dahulu.
+                    </p>
+                  )}
                 </div>
-                <input
-                  type="text"
-                  required
-                  value={logQuestion}
-                  onChange={(e) => setLogQuestion(e.target.value)}
-                  placeholder="Soal atau pertanyaan siswa..."
-                  className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={logAttempt}
-                  onChange={(e) => setLogAttempt(e.target.value)}
-                  placeholder="Langkah atau jawaban siswa..."
-                  className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddLog(false)}
-                    className="rounded-lg px-3 py-1.5 text-xs text-[#4B647D] hover:text-[#0F2942] cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] cursor-pointer"
-                  >
-                    Simpan ke Log
-                  </button>
-                </div>
-              </form>
-            )}
 
-            <ul className="max-h-56 overflow-y-auto divide-y divide-[#E5EFF8] rounded-xl border border-[#D8E6F3] bg-[#F8FBFE]">
-              {studentLogs.map((log) => (
-                <li key={log.id} className="flex items-start justify-between gap-3 p-3.5">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#0F2942]">
-                      {log.studentName} ·{' '}
-                      <span className="font-normal text-[#4B647D]">
-                        {log.source} · {log.recordedAt}
+                {visibleRombels.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {visibleRombels.length === 1 && activeAnalysisRombel ? (
+                      <span className="inline-flex items-center rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-bold text-[#0F2942]">
+                        {activeAnalysisRombel.name}
                       </span>
-                    </p>
-                    <p className="mt-1 text-xs text-[#1E3A5F]">
-                      <span className="font-semibold">Pertanyaan:</span> {log.question}
-                    </p>
-                    {log.studentAttempt && log.studentAttempt !== '-' && (
-                      <p className="mt-0.5 text-xs text-[#4B647D]">
-                        <span className="font-semibold">Langkah:</span> {log.studentAttempt}
-                      </p>
-                    )}
-                    {log.errorNote && (
-                      <p className="mt-0.5 text-xs font-medium text-[#B45309]">
-                        Catatan: {log.errorNote}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveLog(log.id)}
-                    title="Hapus log"
-                    aria-label="Hapus log siswa"
-                    className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            <button
-              type="button"
-              disabled={isAnalyzing || studentLogs.length === 0}
-              onClick={handleRunMisconceptionAnalysis}
-              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
-            >
-              {isAnalyzing ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>Menganalisis Pola Miskonsepsi...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  <span>Analisis Miskonsepsi Kelas</span>
-                </>
-              )}
-            </button>
-
-            {analysisError && (
-              <div
-                role="alert"
-                className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]"
-              >
-                {analysisError}
-              </div>
-            )}
-
-            {analysisResult && (
-              <div className="space-y-4 border-t border-[#D8E6F3] pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                    Ringkasan Pemahaman Kelas
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowAnalysisJson((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-                    >
-                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{showAnalysisJson ? 'Tutup JSON' : 'Lihat JSON'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Simpan Hasil Analisis ke Riwayat */}
-                {activeUserUid && (
-                  <div className="flex flex-col gap-2.5 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-1 flex-wrap items-center gap-2">
-                      <label
-                        htmlFor="analysis-rombel-select"
-                        className="text-xs font-semibold text-[#0F766E] whitespace-nowrap"
-                      >
-                        Simpan untuk Kelas:
-                      </label>
+                    ) : (
                       <select
-                        id="analysis-rombel-select"
-                        value={
-                          analysisRombelName ||
-                          selectedRombel?.name ||
-                          assignedClassName ||
-                          'Umum / Semua Kelas'
-                        }
-                        onChange={(e) => setAnalysisRombelName(e.target.value)}
-                        className="rounded-lg border border-[#BCE3E0] bg-white px-2.5 py-1.5 text-xs text-[#0F2942] focus:border-[#0D9488] focus:outline-none"
+                        aria-label="Pilih kelas yang dianalisis"
+                        value={activeAnalysisRombel?.id || ''}
+                        onChange={(e) => setSelectedAnalysisRombelId(e.target.value)}
+                        className="rounded-lg border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                       >
                         {visibleRombels.map((r) => (
-                          <option key={r.id} value={r.name}>
-                            {r.name}
+                          <option key={r.id} value={r.id}>
+                            {r.name} ({r.teacherName})
                           </option>
                         ))}
-                        <option value="Umum / Semua Kelas">Umum / Semua Kelas</option>
                       </select>
-                    </div>
+                    )}
+
                     <button
                       type="button"
-                      disabled={savingAnalysis}
-                      onClick={handleSaveCurrentAnalysis}
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer shrink-0 transition-colors"
+                      disabled={loadingRombelLogs || !activeAnalysisRombel}
+                      onClick={() => void fetchAnalysisRombelLogs(activeAnalysisRombel)}
+                      className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
                     >
-                      {savingAnalysis ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          <span>Menyimpan...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Simpan Hasil Analisis</span>
-                        </>
-                      )}
+                      {loadingRombelLogs ? 'Memuat...' : 'Muat Ulang Log'}
                     </button>
                   </div>
                 )}
-
-                {saveAnalysisNotice && (
-                  <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] px-3.5 py-2.5 text-xs font-medium text-[#0F766E]">
-                    {saveAnalysisNotice}
-                  </div>
-                )}
-
-                {showAnalysisJson ? (
-                  <pre className="max-h-72 overflow-auto rounded-xl bg-[#0F2942] p-4 font-mono text-xs text-[#BAE6FD]">
-                    {JSON.stringify(analysisResult, null, 2)}
-                  </pre>
-                ) : (
-                  <>
-                    <p className="text-sm leading-relaxed text-[#1E3A5F]">
-                      {analysisResult.summaryOverview}
-                    </p>
-
-                    <div className="space-y-3">
-                      {(analysisResult.patterns || []).slice(0, 3).map((pattern, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4"
-                        >
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <h4 className="font-display text-sm font-bold text-[#0F2942]">
-                              <span className="mr-1.5 font-mono text-xs text-[#1B4D8E] tabular-nums">
-                                0{idx + 1}.
-                              </span>
-                              {pattern.title}
-                            </h4>
-                            <span className="text-xs font-medium text-[#4B647D]">
-                              {pattern.frequencyNote}
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#1E3A5F]">
-                            {pattern.description}
-                          </p>
-                          <p className="mt-2 text-xs text-[#4B647D]">
-                            <span className="font-semibold text-[#B45309]">Contoh: </span>
-                            {pattern.exampleError}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Saran Penjelasan Ulang (Analogi Sederhana) */}
-                    {analysisResult.classAnalogy && (
-                      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4">
-                        <div className="flex items-center gap-2 text-[#B45309]">
-                          <Lightbulb className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          <h4 className="font-display text-sm font-bold text-[#92400E]">
-                            Analogi Penjelasan Ulang: {analysisResult.classAnalogy.title}
-                          </h4>
-                        </div>
-                        <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#78350F]">
-                          {analysisResult.classAnalogy.explanation}
-                        </p>
-                        <p className="mt-2 text-xs font-semibold text-[#92400E]">
-                          Tips kelas: {analysisResult.classAnalogy.classroomTip}
-                        </p>
-                      </div>
-                    )}
-                  </>
-                )}
               </div>
-            )}
 
-            {/* Riwayat Analisis Miskonsepsi Tersimpan */}
-            <div className="space-y-3 border-t border-[#D8E6F3] pt-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <History className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
                   <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                    Riwayat Analisis Tersimpan ({savedAnalyses.length})
+                    Log Pertanyaan &amp; Kesalahan Siswa{' '}
+                    {activeAnalysisRombel ? `${activeAnalysisRombel.name} ` : ''}
+                    ({rombelLogs.length})
                   </h3>
+                  <p className="text-xs text-[#4B647D]">
+                    {activeAnalysisRombel
+                      ? `Hanya mencatat pertanyaan siswa yang masuk ke ${activeAnalysisRombel.name}.`
+                      : 'Aktifkan kelas Anda untuk mulai mencatat pertanyaan siswa.'}
+                  </p>
                 </div>
-                {loadingSavedAnalyses && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
-                    <span>Memuat...</span>
-                  </span>
-                )}
+                <button
+                  type="button"
+                  disabled={!activeAnalysisRombel}
+                  onClick={() => setShowAddLog((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Tambah Log Kelas</span>
+                </button>
               </div>
 
-              {savedAnalyses.length === 0 ? (
+              {rombelLogsError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#991B1B]"
+                >
+                  {rombelLogsError}
+                </div>
+              )}
+
+              {showAddLog && activeAnalysisRombel && (
+                <form
+                  onSubmit={handleAddManualLog}
+                  className="space-y-3 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4"
+                >
+                  <p className="text-xs font-semibold text-[#1B4D8E]">
+                    Tambah catatan miskonsepsi khusus {activeAnalysisRombel.name}
+                  </p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={logName}
+                      onChange={(e) => setLogName(e.target.value)}
+                      placeholder={`Nama siswa ${activeAnalysisRombel.name}`}
+                      className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={logErrorNote}
+                      onChange={(e) => setLogErrorNote(e.target.value)}
+                      placeholder="Catatan kekeliruan singkat"
+                      className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={logQuestion}
+                    onChange={(e) => setLogQuestion(e.target.value)}
+                    placeholder="Soal atau pertanyaan siswa..."
+                    className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={logAttempt}
+                    onChange={(e) => setLogAttempt(e.target.value)}
+                    placeholder="Langkah atau jawaban siswa..."
+                    className="w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddLog(false)}
+                      className="rounded-lg px-3 py-1.5 text-xs text-[#4B647D] hover:text-[#0F2942] cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingManualLog}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingManualLog && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      )}
+                      <span>Simpan ke Log {activeAnalysisRombel.name}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {loadingRombelLogs ? (
+                <div className="flex items-center gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#1B4D8E]" aria-hidden="true" />
+                  <span>Memuat log siswa {activeAnalysisRombel?.name || ''}...</span>
+                </div>
+              ) : rombelLogs.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-center text-xs text-[#4B647D]">
-                  Belum ada hasil analisis miskonsepsi yang disimpan. Jalankan analisis di atas
-                  lalu klik &ldquo;Simpan Hasil Analisis&rdquo;.
+                  {activeAnalysisRombel
+                    ? `Belum ada catatan pertanyaan atau kesalahan siswa di ${activeAnalysisRombel.name}. Pertanyaan siswa yang masuk ke kelas ini akan otomatis muncul di sini.`
+                    : 'Belum ada kelas yang dipilih untuk melihat log siswa.'}
                 </p>
               ) : (
-                <ul className="space-y-2.5">
-                  {savedAnalyses.map((item) => (
-                    <li
-                      key={item.id}
-                      className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-3.5 space-y-2"
-                    >
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
-                            {item.materiTitle}{' '}
+                <ul className="max-h-56 overflow-y-auto divide-y divide-[#E5EFF8] rounded-xl border border-[#D8E6F3] bg-[#F8FBFE]">
+                  {rombelLogs.map((log) => (
+                    <li key={log.id} className="flex items-start justify-between gap-3 p-3.5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#0F2942]">
+                          {log.studentName}
+                          {log.rombelName ? (
                             <span className="font-semibold text-[#0D9488]">
-                              · {item.rombelName}
+                              {' '}({log.rombelName})
                             </span>
+                          ) : null}
+                          {' · '}
+                          <span className="font-normal text-[#4B647D]">
+                            {log.source} · {log.recordedAt}
+                          </span>
+                        </p>
+                        <p className="mt-1 text-xs text-[#1E3A5F]">
+                          <span className="font-semibold">Pertanyaan:</span> {log.question}
+                        </p>
+                        {log.studentAttempt && log.studentAttempt !== '-' && (
+                          <p className="mt-0.5 text-xs text-[#4B647D]">
+                            <span className="font-semibold">Langkah:</span> {log.studentAttempt}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-[#4B647D]">
-                            {item.subject} · {item.gradeLevel} · {item.logCount} log ·{' '}
-                            {item.recordedAt}
+                        )}
+                        {log.errorNote && (
+                          <p className="mt-0.5 text-xs font-medium text-[#B45309]">
+                            Catatan: {log.errorNote}
                           </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleLoadSavedAnalysis(item)}
-                            className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-                          >
-                            Tampilkan
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSavedAnalysis(item.id)}
-                            aria-label={`Hapus arsip analisis ${item.materiTitle}`}
-                            className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
+                        )}
                       </div>
-                      <p className="text-xs text-[#1E3A5F] line-clamp-2">
-                        {item.summaryOverview}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRombelLog(log.id)}
+                        title="Hapus log"
+                        aria-label="Hapus log siswa"
+                        className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                     </li>
                   ))}
                 </ul>
               )}
+
+              <button
+                type="button"
+                disabled={isAnalyzing || !activeAnalysisRombel || rombelLogs.length === 0}
+                onClick={handleRunMisconceptionAnalysis}
+                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
+              >
+                {isAnalyzing ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>Menganalisis Pola Miskonsepsi...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      Analisis Miskonsepsi {activeAnalysisRombel?.name || 'Kelas'}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              {analysisError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]"
+                >
+                  {analysisError}
+                </div>
+              )}
+
+              {analysisResult && (
+                <div className="space-y-4 border-t border-[#D8E6F3] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold text-[#0F2942]">
+                      Ringkasan Pemahaman {activeAnalysisRombel?.name || 'Kelas'}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAnalysisJson((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                      >
+                        <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{showAnalysisJson ? 'Tutup JSON' : 'Lihat JSON'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Simpan Hasil Analisis ke Riwayat */}
+                  {activeUserUid && activeAnalysisRombel && (
+                    <div className="flex flex-col gap-2.5 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-1 flex-wrap items-center gap-2">
+                        <label
+                          htmlFor="analysis-rombel-select"
+                          className="text-xs font-semibold text-[#0F766E] whitespace-nowrap"
+                        >
+                          Simpan untuk Kelas:
+                        </label>
+                        <select
+                          id="analysis-rombel-select"
+                          value={analysisRombelName || activeAnalysisRombel.name}
+                          onChange={(e) => setAnalysisRombelName(e.target.value)}
+                          className="rounded-lg border border-[#BCE3E0] bg-white px-2.5 py-1.5 text-xs text-[#0F2942] focus:border-[#0D9488] focus:outline-none"
+                        >
+                          {visibleRombels.map((r) => (
+                            <option key={r.id} value={r.name}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingAnalysis}
+                        onClick={handleSaveCurrentAnalysis}
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer shrink-0 transition-colors"
+                      >
+                        {savingAnalysis ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            <span>Menyimpan...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Simpan Hasil Analisis</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {saveAnalysisNotice && (
+                    <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] px-3.5 py-2.5 text-xs font-medium text-[#0F766E]">
+                      {saveAnalysisNotice}
+                    </div>
+                  )}
+
+                  {showAnalysisJson ? (
+                    <pre className="max-h-72 overflow-auto rounded-xl bg-[#0F2942] p-4 font-mono text-xs text-[#BAE6FD]">
+                      {JSON.stringify(analysisResult, null, 2)}
+                    </pre>
+                  ) : (
+                    <>
+                      <p className="text-sm leading-relaxed text-[#1E3A5F]">
+                        {analysisResult.summaryOverview}
+                      </p>
+
+                      <div className="space-y-3">
+                        {(analysisResult.patterns || []).slice(0, 3).map((pattern, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4"
+                          >
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <h4 className="font-display text-sm font-bold text-[#0F2942]">
+                                <span className="mr-1.5 font-mono text-xs text-[#1B4D8E] tabular-nums">
+                                  0{idx + 1}.
+                                </span>
+                                {pattern.title}
+                              </h4>
+                              <span className="text-xs font-medium text-[#4B647D]">
+                                {pattern.frequencyNote}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#1E3A5F]">
+                              {pattern.description}
+                            </p>
+                            <p className="mt-2 text-xs text-[#4B647D]">
+                              <span className="font-semibold text-[#B45309]">Contoh: </span>
+                              {pattern.exampleError}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Saran Penjelasan Ulang (Analogi Sederhana) */}
+                      {analysisResult.classAnalogy && (
+                        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4">
+                          <div className="flex items-center gap-2 text-[#B45309]">
+                            <Lightbulb className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <h4 className="font-display text-sm font-bold text-[#92400E]">
+                              Analogi Penjelasan Ulang: {analysisResult.classAnalogy.title}
+                            </h4>
+                          </div>
+                          <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#78350F]">
+                            {analysisResult.classAnalogy.explanation}
+                          </p>
+                          <p className="mt-2 text-xs font-semibold text-[#92400E]">
+                            Tips kelas: {analysisResult.classAnalogy.classroomTip}
+                          </p>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Riwayat Analisis Miskonsepsi Tersimpan (Khusus Kelas Terpilih) */}
+              <div className="space-y-3 border-t border-[#D8E6F3] pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
+                    <h3 className="font-display text-sm font-bold text-[#0F2942]">
+                      Riwayat Analisis {activeAnalysisRombel?.name || 'Kelas'} ({filteredSavedAnalyses.length})
+                    </h3>
+                  </div>
+                  {loadingSavedAnalyses && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
+                      <span>Memuat...</span>
+                    </span>
+                  )}
+                </div>
+
+                {filteredSavedAnalyses.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-center text-xs text-[#4B647D]">
+                    Belum ada arsip analisis miskonsepsi untuk{' '}
+                    {activeAnalysisRombel?.name || 'kelas ini'}. Jalankan analisis di atas
+                    lalu klik &ldquo;Simpan Hasil Analisis&rdquo;.
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {filteredSavedAnalyses.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-3.5 space-y-2"
+                      >
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0">
+                            <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
+                              {item.materiTitle}{' '}
+                              <span className="font-semibold text-[#0D9488]">
+                                · {item.rombelName}
+                              </span>
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[#4B647D]">
+                              {item.subject} · {item.gradeLevel} · {item.logCount} log ·{' '}
+                              {item.recordedAt}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleLoadSavedAnalysis(item)}
+                              className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                            >
+                              Tampilkan
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSavedAnalysis(item.id)}
+                              aria-label={`Hapus arsip analisis ${item.materiTitle}`}
+                              className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[#1E3A5F] line-clamp-2">
+                          {item.summaryOverview}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Tab 2: Pembuat Kuis Bertahap, Bank Soal & Kuis Kelas */}
         {activeTab === 'kuis' && (

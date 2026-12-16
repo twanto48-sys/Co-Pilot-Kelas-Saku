@@ -26,7 +26,6 @@ export interface ApiHandlerResult {
 }
 
 const DEFAULT_MODEL_NAME = 'gemini-4-hydrogen';
-const FALLBACK_MODELS = ['gemini-3.5-flash-lite'];
 const FAST_FREE_FLASH_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
 const STRICT_SAFETY_SETTINGS = [
@@ -206,12 +205,17 @@ function getAiClient(env: BackendEnv): GoogleGenAI | null {
   });
 }
 
-function getModelCandidates(env: BackendEnv): string[] {
-  const configuredModel = cleanSecretString(env.GEMINI_MODEL);
-  if (configuredModel) {
-    return [configuredModel];
+function isFlashOrLiteModel(modelName: string): boolean {
+  const lower = modelName.toLowerCase();
+  return lower.includes('flash') || lower.includes('hydrogen') || lower.includes('lite');
+}
+
+function getFastFlashModelCandidates(env?: BackendEnv, strictFlashOnly = false): string[] {
+  const configuredModel = env ? cleanSecretString(env.GEMINI_MODEL) : null;
+  if (configuredModel && (!strictFlashOnly || isFlashOrLiteModel(configuredModel))) {
+    return Array.from(new Set([configuredModel, ...FAST_FREE_FLASH_MODELS]));
   }
-  return [DEFAULT_MODEL_NAME, ...FALLBACK_MODELS];
+  return FAST_FREE_FLASH_MODELS;
 }
 
 function isModelNotFoundError(err: unknown): boolean {
@@ -259,42 +263,19 @@ function getFastFlashThinkingConfig(
   return undefined;
 }
 
-async function generateWithModelFallback<T>(
-  env: BackendEnv,
-  runner: (model: string) => Promise<T>
-): Promise<T> {
-  const models = getModelCandidates(env);
-  let lastError: unknown;
-
-  for (let i = 0; i < models.length; i += 1) {
-    try {
-      return await runner(models[i]);
-    } catch (err) {
-      lastError = err;
-      const hasMoreCandidates = i < models.length - 1;
-      if (
-        hasMoreCandidates &&
-        (isModelNotFoundError(err) || isModelUnavailableError(err))
-      ) {
-        continue;
-      }
-      throw err;
-    }
-  }
-
-  throw lastError;
-}
-
 async function generateWithFastFreeFlash<T>(
-  runner: (model: string) => Promise<T>
+  runner: (model: string) => Promise<T>,
+  env?: BackendEnv,
+  strictFlashOnly = false
 ): Promise<T> {
+  const models = getFastFlashModelCandidates(env, strictFlashOnly);
   let lastError: unknown;
-  const maxAttempts = 2;
+  const maxAttempts = 3;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    for (let i = 0; i < FAST_FREE_FLASH_MODELS.length; i += 1) {
+    for (let i = 0; i < models.length; i += 1) {
       try {
-        return await runner(FAST_FREE_FLASH_MODELS[i]);
+        return await runner(models[i]);
       } catch (err) {
         lastError = err;
         const canRetryModel =
@@ -308,8 +289,11 @@ async function generateWithFastFreeFlash<T>(
       }
     }
 
-    if (attempt < maxAttempts - 1 && isModelUnavailableError(lastError)) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+    if (
+      attempt < maxAttempts - 1 &&
+      (isModelUnavailableError(lastError) || isQuotaOrRateLimitError(lastError))
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     } else {
       break;
     }
@@ -434,7 +418,7 @@ export async function handleStudentChat(
       status: 400,
       body: {
         code: 'EMPTY_INPUT',
-        error: 'Ketik pertanyaan atau unggah foto coretan langkah kerjamu terlebih dahulu.',
+        error: 'Ketik pertanyaan atau langkah kerjamu terlebih dahulu.',
       },
     };
   }
@@ -513,16 +497,18 @@ export async function handleStudentChat(
       text: `Pertanyaan/catatan siswa saat ini:\n${cleanMessage || 'Tolong periksa foto coretan langkah kerja saya ini ya.'}`,
     });
 
-    const response = await generateWithModelFallback(env, (model) =>
-      ai.models.generateContent({
+    const response = await generateWithFastFreeFlash((model) => {
+      const thinkingConfig = getFastFlashThinkingConfig(model);
+      return ai.models.generateContent({
         model,
         contents: { parts },
         config: {
           systemInstruction: STUDENT_SYSTEM_INSTRUCTION,
           safetySettings: STRICT_SAFETY_SETTINGS,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
-      })
-    );
+      });
+    }, env, true);
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {
@@ -697,7 +683,7 @@ export async function handleMisconceptionAnalysis(
           },
         },
       });
-    });
+    }, env, true);
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {
@@ -792,7 +778,7 @@ export async function handleQuizGeneration(
       status: 400,
       body: {
         code: 'MISSING_MATERI',
-        error: 'Isi teks [MATERI_GURU] atau unggah PDF/foto catatan materi terlebih dahulu.',
+        error: 'Isi teks [MATERI_GURU] terlebih dahulu sebelum membuat kuis.',
       },
     };
   }
@@ -903,7 +889,7 @@ export async function handleQuizGeneration(
           },
         },
       });
-    });
+    }, env, true);
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {

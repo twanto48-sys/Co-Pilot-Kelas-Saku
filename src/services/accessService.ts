@@ -731,6 +731,92 @@ export async function deleteRombelMaterialEntry(
   }
 }
 
+export async function listRombelStudentLogs(
+  rombelId: string
+): Promise<StudentErrorLog[]> {
+  const path = `rombels/${rombelId}/studentLogs`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('rombelId', '==', rombelId),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const logs: StudentErrorLog[] = snap.docs.map((d) => {
+      const data = d.data() as Omit<StudentErrorLog, 'id'>;
+      return { id: d.id, ...data };
+    });
+    logs.sort(
+      (a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt)
+    );
+    return logs;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function addRombelStudentLog(payload: {
+  rombelId: string;
+  rombelName: string;
+  studentId?: string;
+  studentName: string;
+  question: string;
+  studentAttempt: string;
+  errorNote: string;
+  recordedAt: string;
+  source: 'Sesi Siswa' | 'Catatan Kelas';
+}): Promise<StudentErrorLog> {
+  const logId = `rlog-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const path = `rombels/${payload.rombelId}/studentLogs/${logId}`;
+  const cleanQuestion = payload.question.trim().slice(0, 500);
+  const record = {
+    rombelId: payload.rombelId,
+    rombelName: payload.rombelName.trim().slice(0, 60),
+    studentId: (payload.studentId || '').trim().slice(0, 128),
+    studentName: (payload.studentName.trim() || 'Siswa SD').slice(0, 80),
+    question: cleanQuestion.length >= 2 ? cleanQuestion : 'Pertanyaan siswa',
+    studentAttempt: (payload.studentAttempt.trim() || '-').slice(0, 500),
+    errorNote: (payload.errorNote.trim() || 'Tercatat dari sesi belajar').slice(0, 300),
+    recordedAt: payload.recordedAt.trim().slice(0, 40),
+    source: payload.source,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(
+      doc(db, 'rombels', payload.rombelId, 'studentLogs', logId),
+      record
+    );
+    return {
+      id: logId,
+      rombelId: record.rombelId,
+      rombelName: record.rombelName,
+      studentId: record.studentId,
+      studentName: record.studentName,
+      question: record.question,
+      studentAttempt: record.studentAttempt,
+      errorNote: record.errorNote,
+      recordedAt: record.recordedAt,
+      source: record.source,
+      createdAt: { seconds: Math.floor(Date.now() / 1000) },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRombelStudentLog(
+  rombelId: string,
+  logId: string
+): Promise<void> {
+  const path = `rombels/${rombelId}/studentLogs/${logId}`;
+  try {
+    await deleteDoc(doc(db, 'rombels', rombelId, 'studentLogs', logId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createRombel(payload: {
   name: string;
   gradeLevel: string;

@@ -1,6 +1,6 @@
 export type AppMode = 'siswa' | 'guru';
 
-export type StudentPortalTab = 'hari_ini' | 'terdahulu' | 'kuis';
+export type StudentPortalTab = 'hari_ini' | 'terdahulu';
 
 export type GuruStudioTab = 'rombel' | 'miskonsepsi' | 'kuis';
 
@@ -80,12 +80,16 @@ export interface StudentChatMessage {
 
 export interface StudentErrorLog {
   id: string;
+  rombelId?: string;
+  rombelName?: string;
+  studentId?: string;
   studentName: string;
   question: string;
   studentAttempt: string;
   errorNote: string;
   recordedAt: string;
   source: 'Sesi Siswa' | 'Catatan Kelas';
+  createdAt?: unknown;
 }
 
 export interface MisconceptionPattern {

@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowLeftRight,
   BookOpen,
   Calendar,
-  Camera,
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
@@ -16,23 +15,20 @@ import {
   Search,
   Send,
   ShieldCheck,
-  Sparkles,
   UserCheck,
-  X,
 } from 'lucide-react';
-import { STUDENT_STARTER_PROMPTS } from '../data/kelasSakuPresets';
 import {
   formatMaterialDate,
   isMaterialOlderThanThreeDays,
+  listActiveExamAssignments,
 } from '../services/accessService';
 import {
   KelasSakuApiError,
-  readFileAsAttachment,
   sendStudentSocraticMessage,
 } from '../services/kelasSakuApi';
 import type {
+  ExamAssignmentRecord,
   MateriGuru,
-  MediaAttachment,
   Rombel,
   RombelMaterialEntry,
   StudentChatMessage,
@@ -54,6 +50,7 @@ interface StudentModeViewProps {
   onChangeTab?: (tab: StudentPortalTab) => void;
   onConfirmStudentIdentity: (
     rombel: Rombel,
+    studentId: string,
     studentName: string,
     materialEntry: RombelMaterialEntry,
     bucket: 'hari_ini' | 'terdahulu'
@@ -100,20 +97,46 @@ export function StudentModeView({
   const [nameInputError, setNameInputError] = useState<string | null>(null);
 
   const [inputText, setInputText] = useState('');
-  const [studentPhoto, setStudentPhoto] = useState<MediaAttachment | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showFullMateri, setShowFullMateri] = useState(false);
+  const [showFullMateri, setShowFullMateri] = useState(true);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Paket Kuis aktif per kelas (hanya tampil setelah siswa konfirmasi & masuk belajar)
+  const [activeAssignments, setActiveAssignments] = useState<ExamAssignmentRecord[]>([]);
+  const [isLoadingAssignments, setIsLoadingAssignments] = useState(false);
+  const [inClassView, setInClassView] = useState<'materi' | 'kuis'>('materi');
+
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const refreshExamAssignments = async () => {
+    setIsLoadingAssignments(true);
+    try {
+      const items = await listActiveExamAssignments();
+      setActiveAssignments(items);
+    } catch {
+      // Abaikan kegagalan background agar sesi belajar materi tetap berjalan
+    } finally {
+      setIsLoadingAssignments(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshExamAssignments();
+  }, []);
 
   useEffect(() => {
     setSelectedGateChoice(null);
     setTypedStudentName('');
     setNameInputError(null);
     setRombelSearchQuery('');
+    setInClassView('materi');
   }, [activeTab]);
+
+  useEffect(() => {
+    if (!confirmedStudentName || !selectedRombel) {
+      setInClassView('materi');
+    }
+  }, [confirmedStudentName, selectedRombel]);
 
   useEffect(() => {
     if (!selectedGateChoice) return;
@@ -133,13 +156,11 @@ export function StudentModeView({
   const normalizeStudentName = (value: string) =>
     value.trim().replace(/\s+/g, ' ').toLowerCase();
 
-  const handleIndependentNameSubmit = (
-    e: FormEvent,
+  const confirmGateEntry = (
     rombel: Rombel,
     materialEntry: RombelMaterialEntry,
     bucket: 'hari_ini' | 'terdahulu'
   ) => {
-    e.preventDefault();
     const cleanInput = typedStudentName.trim().replace(/\s+/g, ' ');
     if (cleanInput.length < 2) {
       setNameInputError('Ketik nama lengkapmu terlebih dahulu.');
@@ -167,36 +188,30 @@ export function StudentModeView({
     setNameInputError(null);
     setTypedStudentName('');
     setSelectedGateChoice(null);
+    setInClassView('materi');
     onConfirmStudentIdentity(
       rombel,
+      matchedRegistered.id,
       matchedRegistered.studentName,
       materialEntry,
       bucket
     );
   };
 
-  const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setErrorMsg(null);
-    try {
-      const att = await readFileAsAttachment(file);
-      setStudentPhoto(att);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal memuat foto coretan.'
-      );
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
+  const handleIndependentNameSubmit = (
+    e: FormEvent,
+    rombel: Rombel,
+    materialEntry: RombelMaterialEntry,
+    bucket: 'hari_ini' | 'terdahulu'
+  ) => {
+    e.preventDefault();
+    confirmGateEntry(rombel, materialEntry, bucket);
   };
 
   const submitStudentTurn = async (textOverride?: string) => {
     const cleanText = (textOverride ?? inputText).trim();
-    if (!cleanText && !studentPhoto) {
-      setErrorMsg('Tulis pertanyaanmu atau unggah foto coretan langkah kerja terlebih dahulu.');
+    if (!cleanText) {
+      setErrorMsg('Tulis pertanyaan atau langkah kerjamu terlebih dahulu.');
       return;
     }
 
@@ -208,14 +223,11 @@ export function StudentModeView({
     const userMsg: StudentChatMessage = {
       id: `msg-u-${Date.now()}`,
       role: 'user',
-      text: cleanText || 'Tolong periksa foto coretan langkah kerja saya ini ya.',
-      photoPreviewUrl: studentPhoto?.previewUrl,
+      text: cleanText,
       timestamp: `${nowTime} WIB`,
     };
 
-    const attachedForApi = studentPhoto;
     setInputText('');
-    setStudentPhoto(null);
     setErrorMsg(null);
     setIsSending(true);
 
@@ -231,7 +243,6 @@ export function StudentModeView({
         materiGuru: materi.content,
         materiTitle: materi.title,
         materiAttachment: materi.attachment,
-        studentPhoto: attachedForApi,
         history: messages,
       });
 
@@ -250,7 +261,7 @@ export function StudentModeView({
 
       onAppendMessages([aiMsg], {
         question: userMsg.text,
-        hasPhoto: Boolean(attachedForApi),
+        hasPhoto: false,
       });
     } catch (err) {
       setErrorMsg(
@@ -281,8 +292,8 @@ export function StudentModeView({
   const studentTabSwitcher = (
     <div
       role="tablist"
-      aria-label="Pilihan aktivitas belajar siswa"
-      className="mx-auto mb-5 flex max-w-xl flex-wrap sm:flex-nowrap rounded-2xl border border-[#CFE2F3] bg-white p-1.5 shadow-xs gap-1"
+      aria-label="Pilihan periode materi siswa"
+      className="mx-auto mb-5 flex max-w-md rounded-2xl border border-[#CFE2F3] bg-white p-1.5 shadow-xs gap-1"
     >
       <button
         type="button"
@@ -312,34 +323,11 @@ export function StudentModeView({
         <History className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Materi Terdahulu</span>
       </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeTab === 'kuis'}
-        onClick={() => setActiveTab('kuis')}
-        className={`flex flex-1 min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-          activeTab === 'kuis'
-            ? 'bg-[#0D9488] text-white shadow-xs'
-            : 'text-[#4B647D] hover:text-[#0D9488]'
-        }`}
-      >
-        <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Kerjakan Kuis</span>
-      </button>
     </div>
   );
 
-  if (activeTab === 'kuis') {
-    return (
-      <div>
-        {studentTabSwitcher}
-        <StudentExamView
-          defaultStudentName={confirmedStudentName}
-          defaultRombelId={selectedRombel?.id}
-        />
-      </div>
-    );
-  }
+  const getClassAssignments = (rombelId: string) =>
+    activeAssignments.filter((a) => a.rombelId === rombelId);
 
   const currentBucket: 'hari_ini' | 'terdahulu' =
     activeTab === 'terdahulu' ? 'terdahulu' : 'hari_ini';
@@ -594,58 +582,58 @@ export function StudentModeView({
 
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           {group.items.map(({ rombel, material }) => (
-                            <button
-                              key={`${rombel.id}-${material.id}`}
-                              type="button"
-                              onClick={() => {
-                                setSelectedGateChoice({
-                                  rombelId: rombel.id,
-                                  materialId: material.id,
-                                  bucket: currentBucket,
-                                });
-                                setTypedStudentName('');
-                                setNameInputError(null);
-                              }}
-                              className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 text-left transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA]/65 cursor-pointer"
-                            >
-                              <div className="flex min-w-0 items-center gap-2">
-                                <div
-                                  className={`hidden sm:inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${emblemTone}`}
-                                >
-                                  <GraduationCap
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
-                                      {rombel.name}
-                                    </p>
-                                    <span
-                                      className={`shrink-0 text-[10px] font-semibold tabular-nums ${
-                                        currentBucket === 'terdahulu'
-                                          ? 'text-[#B45309]'
-                                          : 'text-[#0D9488]'
-                                      }`}
-                                    >
-                                      {formatMaterialDate(material.createdAtMs)}
-                                    </span>
+                              <button
+                                key={`${rombel.id}-${material.id}`}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedGateChoice({
+                                    rombelId: rombel.id,
+                                    materialId: material.id,
+                                    bucket: currentBucket,
+                                  });
+                                  setTypedStudentName('');
+                                  setNameInputError(null);
+                                }}
+                                className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-2.5 py-2 sm:px-3 sm:py-2.5 text-left transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA]/65 cursor-pointer"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <div
+                                    className={`hidden sm:inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${emblemTone}`}
+                                  >
+                                    <GraduationCap
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
                                   </div>
-                                  <p className="text-[11px] font-semibold text-[#1B4D8E] truncate">
-                                    {material.subject} · {material.title}
-                                  </p>
-                                  <p className="text-[11px] text-[#4B647D] truncate">
-                                    {rombel.teacherName}
-                                  </p>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
+                                        {rombel.name}
+                                      </p>
+                                      <span
+                                        className={`shrink-0 text-[10px] font-semibold tabular-nums ${
+                                          currentBucket === 'terdahulu'
+                                            ? 'text-[#B45309]'
+                                            : 'text-[#0D9488]'
+                                        }`}
+                                      >
+                                        {formatMaterialDate(material.createdAtMs)}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-[#1B4D8E] truncate">
+                                      {material.subject} · {material.title}
+                                    </p>
+                                    <p className="text-[11px] text-[#4B647D] truncate">
+                                      {rombel.teacherName}
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
 
-                              <ChevronRight
-                                className="h-4 w-4 shrink-0 text-[#0D9488]"
-                                aria-hidden="true"
-                              />
-                            </button>
+                                <ChevronRight
+                                  className="h-4 w-4 shrink-0 text-[#0D9488]"
+                                  aria-hidden="true"
+                                />
+                              </button>
                           ))}
                         </div>
                       </div>
@@ -768,6 +756,8 @@ export function StudentModeView({
     );
   }
 
+  const classAssignments = getClassAssignments(selectedRombel.id);
+
   return (
     <div className="space-y-4">
       {studentTabSwitcher}
@@ -795,279 +785,255 @@ export function StudentModeView({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Column: Active [MATERI_GURU] Context + Starter Prompts */}
-        <aside id="materi-siswa" className="space-y-4 lg:col-span-4">
-          <section className="rounded-2xl border border-[#CFE2F3] bg-white p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#1B4D8E]">
-                  <BookOpen className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#0F2942]">
-                    Materi {selectedRombel.name}
-                  </h2>
-                  <p className="text-xs font-medium text-[#4B647D]">
-                    {materi.subject} · {materi.gradeLevel}
-                  </p>
-                  {selectedMaterial && (
-                    <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D9488] tabular-nums">
-                      <Calendar className="h-3 w-3" aria-hidden="true" />
-                      <span>
-                        {selectedSessionBucket === 'terdahulu'
-                          ? 'Materi Terdahulu'
-                          : 'Materi Hari Ini'}{' '}
-                        · {formatMaterialDate(selectedMaterial.createdAtMs)}
-                      </span>
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <h3 className="mt-4 font-display text-sm font-bold text-[#0D9488]">
-              {materi.title}
-            </h3>
-
-            <div className="mt-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] p-3.5 text-xs leading-relaxed text-[#1E3A5F]">
-              <p className={showFullMateri ? 'whitespace-pre-line' : 'line-clamp-5 whitespace-pre-line'}>
-                {materi.content}
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowFullMateri((prev) => !prev)}
-                className="mt-2 font-semibold text-[#1B4D8E] hover:text-[#0D9488] hover:underline cursor-pointer"
-              >
-                {showFullMateri ? 'Tutup ringkasan' : 'Baca selengkapnya'}
-              </button>
-            </div>
-
-            {materi.attachment && (
-              <p className="mt-2.5 text-xs text-[#4B647D]">
-                Lampiran guru:{' '}
-                <span className="font-semibold text-[#0F2942]">{materi.attachment.name}</span>
-              </p>
-            )}
-          </section>
-
-          <section className="rounded-2xl border border-[#FDE68A] bg-gradient-to-b from-[#FFFBEB]/65 to-white p-5">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-              <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                Contoh Pertanyaan Siswa
-              </h3>
-            </div>
-            <p className="mt-1 text-xs text-[#4B647D]">
-              Ketuk contoh berikut untuk langsung menulis pertanyaan ke papan ketik:
-            </p>
-            <div className="mt-3 space-y-2.5">
-              {STUDENT_STARTER_PROMPTS.map((starter) => (
-                <button
-                  key={starter.label}
-                  type="button"
-                  disabled={isSending}
-                  onClick={() => {
-                    setInputText(starter.text);
-                  }}
-                  className="w-full min-h-[44px] rounded-xl border border-[#FDE68A]/90 bg-[#FFFDF7] px-3.5 py-2.5 text-left transition-colors hover:border-[#0284C7] hover:bg-[#E0F2FE]/45 disabled:opacity-50 cursor-pointer"
-                >
-                  <span className="block text-xs font-bold text-[#1B4D8E]">
-                    {starter.label}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-[#4B647D] line-clamp-2">
-                    {starter.text}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        </aside>
-
-        {/* Right Column: Mobile-Friendly Socratic Chat Stream */}
-        <section
-          aria-label="Ruang tanya jawab Socratic siswa"
-          className="flex flex-col overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white lg:col-span-8 min-h-[540px] max-h-[760px]"
+      {/* Paket Kelas: Materi & Tanya Jawab vs Kerjakan Kuis Khusus Kelas Ini */}
+      <div
+        role="tablist"
+        aria-label={`Paket belajar ${selectedRombel.name}`}
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#CFE2F3] bg-white p-2 shadow-xs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={inClassView === 'materi'}
+          onClick={() => setInClassView('materi')}
+          className={`inline-flex flex-1 min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            inClassView === 'materi'
+              ? 'bg-[#1B4D8E] text-white shadow-xs'
+              : 'text-[#4B647D] hover:bg-[#F8FBFE] hover:text-[#1B4D8E]'
+          }`}
         >
-          {/* Chat Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-5 py-3.5">
-            <div className="flex items-center gap-3">
-              <img
-                src={APP_LOGO_SRC}
-                alt="Logo Co-Pilot Kelas Saku"
-                referrerPolicy="no-referrer"
-                className="h-10 w-10 rounded-xl border border-[#BAE6FD] object-contain bg-white p-0.5"
-              />
-              <div>
-                <h2 className="font-display text-base font-bold text-[#0F2942]">
-                  Co-Pilot Kelas Saku
-                </h2>
-                <p className="flex items-center gap-1.5 text-xs text-[#4B647D]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
-                  <span>Teman belajar · Sesuai materi pelajaran hari ini</span>
-                </p>
-              </div>
-            </div>
+          <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Materi &amp; Tanya Jawab</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={inClassView === 'kuis'}
+          onClick={() => setInClassView('kuis')}
+          className={`inline-flex flex-1 min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+            inClassView === 'kuis'
+              ? 'bg-[#0D9488] text-white shadow-xs'
+              : 'text-[#4B647D] hover:bg-[#F0FDFA] hover:text-[#0D9488]'
+          }`}
+        >
+          <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Kerjakan Kuis
+            {classAssignments.length > 0 ? ` (${classAssignments.length})` : ''}
+          </span>
+        </button>
+      </div>
 
-            <button
-              type="button"
-              onClick={onResetChat}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sesi Baru</span>
-            </button>
-          </div>
-
-          {/* Messages Feed */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#F8FBFE]">
-            {messages.map((msg) => {
-              const isUser = msg.role === 'user';
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
-                >
-                  <div
-                    className={`max-w-[92%] sm:max-w-[78%] rounded-2xl px-4 py-3 ${
-                      isUser
-                        ? 'bg-[#1B4D8E] text-white shadow-xs'
-                        : msg.blockedBySafety
-                        ? 'border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
-                        : 'border border-[#D8E6F3] bg-white text-[#0F2942]'
-                    }`}
-                  >
-                    {msg.photoPreviewUrl && (
-                      <div className="mb-2.5 overflow-hidden rounded-xl border border-white/20">
-                        <img
-                          src={msg.photoPreviewUrl}
-                          alt="Foto coretan langkah kerja siswa"
-                          referrerPolicy="no-referrer"
-                          className="max-h-56 w-auto object-contain bg-black/5"
-                        />
-                      </div>
-                    )}
-
-                    {isUser ? (
-                      <p className="text-sm leading-relaxed whitespace-pre-line">
-                        {msg.text}
-                      </p>
-                    ) : (
-                      <SafeFormattedText text={msg.text} />
-                    )}
-                  </div>
-                  <span className="mt-1 px-1 text-[11px] text-[#4B647D] tabular-nums">
-                    {isUser ? confirmedStudentName : 'Co-Pilot Kelas Saku'} · {msg.timestamp}
-                  </span>
-                </div>
-              );
-            })}
-
-            {isSending && (
-              <div className="flex flex-col items-start">
-                <div className="flex items-center gap-2 rounded-2xl border border-[#D8E6F3] bg-white px-4 py-3 text-xs text-[#4B647D]">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#0D9488]" aria-hidden="true" />
-                  <span>Sedang memeriksa langkahmu berdasarkan materi guru...</span>
-                </div>
-              </div>
-            )}
-
-            <div ref={chatEndRef} />
-          </div>
-
-          {/* Error Alert */}
-          {errorMsg && (
-            <div
-              role="alert"
-              className="border-t border-[#FDE68A] bg-[#FFFBEB] px-5 py-2.5 text-xs text-[#92400E]"
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          {/* Composer */}
-          <form
-            onSubmit={handleFormSubmit}
-            className="border-t border-[#D8E6F3] bg-white p-3.5 sm:p-4 space-y-3"
+      {inClassView === 'kuis' ? (
+        <StudentExamView
+          lockedRombel={selectedRombel}
+          lockedAssignments={classAssignments}
+          verifiedStudentName={confirmedStudentName}
+          isLoadingLockedAssignments={isLoadingAssignments}
+          onRefreshLockedAssignments={refreshExamAssignments}
+          onBackToMateri={() => setInClassView('materi')}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+          {/* Left Column (Kecil & Ringkas): Tempat Bertanya Siswa (Flash & Flash Lite, tanpa kamera) */}
+          <section
+            aria-label="Ruang tanya jawab Socratic siswa"
+            className="order-2 lg:order-1 lg:col-span-4 flex flex-col overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white min-h-[420px] max-h-[580px]"
           >
-            {studentPhoto && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-2.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  {studentPhoto.previewUrl && (
-                    <img
-                      src={studentPhoto.previewUrl}
-                      alt="Pratinjau foto coretan"
-                      referrerPolicy="no-referrer"
-                      className="h-12 w-12 shrink-0 rounded-lg object-cover border border-[#CCFBF1]"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-[#0F766E]">
-                      Foto coretan siap diperiksa
-                    </p>
-                    <p className="truncate text-[11px] text-[#4B647D]">
-                      {studentPhoto.name}
-                    </p>
-                  </div>
+            {/* Chat Header */}
+            <div className="flex items-center justify-between gap-2 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={APP_LOGO_SRC}
+                  alt="Logo Co-Pilot Kelas Saku"
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 shrink-0 rounded-lg border border-[#BAE6FD] object-contain bg-white p-0.5"
+                />
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-bold text-[#0F2942] truncate">
+                    Tanya Co-Pilot
+                  </h2>
+                  <p className="flex items-center gap-1 text-[11px] text-[#4B647D] truncate">
+                    <ShieldCheck className="h-3 w-3 shrink-0 text-[#0D9488]" aria-hidden="true" />
+                    <span className="truncate">Sesuai materi {selectedRombel.name}</span>
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setStudentPhoto(null)}
-                  aria-label="Hapus foto"
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#4B647D] hover:bg-white hover:text-[#0F2942] cursor-pointer"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
               </div>
-            )}
 
-            <div className="flex items-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoSelect}
-                className="hidden"
-                id="student-photo-upload"
-              />
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isSending}
-                title="Unggah foto coretan PR / langkah kerja"
-                aria-label="Unggah foto coretan PR"
-                className="inline-flex min-h-[46px] min-w-[46px] shrink-0 items-center justify-center rounded-xl border border-[#BAE6FD] bg-[#E0F2FE]/60 text-[#1B4D8E] hover:border-[#0284C7] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
+                onClick={onResetChat}
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 transition-colors cursor-pointer"
               >
-                <Camera className="h-5 w-5" aria-hidden="true" />
-              </button>
-
-              <textarea
-                rows={2}
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    void submitStudentTurn();
-                  }
-                }}
-                placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
-                className="flex-1 resize-none rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3.5 py-2.5 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
-              />
-
-              <button
-                type="submit"
-                disabled={isSending || (!inputText.trim() && !studentPhoto)}
-                aria-label="Kirim pesan"
-                className="inline-flex min-h-[46px] min-w-[46px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Kirim</span>
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>Reset</span>
               </button>
             </div>
-          </form>
-        </section>
-      </div>
+
+            {/* Messages Feed */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F8FBFE]">
+              {messages.map((msg) => {
+                const isUser = msg.role === 'user';
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                  >
+                    <div
+                      className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm ${
+                        isUser
+                          ? 'bg-[#1B4D8E] text-white shadow-xs'
+                          : msg.blockedBySafety
+                          ? 'border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+                          : 'border border-[#D8E6F3] bg-white text-[#0F2942]'
+                      }`}
+                    >
+                      {isUser ? (
+                        <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-line">
+                          {msg.text}
+                        </p>
+                      ) : (
+                        <SafeFormattedText text={msg.text} />
+                      )}
+                    </div>
+                    <span className="mt-1 px-1 text-[10px] text-[#4B647D] tabular-nums">
+                      {isUser ? confirmedStudentName : 'Co-Pilot'} · {msg.timestamp}
+                    </span>
+                  </div>
+                );
+              })}
+
+              {isSending && (
+                <div className="flex flex-col items-start">
+                  <div className="flex items-center gap-2 rounded-2xl border border-[#D8E6F3] bg-white px-3.5 py-2.5 text-xs text-[#4B647D]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D9488]" aria-hidden="true" />
+                    <span>Menyiapkan bantuan langkah belajar...</span>
+                  </div>
+                </div>
+              )}
+
+              <div ref={chatEndRef} />
+            </div>
+
+            {/* Error Alert */}
+            {errorMsg && (
+              <div
+                role="alert"
+                className="border-t border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-xs text-[#92400E]"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            {/* Compact Text-Only Composer (Tanpa Kamera) */}
+            <form
+              onSubmit={handleFormSubmit}
+              className="border-t border-[#D8E6F3] bg-white p-3"
+            >
+              <div className="flex items-end gap-2">
+                <textarea
+                  rows={2}
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitStudentTurn();
+                    }
+                  }}
+                  placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
+                  className="flex-1 resize-none rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+                />
+
+                <button
+                  type="submit"
+                  disabled={isSending || !inputText.trim()}
+                  aria-label="Kirim pesan"
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>Kirim</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Right Column (Luas & Nyaman Dibaca): Penampilan [MATERI_GURU] */}
+          <aside id="materi-siswa" className="order-1 lg:order-2 lg:col-span-8 flex flex-col">
+            <section className="flex flex-1 flex-col rounded-2xl border border-[#CFE2F3] bg-white p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#1B4D8E]">
+                    <BookOpen className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-[#0F2942]">
+                      Materi {selectedRombel.name}
+                    </h2>
+                    <p className="text-xs sm:text-sm font-medium text-[#4B647D]">
+                      {materi.subject} · {materi.gradeLevel}
+                    </p>
+                    {selectedMaterial && (
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[#0D9488] tabular-nums">
+                        <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {selectedSessionBucket === 'terdahulu'
+                            ? 'Materi Terdahulu'
+                            : 'Materi Hari Ini'}{' '}
+                          · {formatMaterialDate(selectedMaterial.createdAtMs)}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {classAssignments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setInClassView('kuis')}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-4 py-2 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#CCFBF1] transition-colors cursor-pointer"
+                  >
+                    <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+                    <span>Kerjakan Kuis {selectedRombel.name} ({classAssignments.length})</span>
+                  </button>
+                )}
+              </div>
+
+              <h3 className="mt-4 font-display text-base sm:text-lg font-bold text-[#0D9488]">
+                {materi.title}
+              </h3>
+
+              <div className="mt-3 flex-1 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] p-4 sm:p-5 text-sm sm:text-[15px] leading-relaxed text-[#1E3A5F]">
+                <div
+                  className={
+                    showFullMateri
+                      ? 'max-h-[540px] overflow-y-auto pr-1.5 whitespace-pre-line'
+                      : 'line-clamp-8 whitespace-pre-line'
+                  }
+                >
+                  {materi.content}
+                </div>
+                {materi.content.length > 360 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFullMateri((prev) => !prev)}
+                    className="mt-3 text-xs font-semibold text-[#1B4D8E] hover:text-[#0D9488] hover:underline cursor-pointer"
+                  >
+                    {showFullMateri ? 'Ringkas tampilan materi' : 'Tampilkan materi penuh'}
+                  </button>
+                )}
+              </div>
+
+              {materi.attachment && (
+                <p className="mt-3 text-xs text-[#4B647D]">
+                  Lampiran guru:{' '}
+                  <span className="font-semibold text-[#0F2942]">{materi.attachment.name}</span>
+                </p>
+              )}
+            </section>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

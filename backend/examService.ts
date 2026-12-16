@@ -368,43 +368,57 @@ async function firestoreListCollection(
   relativeCollectionPath: string,
   idToken?: string
 ): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  const segments = relativeCollectionPath.split('/').filter(Boolean);
+  const collectionId = segments.pop() || '';
+  if (!collectionId) return [];
+
+  const parentPath = segments.join('/');
+  const baseRunQueryUrl = parentPath
+    ? `${FIRESTORE_DOCUMENTS_BASE}/${parentPath}:runQuery`
+    : `${FIRESTORE_DOCUMENTS_BASE}:runQuery`;
+
+  const url = idToken
+    ? baseRunQueryUrl
+    : `${baseRunQueryUrl}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: decodeURIComponent(collectionId) }],
+        limit: 200,
+      },
+    }),
+  });
+
+  if (res.status === 404) {
+    return [];
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`FIRESTORE_LIST_FAILED:${res.status}:${errText}`);
+  }
+
+  const rows = (await res.json()) as Array<{
+    document?: FirestoreDocResponse;
+  }>;
+
   const results: Array<{ id: string; data: Record<string, unknown> }> = [];
-  let pageToken = '';
-
-  for (let page = 0; page < 10; page += 1) {
-    const params = new URLSearchParams({ pageSize: '100' });
-    if (pageToken) params.set('pageToken', pageToken);
-    if (!idToken) params.set('key', firebaseConfig.apiKey);
-
-    const url = `${FIRESTORE_DOCUMENTS_BASE}/${relativeCollectionPath}?${params.toString()}`;
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
-    });
-
-    if (res.status === 404) {
-      return [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row.document) continue;
+    const id = (row.document.name || '').split('/').pop() || '';
+    if (id) {
+      results.push({ id, data: fromFirestoreFields(row.document.fields) });
     }
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`FIRESTORE_LIST_FAILED:${res.status}:${errText}`);
-    }
-
-    const json = (await res.json()) as {
-      documents?: FirestoreDocResponse[];
-      nextPageToken?: string;
-    };
-
-    for (const docItem of json.documents || []) {
-      const id = (docItem.name || '').split('/').pop() || '';
-      if (id) {
-        results.push({ id, data: fromFirestoreFields(docItem.fields) });
-      }
-    }
-
-    if (!json.nextPageToken) break;
-    pageToken = json.nextPageToken;
   }
 
   return results;
@@ -960,24 +974,51 @@ export async function handleUpdateExamAssignment(
     ];
 
     if (nextVaultAnswers && nextPublicQuestions) {
-      const vaultUpdatePayload = {
-        publicQuestions: nextPublicQuestions,
-        answers: nextVaultAnswers,
-        totalMaxScore: nextTotalMaxScore,
-      };
-      writes.push({
-        update: {
-          name: firestoreDocPath(`examAnswerVaults/${vaultId}`),
-          fields: toFirestoreFields(vaultUpdatePayload),
-        },
-        updateMask: {
-          fieldPaths: Object.keys(vaultUpdatePayload),
-        },
-        currentDocument: { exists: true },
-        updateTransforms: [
-          { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
-        ],
-      });
+      const existingVaultDoc = await firestoreGetDoc(
+        `examAnswerVaults/${encodeURIComponent(vaultId)}`,
+        teacher.idToken
+      );
+
+      if (existingVaultDoc) {
+        const vaultUpdatePayload = {
+          publicQuestions: nextPublicQuestions,
+          answers: nextVaultAnswers,
+          totalMaxScore: nextTotalMaxScore,
+        };
+        writes.push({
+          update: {
+            name: firestoreDocPath(`examAnswerVaults/${vaultId}`),
+            fields: toFirestoreFields(vaultUpdatePayload),
+          },
+          updateMask: {
+            fieldPaths: Object.keys(vaultUpdatePayload),
+          },
+          currentDocument: { exists: true },
+          updateTransforms: [
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        });
+      } else {
+        const vaultCreatePayload = {
+          ownerUid: teacher.uid,
+          assignmentId,
+          quizId,
+          publicQuestions: nextPublicQuestions,
+          answers: nextVaultAnswers,
+          totalMaxScore: nextTotalMaxScore,
+        };
+        writes.push({
+          update: {
+            name: firestoreDocPath(`examAnswerVaults/${vaultId}`),
+            fields: toFirestoreFields(vaultCreatePayload),
+          },
+          currentDocument: { exists: false },
+          updateTransforms: [
+            { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        });
+      }
     }
 
     const commitRes = await firestoreCommit(writes, teacher.idToken);

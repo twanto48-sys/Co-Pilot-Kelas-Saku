@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Award,
+  BookOpen,
   BookOpenCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -15,7 +16,6 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
-import { listActiveExamAssignments } from '../../services/accessService';
 import {
   enterStudentExamApi,
   KelasSakuApiError,
@@ -23,27 +23,34 @@ import {
 } from '../../services/kelasSakuApi';
 import type {
   ExamAssignmentRecord,
+  Rombel,
   StudentExamSession,
   StudentExamSubmitResult,
 } from '../../types/kelasSaku';
 import { APP_LOGO_SRC } from '../PWAInstallButton';
 
 interface StudentExamViewProps {
-  defaultStudentName?: string | null;
-  defaultRombelId?: string | null;
+  lockedRombel: Rombel;
+  lockedAssignments: ExamAssignmentRecord[];
+  verifiedStudentName: string;
+  isLoadingLockedAssignments?: boolean;
+  onRefreshLockedAssignments?: () => Promise<void> | void;
+  onBackToMateri?: () => void;
 }
 
 export function StudentExamView({
-  defaultStudentName,
-  defaultRombelId,
+  lockedRombel,
+  lockedAssignments,
+  verifiedStudentName,
+  isLoadingLockedAssignments = false,
+  onRefreshLockedAssignments,
+  onBackToMateri,
 }: StudentExamViewProps) {
-  const [assignments, setAssignments] = useState<ExamAssignmentRecord[]>([]);
-  const [isLoadingAssignments, setIsLoadingAssignments] = useState(true);
-  const [loadAssignmentsError, setLoadAssignmentsError] = useState<string | null>(
-    null
+  const assignments = lockedAssignments.filter(
+    (a) => a.rombelId === lockedRombel.id
   );
+
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
-  const [nameInput, setNameInput] = useState(defaultStudentName || '');
   const [isEntering, setIsEntering] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
 
@@ -57,24 +64,14 @@ export function StudentExamView({
   const [submitResult, setSubmitResult] =
     useState<StudentExamSubmitResult | null>(null);
 
-  const fetchActiveAssignments = useCallback(async () => {
-    setIsLoadingAssignments(true);
-    setLoadAssignmentsError(null);
-    try {
-      const items = await listActiveExamAssignments();
-      setAssignments(items);
-    } catch {
-      setLoadAssignmentsError(
-        'Gagal memuat daftar kuis aktif dari server. Silakan muat ulang.'
-      );
-    } finally {
-      setIsLoadingAssignments(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void fetchActiveAssignments();
-  }, [fetchActiveAssignments]);
+    setSession(null);
+    setSubmitResult(null);
+    setAnswersByQuestionId({});
+    setConfirmIncomplete(false);
+    setSubmitError(null);
+    setGateError(null);
+  }, [lockedRombel.id, verifiedStudentName]);
 
   useEffect(() => {
     if (assignments.length === 0) {
@@ -85,32 +82,21 @@ export function StudentExamView({
     const stillExists = assignments.some(
       (a) => a.assignmentId === selectedAssignmentId
     );
-    if (stillExists) return;
-
-    const matchedRombel = defaultRombelId
-      ? assignments.find((a) => a.rombelId === defaultRombelId)
-      : undefined;
-    setSelectedAssignmentId(
-      (matchedRombel || assignments[0]).assignmentId
-    );
-  }, [assignments, defaultRombelId, selectedAssignmentId]);
-
-  useEffect(() => {
-    if (defaultStudentName && !nameInput.trim()) {
-      setNameInput(defaultStudentName);
+    if (!stillExists) {
+      setSelectedAssignmentId(assignments[0].assignmentId);
     }
-  }, [defaultStudentName, nameInput]);
+  }, [assignments, selectedAssignmentId]);
 
   const handleEnterExam = async (e: FormEvent) => {
     e.preventDefault();
-    const cleanName = nameInput.trim();
+    const cleanName = verifiedStudentName.trim();
 
     if (!selectedAssignmentId) {
-      setGateError('Pilih kuis dan kelas yang ingin kamu kerjakan terlebih dahulu.');
+      setGateError('Pilih paket kuis kelas yang ingin kamu kerjakan.');
       return;
     }
     if (cleanName.length < 2) {
-      setGateError('Masukkan nama lengkapmu sesuai daftar resmi kelas.');
+      setGateError('Nama siswa belum terkonfirmasi di kelas ini.');
       return;
     }
 
@@ -130,7 +116,7 @@ export function StudentExamView({
       setGateError(
         err instanceof KelasSakuApiError
           ? err.message
-          : 'Gagal memverifikasi nama siswa di kelas tersebut. Periksa koneksi lalu coba lagi.'
+          : 'Gagal memverifikasi sesi kuis kelas ini. Periksa koneksi lalu coba lagi.'
       );
     } finally {
       setIsEntering(false);
@@ -190,7 +176,7 @@ export function StudentExamView({
     setConfirmIncomplete(false);
     setSubmitError(null);
     setGateError(null);
-    void fetchActiveAssignments();
+    void onRefreshLockedAssignments?.();
   };
 
   // STATE 3: Hasil & Pembahasan setelah submit di server
@@ -273,14 +259,26 @@ export function StudentExamView({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={handleResetToGate}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Kembali ke Daftar Kuis</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onBackToMateri && (
+                <button
+                  type="button"
+                  onClick={onBackToMateri}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] transition-colors cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kembali ke Materi</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleResetToGate}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Daftar Kuis {lockedRombel.name}</span>
+              </button>
+            </div>
           </div>
 
           <p className="mt-3 text-xs sm:text-sm font-medium text-[#0F2942]">
@@ -376,7 +374,6 @@ export function StudentExamView({
 
     return (
       <div className="mx-auto max-w-3xl space-y-5">
-        {/* Header Sesi Kuis */}
         <section className="rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/75 via-white to-[#F0FDFA] p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -423,7 +420,6 @@ export function StudentExamView({
           </div>
         </section>
 
-        {/* Daftar Soal */}
         <div className="space-y-4">
           {session.questions.map((q) => {
             const currentAnswer = answersByQuestionId[q.id] || '';
@@ -503,7 +499,6 @@ export function StudentExamView({
           })}
         </div>
 
-        {/* Panel Kumpulkan Jawaban */}
         <section className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-3">
           {submitError && (
             <div
@@ -579,35 +574,61 @@ export function StudentExamView({
     );
   }
 
-  // STATE 1: Gerbang Masuk Ketat Tanpa Token (Pilih Kuis Kelas + Nama Lengkap Terdaftar)
+  // STATE 1: Pilihan Kuis Aktif Khusus Kelas Ini (Terikat pada paket kelas guru)
   return (
     <section
-      aria-label="Gerbang masuk kuis kelas tanpa token"
+      aria-label={`Kuis kelas ${lockedRombel.name}`}
       className="mx-auto max-w-2xl overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xs"
     >
-      <div className="flex items-center gap-4 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-5 py-5 sm:px-6">
-        <img
-          src={APP_LOGO_SRC}
-          alt="Logo Co-Pilot Kelas Saku"
-          referrerPolicy="no-referrer"
-          className="h-14 w-14 shrink-0 rounded-2xl border border-[#BAE6FD] object-contain bg-white p-1 shadow-xs"
-        />
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1B4D8E]">
-            <Lock className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
-            <span>Gerbang Masuk Kuis Kelas SD</span>
+      <div className="flex flex-col gap-3 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex items-center gap-4">
+          <img
+            src={APP_LOGO_SRC}
+            alt="Logo Co-Pilot Kelas Saku"
+            referrerPolicy="no-referrer"
+            className="h-12 w-12 shrink-0 rounded-2xl border border-[#BAE6FD] object-contain bg-white p-1 shadow-xs"
+          />
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1B4D8E]">
+              <Lock className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
+              <span>Paket Kuis {lockedRombel.name}</span>
+            </div>
+            <h2 className="mt-0.5 font-display text-lg font-bold text-[#0F2942]">
+              Kerjakan Kuis Kelas
+            </h2>
+            <p className="mt-0.5 text-xs text-[#4B647D]">
+              Guru: <strong className="text-[#0F2942]">{lockedRombel.teacherName}</strong> ·{' '}
+              {lockedRombel.subject}
+            </p>
           </div>
-          <h2 className="mt-0.5 font-display text-lg sm:text-xl font-bold text-[#0F2942]">
-            Pilih Kuis Kelas &amp; Konfirmasi Nama
-          </h2>
-          <p className="mt-0.5 text-xs sm:text-sm text-[#4B647D]">
-            Pilih kuis aktif untuk kelasmu, lalu masukkan nama lengkap sesuai
-            daftar resmi yang didaftarkan guru.
-          </p>
         </div>
+
+        {onBackToMateri && (
+          <button
+            type="button"
+            onClick={onBackToMateri}
+            className="inline-flex min-h-[38px] self-start sm:self-auto items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer shrink-0"
+          >
+            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Lihat Materi Kelas</span>
+          </button>
+        )}
       </div>
 
       <form onSubmit={handleEnterExam} className="p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-[#0F2942]">
+            <UserCheck className="h-4 w-4 text-[#0D9488]" aria-hidden="true" />
+            <span>
+              Siswa terkonfirmasi:{' '}
+              <strong className="text-[#1B4D8E]">{verifiedStudentName}</strong>
+            </span>
+          </div>
+          <span className="font-semibold text-[#0F766E]">
+            {lockedRombel.name}
+          </span>
+        </div>
+
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-bold text-[#0F2942]">
@@ -615,46 +636,48 @@ export function StudentExamView({
                 className="h-3.5 w-3.5 text-[#1B4D8E]"
                 aria-hidden="true"
               />
-              <span>Daftar Kuis Kelas yang Sedang Aktif</span>
+              <span>Daftar Kuis Aktif di {lockedRombel.name}</span>
             </span>
-            <button
-              type="button"
-              disabled={isLoadingAssignments}
-              onClick={() => void fetchActiveAssignments()}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3 w-3 ${isLoadingAssignments ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>Muat Ulang</span>
-            </button>
+            {onRefreshLockedAssignments && (
+              <button
+                type="button"
+                disabled={isLoadingLockedAssignments}
+                onClick={() => void onRefreshLockedAssignments()}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${isLoadingLockedAssignments ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Muat Ulang</span>
+              </button>
+            )}
           </div>
 
-          {isLoadingAssignments ? (
+          {isLoadingLockedAssignments && assignments.length === 0 ? (
             <div className="flex items-center gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] px-4 py-4 text-xs text-[#4B647D]">
               <Loader2
                 className="h-4 w-4 animate-spin text-[#0D9488]"
                 aria-hidden="true"
               />
-              <span>Memuat daftar kuis kelas aktif...</span>
-            </div>
-          ) : loadAssignmentsError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#991B1B]"
-            >
-              <AlertCircle
-                className="h-4 w-4 shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>{loadAssignmentsError}</span>
+              <span>Memuat kuis aktif untuk {lockedRombel.name}...</span>
             </div>
           ) : assignments.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] px-4 py-5 text-xs sm:text-sm text-[#4B647D]">
-              Belum ada kuis aktif yang diterbitkan oleh guru untuk kelas
-              manapun. Minta gurumu mengaktifkan kuis di Portal Guru SD terlebih
-              dahulu.
+            <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] px-4 py-5 text-center space-y-3">
+              <p className="text-xs sm:text-sm text-[#4B647D]">
+                Belum ada kuis aktif dari guru untuk kelas{' '}
+                <strong className="text-[#0F2942]">{lockedRombel.name}</strong> saat ini.
+              </p>
+              {onBackToMateri && (
+                <button
+                  type="button"
+                  onClick={onBackToMateri}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kembali ke Materi &amp; Tanya Jawab</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -693,9 +716,6 @@ export function StudentExamView({
                           <span className="font-display text-sm font-bold text-[#0F2942]">
                             {item.quizTitle}
                           </span>
-                          <span className="rounded-md bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-semibold text-[#1B4D8E]">
-                            {item.rombelName}
-                          </span>
                         </div>
                         <p className="mt-1 text-xs text-[#4B647D]">
                           {item.subject} · {item.gradeLevel} ·{' '}
@@ -731,31 +751,6 @@ export function StudentExamView({
           )}
         </div>
 
-        <div>
-          <label
-            htmlFor="exam-student-name"
-            className="flex items-center gap-1.5 text-xs font-bold text-[#0F2942]"
-          >
-            <UserCheck
-              className="h-3.5 w-3.5 text-[#0D9488]"
-              aria-hidden="true"
-            />
-            <span>Nama Lengkap Siswa (sesuai daftar kelas)</span>
-          </label>
-          <input
-            id="exam-student-name"
-            type="text"
-            required
-            value={nameInput}
-            onChange={(e) => {
-              setNameInput(e.target.value);
-              if (gateError) setGateError(null);
-            }}
-            placeholder="Ketik nama lengkapmu persis seperti yang didaftarkan guru..."
-            className="mt-1.5 w-full min-h-[48px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-4 py-2.5 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
-          />
-        </div>
-
         {gateError && (
           <div
             role="alert"
@@ -771,20 +766,18 @@ export function StudentExamView({
 
         <button
           type="submit"
-          disabled={
-            isEntering || isLoadingAssignments || assignments.length === 0
-          }
+          disabled={isEntering || assignments.length === 0}
           className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#0F766E] disabled:opacity-60 transition-colors cursor-pointer"
         >
           {isEntering ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              <span>Memeriksa Daftar Siswa Kelas...</span>
+              <span>Menyiapkan Soal Kuis...</span>
             </>
           ) : (
             <>
               <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-              <span>Verifikasi Nama &amp; Mulai Kuis</span>
+              <span>Mulai Kerjakan Kuis</span>
             </>
           )}
         </button>
@@ -795,9 +788,9 @@ export function StudentExamView({
             aria-hidden="true"
           />
           <span>
-            Soal kuis terbuka otomatis setelah namamu terverifikasi pada daftar
-            resmi kelas tersebut di server. Nilai dihitung otomatis saat jawaban
-            dikumpulkan.
+            Kuis ini merupakan satu paket dengan materi dari guru kelas{' '}
+            <strong>{lockedRombel.name}</strong>. Nilai dihitung otomatis saat
+            jawaban dikumpulkan.
           </span>
         </div>
       </form>
