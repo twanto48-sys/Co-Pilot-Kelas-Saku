@@ -663,20 +663,25 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
         }
 
         if (materials.length === 0) {
-          materials = [
-            {
-              id: `legacy-${d.id}`,
-              rombelId: d.id,
-              ownerUid: data.ownerUid,
-              authorName: data.teacherName || 'Guru SD',
-              title: data.materialTitle,
-              subject: data.subject,
-              gradeLevel: data.gradeLevel,
-              content: data.materialContent,
-              createdAtMs: materialUpdatedAtMs,
-              isLegacyFallback: true,
-            },
-          ];
+          if (
+            data.materialTitle &&
+            data.materialTitle !== EMPTY_ROMBEL_MATERIAL_TITLE
+          ) {
+            materials = [
+              {
+                id: `legacy-${d.id}`,
+                rombelId: d.id,
+                ownerUid: data.ownerUid,
+                authorName: data.teacherName || 'Guru SD',
+                title: data.materialTitle,
+                subject: data.subject,
+                gradeLevel: data.gradeLevel,
+                content: data.materialContent,
+                createdAtMs: materialUpdatedAtMs,
+                isLegacyFallback: true,
+              },
+            ];
+          }
         } else {
           materials.sort((a, b) => b.createdAtMs - a.createdAtMs);
         }
@@ -741,6 +746,10 @@ export async function addRombelMaterialEntry(payload: {
   }
 }
 
+export const EMPTY_ROMBEL_MATERIAL_TITLE = 'Belum ada materi aktif';
+export const EMPTY_ROMBEL_MATERIAL_CONTENT =
+  'Materi belum tersedia. Guru dapat menerapkan materi baru ke kelas ini.';
+
 export async function deleteRombelMaterialEntry(
   rombelId: string,
   materialId: string
@@ -750,6 +759,33 @@ export async function deleteRombelMaterialEntry(
     await deleteDoc(doc(db, 'rombels', rombelId, 'materials', materialId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function syncRombelSummaryAfterMaterialDelete(
+  rombelId: string,
+  nextMaterial: RombelMaterialEntry | null
+): Promise<void> {
+  const path = `rombels/${rombelId}`;
+  try {
+    if (nextMaterial) {
+      await updateDoc(doc(db, 'rombels', rombelId), {
+        gradeLevel: nextMaterial.gradeLevel.trim().slice(0, 40),
+        subject: nextMaterial.subject.trim().slice(0, 60),
+        materialTitle: nextMaterial.title.trim().slice(0, 140),
+        materialContent: nextMaterial.content.trim().slice(0, 8000),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'rombels', rombelId), {
+        materialTitle: EMPTY_ROMBEL_MATERIAL_TITLE,
+        materialContent: EMPTY_ROMBEL_MATERIAL_CONTENT,
+        isPublished: false,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

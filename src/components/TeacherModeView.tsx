@@ -44,6 +44,7 @@ import {
   listSavedMisconceptionAnalyses,
   removeRombelStudent,
   saveMisconceptionAnalysis,
+  syncRombelSummaryAfterMaterialDelete,
   updateRombelDetails,
   updateRombelMaterial,
   updateRombelPublishStatus,
@@ -115,6 +116,7 @@ export function TeacherModeView({
 
   // Rombel & Student Roster state
   const [selectedRombelId, setSelectedRombelId] = useState<string>('');
+  const [expandedRombelId, setExpandedRombelId] = useState<string | null>(null);
   const [newRombelName, setNewRombelName] = useState('');
   const [newRombelGrade, setNewRombelGrade] = useState(materi.gradeLevel);
   const [newRombelSubject, setNewRombelSubject] = useState(materi.subject);
@@ -123,6 +125,7 @@ export function TeacherModeView({
   const [rombelNotice, setRombelNotice] = useState<string | null>(null);
   const [rombelError, setRombelError] = useState<string | null>(null);
   const [confirmDeleteRombelId, setConfirmDeleteRombelId] = useState<string | null>(null);
+  const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
 
   // Edit Rombel state
   const [editingRombelId, setEditingRombelId] = useState<string | null>(null);
@@ -134,7 +137,11 @@ export function TeacherModeView({
   useEffect(() => {
     if (visibleRombels.length === 0) {
       setSelectedRombelId('');
+      setExpandedRombelId(null);
       return;
+    }
+    if (expandedRombelId && !visibleRombels.some((r) => r.id === expandedRombelId)) {
+      setExpandedRombelId(null);
     }
     if (!selectedRombelId || !visibleRombels.some((r) => r.id === selectedRombelId)) {
       const assignedMatch =
@@ -148,7 +155,7 @@ export function TeacherModeView({
         : undefined;
       setSelectedRombelId((assignedMatch || own || visibleRombels[0]).id);
     }
-  }, [visibleRombels, selectedRombelId, activeUserUid, assignedClassName, isInisiator]);
+  }, [visibleRombels, selectedRombelId, expandedRombelId, activeUserUid, assignedClassName, isInisiator]);
 
   // Misconception state (terisolasi per kelas/rombel guru yang login)
   const [selectedAnalysisRombelId, setSelectedAnalysisRombelId] = useState<string>('');
@@ -431,18 +438,24 @@ export function TeacherModeView({
   const selectedRombel =
     visibleRombels.find((r) => r.id === selectedRombelId) || visibleRombels[0] || null;
 
-  const matchesAssignedClass = Boolean(
-    !isInisiator &&
-      selectedRombel &&
-      assignedClassName &&
-      selectedRombel.name.trim().toLowerCase() === assignedClassName.toLowerCase()
-  );
+  const canManageRombel = (rombel: Rombel): boolean => {
+    if (!activeUserUid) return false;
+    const matchesAssigned = Boolean(
+      !isInisiator &&
+        assignedClassName &&
+        rombel.name.trim().toLowerCase() === assignedClassName.toLowerCase()
+    );
+    return rombel.ownerUid === activeUserUid || isInisiator || matchesAssigned;
+  };
 
-  const canManageSelectedRombel = Boolean(
-    selectedRombel &&
-      activeUserUid &&
-      (selectedRombel.ownerUid === activeUserUid || isInisiator || matchesAssignedClass)
-  );
+  const toggleExpandRombel = (rombelId: string) => {
+    setSelectedRombelId(rombelId);
+    setConfirmDeleteRombelId(null);
+    setConfirmDeleteMaterialId(null);
+    setEditingRombelId(null);
+    setStudentNamesInput('');
+    setExpandedRombelId((prev) => (prev === rombelId ? null : rombelId));
+  };
 
   const onSelectedRombelChangeRef = useRef(onSelectedRombelChange);
   onSelectedRombelChangeRef.current = onSelectedRombelChange;
@@ -488,7 +501,8 @@ export function TeacherModeView({
       setNewRombelName('');
       await onRefreshRombels();
       setSelectedRombelId(createdId);
-      setRombelNotice(`Kelas "${cleanName}" berhasil dibuat. Sekarang tambahkan nama siswa di bawah.`);
+      setExpandedRombelId(createdId);
+      setRombelNotice(`Kelas "${cleanName}" berhasil dibuat. Tambahkan nama siswa di dalam kelas ini lalu terbitkan.`);
     } catch {
       setRombelError('Gagal membuat kelas/rombel baru. Periksa panjang teks dan coba lagi.');
     } finally {
@@ -496,8 +510,8 @@ export function TeacherModeView({
     }
   };
 
-  const handleSyncMaterialToRombel = async () => {
-    if (!selectedRombel || !canManageSelectedRombel) return;
+  const handleSyncMaterialToRombel = async (rombel: Rombel) => {
+    if (!canManageRombel(rombel)) return;
     if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
       setRombelError('Isi materi SD minimal 10 karakter sebelum diterapkan ke kelas.');
       return;
@@ -506,7 +520,7 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await updateRombelMaterial(selectedRombel.id, {
+      await updateRombelMaterial(rombel.id, {
         gradeLevel: materi.gradeLevel,
         subject: materi.subject,
         materialTitle: materi.title,
@@ -516,9 +530,9 @@ export function TeacherModeView({
       });
       await onRefreshRombels();
       setRombelNotice(
-        selectedRombel.isPublished
-          ? `Materi "${materi.title}" berhasil diterapkan ke kelas ${selectedRombel.name} dan langsung diperbarui di Mode Siswa.`
-          : `Materi "${materi.title}" berhasil diterapkan ke kelas ${selectedRombel.name}. Daftarkan nama siswa resmi lalu klik "Terbitkan ke Kelas".`
+        rombel.isPublished
+          ? `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name} dan langsung diperbarui di Mode Siswa.`
+          : `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name}. Daftarkan nama siswa resmi lalu klik "Terbitkan ke Kelas".`
       );
     } catch {
       setRombelError('Gagal memperbarui materi untuk rombel ini.');
@@ -527,9 +541,18 @@ export function TeacherModeView({
     }
   };
 
-  const handleTogglePublishRombel = async (nextPublished: boolean) => {
-    if (!selectedRombel || !canManageSelectedRombel) return;
-    if (nextPublished && selectedRombel.students.length === 0) {
+  const handleTogglePublishRombel = async (
+    rombel: Rombel,
+    nextPublished: boolean
+  ) => {
+    if (!canManageRombel(rombel)) return;
+    if (nextPublished && rombel.materials.length === 0) {
+      setRombelError(
+        'Kelas ini belum memiliki materi aktif. Terapkan materi dari editor kiri terlebih dahulu sebelum menerbitkan ke Mode Siswa.'
+      );
+      return;
+    }
+    if (nextPublished && rombel.students.length === 0) {
       setRombelError(
         'Tambahkan minimal 1 nama siswa resmi terlebih dahulu sebelum menerbitkan kelas ke Mode Siswa.'
       );
@@ -539,12 +562,12 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await updateRombelPublishStatus(selectedRombel.id, nextPublished);
+      await updateRombelPublishStatus(rombel.id, nextPublished);
       await onRefreshRombels();
       setRombelNotice(
         nextPublished
-          ? `Kelas "${selectedRombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa (tanpa harus menunggu pembuatan kuis).`
-          : `Kelas "${selectedRombel.name}" ditarik menjadi draf dan disembunyikan dari Mode Siswa.`
+          ? `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa (tanpa harus menunggu pembuatan kuis).`
+          : `Kelas "${rombel.name}" ditarik menjadi draf dan disembunyikan dari Mode Siswa.`
       );
     } catch {
       setRombelError('Gagal memperbarui status penerbitan kelas.');
@@ -553,9 +576,9 @@ export function TeacherModeView({
     }
   };
 
-  const handleAddStudentsToRombel = async (e: FormEvent) => {
+  const handleAddStudentsToRombel = async (e: FormEvent, rombel: Rombel) => {
     e.preventDefault();
-    if (!selectedRombel || !canManageSelectedRombel || !activeUserUid) return;
+    if (!canManageRombel(rombel) || !activeUserUid) return;
 
     const parsedNames = studentNamesInput
       .split(/[\n,]+/)
@@ -568,7 +591,7 @@ export function TeacherModeView({
     }
 
     const existingSet = new Set(
-      selectedRombel.students.map((s) => s.studentName.trim().toLowerCase())
+      rombel.students.map((s) => s.studentName.trim().toLowerCase())
     );
     const uniqueNames = parsedNames.filter(
       (name) => !existingSet.has(name.toLowerCase())
@@ -583,11 +606,11 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await addRombelStudents(selectedRombel.id, uniqueNames, activeUserUid);
+      await addRombelStudents(rombel.id, uniqueNames, activeUserUid);
       setStudentNamesInput('');
       await onRefreshRombels();
       setRombelNotice(
-        `${uniqueNames.length} siswa ditambahkan ke kelas ${selectedRombel.name}.`
+        `${uniqueNames.length} siswa ditambahkan ke kelas ${rombel.name}.`
       );
     } catch {
       setRombelError('Gagal menambahkan daftar siswa ke kelas ini.');
@@ -596,15 +619,19 @@ export function TeacherModeView({
     }
   };
 
-  const handleDeleteStudent = async (studentId: string, studentName: string) => {
-    if (!selectedRombel || !canManageSelectedRombel) return;
+  const handleDeleteStudent = async (
+    rombel: Rombel,
+    studentId: string,
+    studentName: string
+  ) => {
+    if (!canManageRombel(rombel)) return;
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await removeRombelStudent(selectedRombel.id, studentId);
+      await removeRombelStudent(rombel.id, studentId);
       await onRefreshRombels();
-      setRombelNotice(`Siswa "${studentName}" dihapus dari ${selectedRombel.name}.`);
+      setRombelNotice(`Siswa "${studentName}" dihapus dari ${rombel.name}.`);
     } catch {
       setRombelError('Gagal menghapus nama siswa.');
     } finally {
@@ -613,11 +640,11 @@ export function TeacherModeView({
   };
 
   const handleConfirmDeleteRombel = async (rombel: Rombel) => {
+    if (!canManageRombel(rombel)) return;
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
     try {
-      // Hapus seluruh dokumen siswa, riwayat materi, dan log miskonsepsi rombel sebelum menghapus dokumen rombel
       const rombelStudentLogs = await listRombelStudentLogs(rombel.id).catch(
         () => []
       );
@@ -632,9 +659,13 @@ export function TeacherModeView({
       ]);
       await deleteRombel(rombel.id);
       setConfirmDeleteRombelId(null);
+      setConfirmDeleteMaterialId(null);
       setEditingRombelId(null);
+      if (expandedRombelId === rombel.id) {
+        setExpandedRombelId(null);
+      }
       await onRefreshRombels();
-      setRombelNotice(`Kelas "${rombel.name}" berhasil dihapus.`);
+      setRombelNotice(`Kelas "${rombel.name}" beserta materinya berhasil dihapus.`);
     } catch {
       setRombelError('Gagal menghapus kelas ini.');
     } finally {
@@ -643,19 +674,30 @@ export function TeacherModeView({
   };
 
   const handleDeleteRombelMaterial = async (
-    rombelId: string,
+    rombel: Rombel,
     mat: RombelMaterialEntry
   ) => {
-    if (mat.isLegacyFallback) return;
+    if (!canManageRombel(rombel)) return;
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await deleteRombelMaterialEntry(rombelId, mat.id);
+      const remaining = rombel.materials.filter(
+        (m) => m.id !== mat.id && !m.isLegacyFallback
+      );
+      if (!mat.isLegacyFallback) {
+        await deleteRombelMaterialEntry(rombel.id, mat.id);
+      }
+      await syncRombelSummaryAfterMaterialDelete(rombel.id, remaining[0] || null);
+      setConfirmDeleteMaterialId(null);
       await onRefreshRombels();
-      setRombelNotice(`Materi "${mat.title}" berhasil dihapus dari riwayat kelas.`);
+      setRombelNotice(
+        remaining.length > 0
+          ? `Materi "${mat.title}" dihapus dari kelas ${rombel.name}.`
+          : `Materi "${mat.title}" dihapus. Kelas ${rombel.name} menjadi draf hingga materi baru diterapkan.`
+      );
     } catch {
-      setRombelError('Gagal menghapus materi ini. Pastikan Anda guru pembuat materi.');
+      setRombelError('Gagal menghapus materi ini. Pastikan Anda memiliki akses pengelola kelas.');
     } finally {
       setRombelBusy(false);
     }
@@ -682,13 +724,14 @@ export function TeacherModeView({
     setEditRombelSubject(rombel.subject);
     setEditRombelTeacher(rombel.teacherName);
     setConfirmDeleteRombelId(null);
+    setConfirmDeleteMaterialId(null);
     setRombelError(null);
     setRombelNotice(null);
   };
 
-  const handleSaveRombelEdit = async (e: FormEvent) => {
+  const handleSaveRombelEdit = async (e: FormEvent, rombel: Rombel) => {
     e.preventDefault();
-    if (!editingRombelId || !canManageSelectedRombel) return;
+    if (!canManageRombel(rombel)) return;
 
     const cleanName = editRombelName.trim();
     const cleanGrade = editRombelGrade.trim() || materi.gradeLevel;
@@ -708,7 +751,7 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await updateRombelDetails(editingRombelId, {
+      await updateRombelDetails(rombel.id, {
         name: cleanName,
         gradeLevel: cleanGrade,
         subject: cleanSubject,
@@ -1353,12 +1396,17 @@ export function TeacherModeView({
               </div>
             )}
 
-            {/* Daftar Rombel Tersedia */}
+            {/* Daftar Rombel Tersedia: Kelola Rombel, Riwayat Materi, Daftar Siswa, & Hapus langsung di masing-masing kelas */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                  Daftar Kelas / Rombel ({visibleRombels.length})
-                </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[#0F2942]">
+                    Daftar Kelas / Rombel ({visibleRombels.length})
+                  </h3>
+                  <p className="text-[11px] text-[#4B647D]">
+                    Klik kelas untuk membuka kelola rombel, riwayat materi, dan daftar siswa.
+                  </p>
+                </div>
                 {isLoadingRombels && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
@@ -1374,9 +1422,10 @@ export function TeacherModeView({
                     : 'Kelas untuk akun Anda belum tersedia. Pastikan kelas Anda sudah didaftarkan oleh Inisiator atau buat kelas di formulir di atas.'}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="space-y-2.5">
                   {visibleRombels.map((rombel) => {
-                    const isSelected = selectedRombel?.id === rombel.id;
+                    const isExpanded = expandedRombelId === rombel.id;
+                    const canManage = canManageRombel(rombel);
                     const isOwn =
                       (activeUserUid && rombel.ownerUid === activeUserUid) ||
                       Boolean(
@@ -1385,484 +1434,612 @@ export function TeacherModeView({
                           rombel.name.trim().toLowerCase() ===
                             assignedClassName.toLowerCase()
                       );
+
                     return (
-                      <button
+                      <article
                         key={rombel.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedRombelId(rombel.id);
-                          setConfirmDeleteRombelId(null);
-                          setEditingRombelId(null);
-                        }}
-                        className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'border-[#1B4D8E] bg-[#E0F2FE]/50'
+                        className={`rounded-xl border transition-colors ${
+                          isExpanded
+                            ? 'border-[#1B4D8E] bg-white shadow-xs'
                             : 'border-[#D8E6F3] bg-[#F8FBFE] hover:border-[#1B4D8E]/50 hover:bg-white'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display text-sm font-bold text-[#0F2942]">
-                            {rombel.name}
-                          </span>
-                          <span className="font-mono text-[11px] font-semibold text-[#0D9488] tabular-nums">
-                            {rombel.students.length} siswa
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs text-[#4B647D]">
-                          {rombel.subject} · {rombel.gradeLevel}
-                        </p>
-                        <p className="mt-1 text-[11px] text-[#64748B] truncate">
-                          Guru: {rombel.teacherName}
-                          {isOwn ? ' · Kelas Anda' : ''}
-                          {' · '}
-                          <span
-                            className={
-                              rombel.isPublished
-                                ? 'font-semibold text-[#0D9488]'
-                                : 'font-semibold text-[#B45309]'
-                            }
+                        {/* Bar Ringkas Kelas + Tombol Hapus & Kelola di Masing-masing Daftar Kelas */}
+                        <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleExpandRombel(rombel.id)}
+                            className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4D8E] rounded-lg"
                           >
-                            {rombel.isPublished ? 'Terbit' : 'Draf'}
-                          </span>
-                        </p>
-                        <p className="mt-0.5 text-[11px] font-medium text-[#1B4D8E] tabular-nums">
-                          Terbit materi: {formatMaterialDateTime(rombel.materialUpdatedAtMs)}
-                        </p>
-                      </button>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-display text-sm font-bold text-[#0F2942] break-words">
+                                {rombel.name}
+                              </span>
+                              <span className="text-[#94A3B8]" aria-hidden="true">
+                                ·
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  rombel.isPublished
+                                    ? 'text-[#0D9488]'
+                                    : 'text-[#B45309]'
+                                }`}
+                              >
+                                {rombel.isPublished ? 'Terbit' : 'Draf'}
+                              </span>
+                              {isOwn && (
+                                <>
+                                  <span className="text-[#94A3B8]" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="text-[11px] font-medium text-[#1B4D8E]">
+                                    Kelas Anda
+                                  </span>
+                                </>
+                              )}
+                            </div>
+
+                            <p className="mt-0.5 text-xs text-[#4B647D] break-words">
+                              {rombel.subject} · {rombel.gradeLevel} · Guru:{' '}
+                              <span className="font-medium text-[#0F2942]">
+                                {rombel.teacherName}
+                              </span>
+                            </p>
+
+                            <p className="mt-1 text-[11px] text-[#4B647D] tabular-nums break-words">
+                              <span className="font-semibold text-[#0D9488]">
+                                {rombel.students.length} siswa
+                              </span>
+                              {' · '}
+                              <span className="font-semibold text-[#1B4D8E]">
+                                {rombel.materials.length} materi
+                              </span>
+                              {' · '}
+                              <span>
+                                Terbit {formatMaterialDateTime(rombel.materialUpdatedAtMs)}
+                              </span>
+                            </p>
+                          </button>
+
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                            {canManage &&
+                              (confirmDeleteRombelId === rombel.id ? (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={rombelBusy}
+                                    onClick={() =>
+                                      void handleConfirmDeleteRombel(rombel)
+                                    }
+                                    className="inline-flex min-h-[36px] items-center rounded-xl bg-[#DC2626] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                                  >
+                                    Ya, Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteRombelId(null)}
+                                    className="inline-flex min-h-[36px] items-center rounded-xl border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs text-[#4B647D] hover:text-[#0F2942] cursor-pointer"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={rombelBusy}
+                                  onClick={() => setConfirmDeleteRombelId(rombel.id)}
+                                  aria-label={`Hapus kelas ${rombel.name}`}
+                                  title="Hapus kelas / rombel beserta materinya"
+                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#FECACA] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  <span>Hapus</span>
+                                </button>
+                              ))}
+
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleExpandRombel(rombel.id)}
+                              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                                isExpanded
+                                  ? 'border-[#1B4D8E] bg-[#1B4D8E] text-white'
+                                  : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:bg-[#E0F2FE]/50'
+                              }`}
+                            >
+                              <span>{isExpanded ? 'Tutup' : 'Kelola'}</span>
+                              <ChevronDown
+                                className={`h-3.5 w-3.5 transition-transform ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Seluruh Elemen Kelola Rombel, Riwayat Materi, & Daftar Nama Siswa Berada di Dalam Kelas Ini */}
+                        {isExpanded && (
+                          <div className="space-y-4 border-t border-[#D8E6F3] bg-[#F8FBFE] p-3.5 sm:p-4 rounded-b-xl">
+                            <div className="flex flex-col gap-3 border-b border-[#D8E6F3] pb-3 sm:flex-row sm:items-start sm:justify-between">
+                              <div className="min-w-0">
+                                <h4 className="font-display text-sm font-bold text-[#0F2942] break-words">
+                                  Kelola Rombel: {rombel.name}
+                                </h4>
+                                <p className="mt-0.5 text-xs text-[#4B647D] break-words">
+                                  Materi aktif:{' '}
+                                  <span className="font-semibold text-[#1B4D8E]">
+                                    {rombel.materials.length > 0
+                                      ? rombel.materialTitle
+                                      : 'Belum ada materi aktif'}
+                                  </span>
+                                  {' · '}
+                                  <span
+                                    className={
+                                      rombel.isPublished
+                                        ? 'font-semibold text-[#0D9488]'
+                                        : 'font-semibold text-[#B45309]'
+                                    }
+                                  >
+                                    {rombel.isPublished
+                                      ? 'Sudah Terbit di Mode Siswa'
+                                      : 'Draf Kelas (Belum Terbit)'}
+                                  </span>
+                                </p>
+                                <p className="mt-0.5 text-[11px] font-medium text-[#0D9488] tabular-nums">
+                                  Jam terbit materi: {formatMaterialDateTime(rombel.materialUpdatedAtMs)}
+                                </p>
+                              </div>
+
+                              {canManage && (
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={rombelBusy}
+                                    onClick={() =>
+                                      editingRombelId === rombel.id
+                                        ? setEditingRombelId(null)
+                                        : handleStartEditRombel(rombel)
+                                    }
+                                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                      editingRombelId === rombel.id
+                                        ? 'border-[#1B4D8E] bg-[#E0F2FE] text-[#1B4D8E]'
+                                        : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:bg-[#E0F2FE]/40'
+                                    }`}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>
+                                      {editingRombelId === rombel.id
+                                        ? 'Tutup Edit'
+                                        : 'Edit Kelas'}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={rombelBusy}
+                                    onClick={() =>
+                                      void handleSyncMaterialToRombel(rombel)
+                                    }
+                                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0D9488] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                    <span className="sm:hidden">Terapkan Materi</span>
+                                    <span className="hidden sm:inline">
+                                      Terapkan Materi Kiri ke Kelas Ini
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {canManage && editingRombelId === rombel.id && (
+                              <form
+                                onSubmit={(e) => void handleSaveRombelEdit(e, rombel)}
+                                className="space-y-3 rounded-xl border border-[#BAE6FD] bg-white p-3.5"
+                              >
+                                <p className="text-xs font-bold text-[#1B4D8E]">
+                                  Edit Data Kelas / Rombel
+                                </p>
+                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                  <div>
+                                    <label
+                                      htmlFor={`edit-rombel-name-${rombel.id}`}
+                                      className="block text-[11px] font-medium text-[#4B647D]"
+                                    >
+                                      Nama Kelas / Rombel
+                                    </label>
+                                    <input
+                                      id={`edit-rombel-name-${rombel.id}`}
+                                      type="text"
+                                      required
+                                      value={editRombelName}
+                                      onChange={(e) => setEditRombelName(e.target.value)}
+                                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor={`edit-rombel-teacher-${rombel.id}`}
+                                      className="block text-[11px] font-medium text-[#4B647D]"
+                                    >
+                                      Nama Guru Pengampu
+                                    </label>
+                                    <input
+                                      id={`edit-rombel-teacher-${rombel.id}`}
+                                      type="text"
+                                      required
+                                      value={editRombelTeacher}
+                                      onChange={(e) => setEditRombelTeacher(e.target.value)}
+                                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor={`edit-rombel-grade-${rombel.id}`}
+                                      className="block text-[11px] font-medium text-[#4B647D]"
+                                    >
+                                      Tingkat SD
+                                    </label>
+                                    <select
+                                      id={`edit-rombel-grade-${rombel.id}`}
+                                      value={editRombelGrade}
+                                      onChange={(e) => setEditRombelGrade(e.target.value)}
+                                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                                    >
+                                      {!KURIKULUM_MERDEKA_SD_GRADES.includes(
+                                        editRombelGrade
+                                      ) &&
+                                        editRombelGrade && (
+                                          <option value={editRombelGrade}>
+                                            {editRombelGrade}
+                                          </option>
+                                        )}
+                                      {KURIKULUM_MERDEKA_SD_GRADES.map((grade) => (
+                                        <option key={grade} value={grade}>
+                                          {grade}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor={`edit-rombel-subject-${rombel.id}`}
+                                      className="block text-[11px] font-medium text-[#4B647D]"
+                                    >
+                                      Mata Pelajaran SD
+                                    </label>
+                                    <select
+                                      id={`edit-rombel-subject-${rombel.id}`}
+                                      value={editRombelSubject}
+                                      onChange={(e) => setEditRombelSubject(e.target.value)}
+                                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                                    >
+                                      {!KURIKULUM_MERDEKA_SD_SUBJECTS.some(
+                                        (s) => s.name === editRombelSubject
+                                      ) &&
+                                        editRombelSubject && (
+                                          <option value={editRombelSubject}>
+                                            {editRombelSubject}
+                                          </option>
+                                        )}
+                                      {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
+                                        <option key={subj.name} value={subj.name}>
+                                          {subj.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingRombelId(null)}
+                                    className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-medium text-[#4B647D] cursor-pointer"
+                                  >
+                                    Batal
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={rombelBusy}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {rombelBusy && (
+                                      <Loader2
+                                        className="h-3.5 w-3.5 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span>Simpan Perubahan Kelas</span>
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+
+                            {!canManage && (
+                              <p className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2 text-xs text-[#92400E]">
+                                Rombel ini dikelola oleh {rombel.teacherName}. Anda hanya
+                                dapat mengubah rombel yang sesuai dengan kelas Anda.
+                              </p>
+                            )}
+
+                            {/* Riwayat Materi Kelas (Materi Hari Ini & Materi Terdahulu > 3 Hari) */}
+                            <div className="rounded-xl border border-[#DCEAF6] bg-white p-3.5 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                  <Calendar
+                                    className="h-3.5 w-3.5 text-[#1B4D8E]"
+                                    aria-hidden="true"
+                                  />
+                                  <h5 className="text-xs font-bold text-[#0F2942]">
+                                    Riwayat Materi Kelas ({rombel.materials.length})
+                                  </h5>
+                                </div>
+                                <span className="text-[11px] text-[#4B647D]">
+                                  &le; 3 hari Hari Ini · &gt; 3 hari Terdahulu
+                                </span>
+                              </div>
+
+                              {rombel.materials.length === 0 ? (
+                                <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-3 text-center text-xs text-[#4B647D]">
+                                  Belum ada riwayat materi di kelas ini. Klik &quot;Terapkan Materi&quot; untuk menambahkan materi baru.
+                                </p>
+                              ) : (
+                                <ul className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                                  {rombel.materials.map((mat) => {
+                                    const isOld = isMaterialOlderThanThreeDays(
+                                      mat.createdAtMs
+                                    );
+                                    const isConfirmingMatDelete =
+                                      confirmDeleteMaterialId === mat.id;
+                                    return (
+                                      <li
+                                        key={mat.id}
+                                        className="flex flex-col gap-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                                      >
+                                        <div className="min-w-0 space-y-0.5">
+                                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                            <span className="text-xs font-bold text-[#0F2942] break-words">
+                                              {mat.title}
+                                            </span>
+                                            <span
+                                              className="text-[#94A3B8]"
+                                              aria-hidden="true"
+                                            >
+                                              ·
+                                            </span>
+                                            <span
+                                              className={`text-[11px] font-semibold ${
+                                                isOld
+                                                  ? 'text-[#B45309]'
+                                                  : 'text-[#0D9488]'
+                                              }`}
+                                            >
+                                              {isOld ? 'Terdahulu' : 'Hari Ini'}
+                                            </span>
+                                          </div>
+                                          <p className="text-[11px] text-[#4B647D] tabular-nums break-words">
+                                            {mat.subject} ·{' '}
+                                            {formatMaterialDateTime(mat.createdAtMs)} ·
+                                            Oleh: {mat.authorName}
+                                          </p>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUseRombelMaterialInEditor(mat)
+                                            }
+                                            className="min-h-[32px] rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                                          >
+                                            Pakai ke Editor
+                                          </button>
+
+                                          {canManage &&
+                                            (isConfirmingMatDelete ? (
+                                              <div className="flex items-center gap-1">
+                                                <button
+                                                  type="button"
+                                                  disabled={rombelBusy}
+                                                  onClick={() =>
+                                                    void handleDeleteRombelMaterial(
+                                                      rombel,
+                                                      mat
+                                                    )
+                                                  }
+                                                  className="min-h-[32px] rounded-lg bg-[#DC2626] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                                                >
+                                                  Ya, Hapus
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setConfirmDeleteMaterialId(null)
+                                                  }
+                                                  className="min-h-[32px] rounded-lg border border-[#CFE2F3] bg-white px-2 py-1 text-[11px] text-[#4B647D] cursor-pointer"
+                                                >
+                                                  Batal
+                                                </button>
+                                              </div>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                disabled={rombelBusy}
+                                                onClick={() =>
+                                                  setConfirmDeleteMaterialId(mat.id)
+                                                }
+                                                aria-label={`Hapus materi ${mat.title}`}
+                                                title="Hapus materi yang sudah tidak digunakan"
+                                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2 py-1 text-[11px] font-medium text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-50 cursor-pointer"
+                                              >
+                                                <Trash2
+                                                  className="h-3.5 w-3.5"
+                                                  aria-hidden="true"
+                                                />
+                                                <span>Hapus</span>
+                                              </button>
+                                            ))}
+                                        </div>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </div>
+
+                            {canManage && (
+                              <form
+                                onSubmit={(e) =>
+                                  void handleAddStudentsToRombel(e, rombel)
+                                }
+                                className="space-y-2"
+                              >
+                                <label
+                                  htmlFor={`rombel-student-names-${rombel.id}`}
+                                  className="block text-xs font-semibold text-[#0F2942]"
+                                >
+                                  Daftarkan Nama Siswa Resmi (Whitelist) di {rombel.name}
+                                </label>
+                                <p className="text-[11px] text-[#4B647D]">
+                                  Ketik satu nama atau beberapa nama sekaligus dipisahkan
+                                  koma atau baris baru.
+                                </p>
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                                  <textarea
+                                    id={`rombel-student-names-${rombel.id}`}
+                                    rows={2}
+                                    value={studentNamesInput}
+                                    onChange={(e) =>
+                                      setStudentNamesInput(e.target.value)
+                                    }
+                                    placeholder="Contoh: Raka Pratama, Sinta Wulandari, Budi Santoso"
+                                    className="flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={rombelBusy}
+                                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
+                                  >
+                                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Daftarkan Siswa</span>
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+
+                            {/* Daftar Siswa Terdaftar */}
+                            <div>
+                              <h5 className="text-xs font-bold text-[#0F2942]">
+                                Daftar Siswa Resmi / Whitelist ({rombel.students.length})
+                              </h5>
+                              {rombel.students.length === 0 ? (
+                                <p className="mt-2 rounded-xl border border-dashed border-[#BFD7ED] bg-white p-3.5 text-center text-xs text-[#4B647D]">
+                                  Belum ada siswa terdaftar di {rombel.name}. Tambahkan nama
+                                  siswa di atas agar siswa lolos validasi kelas.
+                                </p>
+                              ) : (
+                                <ul className="mt-2 grid max-h-48 grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                                  {rombel.students.map((stu, idx) => (
+                                    <li
+                                      key={stu.id}
+                                      className="flex items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-3 py-2 text-xs"
+                                    >
+                                      <span className="truncate font-medium text-[#0F2942]">
+                                        <span className="mr-1.5 font-mono text-[11px] text-[#4B647D] tabular-nums">
+                                          {idx + 1}.
+                                        </span>
+                                        {stu.studentName}
+                                      </span>
+                                      {canManage && (
+                                        <button
+                                          type="button"
+                                          disabled={rombelBusy}
+                                          onClick={() =>
+                                            void handleDeleteStudent(
+                                              rombel,
+                                              stu.id,
+                                              stu.studentName
+                                            )
+                                          }
+                                          aria-label={`Hapus ${stu.studentName}`}
+                                          className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626] cursor-pointer shrink-0"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                        </button>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+
+                            {/* Terbitkan Materi & Kelas ke Mode Siswa tanpa harus menunggu kuis */}
+                            {canManage && (
+                              <div className="flex flex-col gap-3 rounded-xl border border-[#BCE3E0] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="min-w-0 space-y-0.5">
+                                  <p className="text-xs font-bold text-[#0F2942]">
+                                    Publikasikan Materi &amp; Kelas ke Mode Siswa
+                                  </p>
+                                  <p className="text-[11px] text-[#4B647D] break-words">
+                                    {rombel.materials.length === 0
+                                      ? 'Terapkan minimal 1 materi dari panel kiri untuk menerbitkan kelas ini.'
+                                      : rombel.students.length === 0
+                                      ? 'Tambahkan minimal 1 nama siswa resmi di atas untuk menerbitkan kelas ini ke Mode Siswa.'
+                                      : rombel.isPublished
+                                      ? `Kelas ${rombel.name} sudah tampil di Mode Siswa bersama materi "${rombel.materialTitle}".`
+                                      : `Daftar siswa resmi siap (${rombel.students.length} siswa). Langsung terbitkan materi "${rombel.materialTitle}" ke kelas tanpa harus membuat kuis.`}
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  {rombel.isPublished && (
+                                    <button
+                                      type="button"
+                                      disabled={rombelBusy}
+                                      onClick={() =>
+                                        void handleTogglePublishRombel(rombel, false)
+                                      }
+                                      className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#4B647D] hover:bg-white hover:text-[#0F2942] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      Jadikan Draf
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      rombelBusy ||
+                                      rombel.students.length === 0 ||
+                                      rombel.materials.length === 0
+                                    }
+                                    onClick={() =>
+                                      void handleTogglePublishRombel(rombel, true)
+                                    }
+                                    className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer transition-colors ${
+                                      rombel.isPublished
+                                        ? 'bg-[#1B4D8E] hover:bg-[#163E73]'
+                                        : 'bg-[#0D9488] hover:bg-[#0F766E]'
+                                    }`}
+                                  >
+                                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>
+                                      {rombel.isPublished
+                                        ? 'Sudah Terbit di Kelas'
+                                        : 'Terbitkan ke Kelas'}
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </article>
                     );
                   })}
                 </div>
               )}
             </div>
-
-            {/* Detail & Pengelola Siswa untuk Rombel Terpilih */}
-            {selectedRombel && (
-              <div className="space-y-4 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4">
-                <div className="flex flex-col gap-3 border-b border-[#D8E6F3] pb-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <h4 className="font-display text-sm font-bold text-[#0F2942]">
-                      Kelola Rombel: {selectedRombel.name}
-                    </h4>
-                    <p className="mt-0.5 text-xs text-[#4B647D]">
-                      {selectedRombel.subject} · {selectedRombel.gradeLevel} · Guru:{' '}
-                      <span className="font-semibold text-[#0F2942]">
-                        {selectedRombel.teacherName}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#4B647D]">
-                      Materi terhubung:{' '}
-                      <span className="font-semibold text-[#1B4D8E]">
-                        {selectedRombel.materialTitle}
-                      </span>
-                      {' · '}
-                      <span
-                        className={
-                          selectedRombel.isPublished
-                            ? 'font-semibold text-[#0D9488]'
-                            : 'font-semibold text-[#B45309]'
-                        }
-                      >
-                        {selectedRombel.isPublished
-                          ? 'Sudah Terbit di Mode Siswa'
-                          : 'Draf Kelas (Belum Terbit)'}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-medium text-[#0D9488] tabular-nums">
-                      Jam terbit materi: {formatMaterialDateTime(selectedRombel.materialUpdatedAtMs)}
-                    </p>
-                  </div>
-
-                  {canManageSelectedRombel && (
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={rombelBusy}
-                        onClick={() =>
-                          editingRombelId === selectedRombel.id
-                            ? setEditingRombelId(null)
-                            : handleStartEditRombel(selectedRombel)
-                        }
-                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                          editingRombelId === selectedRombel.id
-                            ? 'border-[#1B4D8E] bg-[#E0F2FE] text-[#1B4D8E]'
-                            : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:bg-[#E0F2FE]/40'
-                        }`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {editingRombelId === selectedRombel.id ? 'Tutup Edit' : 'Edit Kelas'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={rombelBusy}
-                        onClick={handleSyncMaterialToRombel}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0D9488] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
-                      >
-                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="sm:hidden">Terapkan Materi ke Kelas</span>
-                        <span className="hidden sm:inline">Terapkan Materi Kiri ke Kelas Ini</span>
-                      </button>
-
-                      {confirmDeleteRombelId === selectedRombel.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={rombelBusy}
-                            onClick={() => handleConfirmDeleteRombel(selectedRombel)}
-                            className="inline-flex min-h-[38px] items-center rounded-xl bg-[#DC2626] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#B91C1C] cursor-pointer"
-                          >
-                            Ya, Hapus Kelas
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteRombelId(null)}
-                            className="inline-flex min-h-[38px] items-center rounded-xl border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs text-[#4B647D] cursor-pointer"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteRombelId(selectedRombel.id)}
-                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#DC2626] cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Hapus Kelas</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {canManageSelectedRombel && editingRombelId === selectedRombel.id && (
-                  <form
-                    onSubmit={handleSaveRombelEdit}
-                    className="space-y-3 rounded-xl border border-[#BAE6FD] bg-white p-3.5"
-                  >
-                    <p className="text-xs font-bold text-[#1B4D8E]">
-                      Edit Data Kelas / Rombel
-                    </p>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor="edit-rombel-name"
-                          className="block text-[11px] font-medium text-[#4B647D]"
-                        >
-                          Nama Kelas / Rombel
-                        </label>
-                        <input
-                          id="edit-rombel-name"
-                          type="text"
-                          required
-                          value={editRombelName}
-                          onChange={(e) => setEditRombelName(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="edit-rombel-teacher"
-                          className="block text-[11px] font-medium text-[#4B647D]"
-                        >
-                          Nama Guru Pengampu
-                        </label>
-                        <input
-                          id="edit-rombel-teacher"
-                          type="text"
-                          required
-                          value={editRombelTeacher}
-                          onChange={(e) => setEditRombelTeacher(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="edit-rombel-grade"
-                          className="block text-[11px] font-medium text-[#4B647D]"
-                        >
-                          Tingkat SD
-                        </label>
-                        <select
-                          id="edit-rombel-grade"
-                          value={editRombelGrade}
-                          onChange={(e) => setEditRombelGrade(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                        >
-                          {!KURIKULUM_MERDEKA_SD_GRADES.includes(editRombelGrade) &&
-                            editRombelGrade && (
-                              <option value={editRombelGrade}>{editRombelGrade}</option>
-                            )}
-                          {KURIKULUM_MERDEKA_SD_GRADES.map((grade) => (
-                            <option key={grade} value={grade}>
-                              {grade}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="edit-rombel-subject"
-                          className="block text-[11px] font-medium text-[#4B647D]"
-                        >
-                          Mata Pelajaran SD
-                        </label>
-                        <select
-                          id="edit-rombel-subject"
-                          value={editRombelSubject}
-                          onChange={(e) => setEditRombelSubject(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                        >
-                          {!KURIKULUM_MERDEKA_SD_SUBJECTS.some(
-                            (s) => s.name === editRombelSubject
-                          ) &&
-                            editRombelSubject && (
-                              <option value={editRombelSubject}>{editRombelSubject}</option>
-                            )}
-                          {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
-                            <option key={subj.name} value={subj.name}>
-                              {subj.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingRombelId(null)}
-                        className="rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-medium text-[#4B647D] cursor-pointer"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={rombelBusy}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer"
-                      >
-                        {rombelBusy && (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        )}
-                        <span>Simpan Perubahan Kelas</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {!canManageSelectedRombel && (
-                  <p className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2 text-xs text-[#92400E]">
-                    Rombel ini dikelola oleh {selectedRombel.teacherName}. Anda hanya dapat
-                    mengubah rombel yang sesuai dengan kelas Anda.
-                  </p>
-                )}
-
-                {/* Riwayat Materi Kelas (Materi Hari Ini & Materi Terdahulu > 3 Hari) */}
-                <div className="rounded-xl border border-[#DCEAF6] bg-white p-3.5 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-[#1B4D8E]" aria-hidden="true" />
-                      <h5 className="text-xs font-bold text-[#0F2942]">
-                        Riwayat Materi Kelas ({selectedRombel.materials.length})
-                      </h5>
-                    </div>
-                    <span className="text-[11px] text-[#4B647D]">
-                      &le; 3 hari di Materi Hari Ini · &gt; 3 hari otomatis ke Materi Terdahulu
-                    </span>
-                  </div>
-
-                  {selectedRombel.materials.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-3 text-center text-xs text-[#4B647D]">
-                      Belum ada riwayat materi di kelas ini. Klik &quot;Terapkan Materi Kiri ke
-                      Kelas Ini&quot; untuk mempublikasikan materi pertama.
-                    </p>
-                  ) : (
-                    <ul className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
-                      {selectedRombel.materials.map((mat) => {
-                        const isOld = isMaterialOlderThanThreeDays(mat.createdAtMs);
-                        const canDeleteMat = Boolean(
-                          !mat.isLegacyFallback &&
-                            activeUserUid &&
-                            (mat.ownerUid === activeUserUid || isInisiator)
-                        );
-                        return (
-                          <li
-                            key={mat.id}
-                            className="flex flex-col gap-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate text-xs font-bold text-[#0F2942]">
-                                  {mat.title}
-                                </span>
-                                <span
-                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                                    isOld
-                                      ? 'bg-[#FEF3C7] text-[#B45309]'
-                                      : 'bg-[#E6F7F5] text-[#0D9488]'
-                                  }`}
-                                >
-                                  {isOld ? 'Materi Terdahulu' : 'Materi Hari Ini'}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-[#4B647D] tabular-nums">
-                                {mat.subject} · {formatMaterialDateTime(mat.createdAtMs)} · Oleh:{' '}
-                                {mat.authorName}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleUseRombelMaterialInEditor(mat)}
-                                className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
-                              >
-                                Pakai ke Editor
-                              </button>
-                              {canDeleteMat && (
-                                <button
-                                  type="button"
-                                  disabled={rombelBusy}
-                                  onClick={() =>
-                                    handleDeleteRombelMaterial(selectedRombel.id, mat)
-                                  }
-                                  aria-label={`Hapus materi ${mat.title}`}
-                                  title="Hapus materi ini secara permanen"
-                                  className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-lg border border-transparent text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-
-                {canManageSelectedRombel && (
-                  <form onSubmit={handleAddStudentsToRombel} className="space-y-2.5">
-                    <label
-                      htmlFor="rombel-student-names"
-                      className="block text-xs font-semibold text-[#0F2942]"
-                    >
-                      Daftarkan Nama Siswa Resmi (Whitelist) di {selectedRombel.name}
-                    </label>
-                    <p className="text-[11px] text-[#4B647D]">
-                      Ketik satu nama atau beberapa nama sekaligus dipisahkan koma atau baris baru.
-                      Nama resmi ini digunakan sebagai validasi masuk saat siswa mengerjakan kuis kelas ini.
-                    </p>
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                      <textarea
-                        id="rombel-student-names"
-                        rows={2}
-                        value={studentNamesInput}
-                        onChange={(e) => setStudentNamesInput(e.target.value)}
-                        placeholder="Contoh: Raka Pratama, Sinta Wulandari, Budi Santoso"
-                        className="flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={rombelBusy}
-                        className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Daftarkan Siswa</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Daftar Siswa Terdaftar */}
-                <div>
-                  <h5 className="text-xs font-bold text-[#0F2942]">
-                    Daftar Siswa Resmi / Whitelist ({selectedRombel.students.length})
-                  </h5>
-                  {selectedRombel.students.length === 0 ? (
-                    <p className="mt-2 rounded-xl border border-dashed border-[#BFD7ED] bg-white p-4 text-center text-xs text-[#4B647D]">
-                      Belum ada siswa terdaftar di {selectedRombel.name}. Tambahkan nama siswa di
-                      atas agar siswa lolos validasi gerbang token ujian dan belajar.
-                    </p>
-                  ) : (
-                    <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {selectedRombel.students.map((stu, idx) => (
-                        <li
-                          key={stu.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-3 py-2 text-xs"
-                        >
-                          <span className="truncate font-medium text-[#0F2942]">
-                            <span className="mr-1.5 font-mono text-[11px] text-[#4B647D] tabular-nums">
-                              {idx + 1}.
-                            </span>
-                            {stu.studentName}
-                          </span>
-                          {canManageSelectedRombel && (
-                            <button
-                              type="button"
-                              disabled={rombelBusy}
-                              onClick={() => handleDeleteStudent(stu.id, stu.studentName)}
-                              aria-label={`Hapus ${stu.studentName}`}
-                              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FBFE] hover:text-[#DC2626] cursor-pointer shrink-0"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {/* Terbitkan Materi & Kelas ke Mode Siswa tanpa harus menunggu kuis */}
-                {canManageSelectedRombel && (
-                  <div className="flex flex-col gap-3 rounded-xl border border-[#BCE3E0] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold text-[#0F2942]">
-                        Publikasikan Materi &amp; Kelas ke Mode Siswa
-                      </p>
-                      <p className="text-[11px] text-[#4B647D]">
-                        {selectedRombel.students.length === 0
-                          ? 'Tambahkan minimal 1 nama siswa resmi di atas untuk menerbitkan kelas ini ke Mode Siswa.'
-                          : selectedRombel.isPublished
-                          ? `Kelas ${selectedRombel.name} sudah tampil di Mode Siswa bersama materi "${selectedRombel.materialTitle}".`
-                          : `Daftar siswa resmi siap (${selectedRombel.students.length} siswa). Langsung terbitkan materi "${selectedRombel.materialTitle}" ke kelas tanpa harus membuat kuis.`}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {selectedRombel.isPublished && (
-                        <button
-                          type="button"
-                          disabled={rombelBusy}
-                          onClick={() => void handleTogglePublishRombel(false)}
-                          className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#4B647D] hover:bg-white hover:text-[#0F2942] disabled:opacity-50 cursor-pointer"
-                        >
-                          Jadikan Draf
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={rombelBusy || selectedRombel.students.length === 0}
-                        onClick={() => void handleTogglePublishRombel(true)}
-                        className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer transition-colors ${
-                          selectedRombel.isPublished
-                            ? 'bg-[#1B4D8E] hover:bg-[#163E73]'
-                            : 'bg-[#0D9488] hover:bg-[#0F766E]'
-                        }`}
-                      >
-                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {selectedRombel.isPublished
-                            ? 'Sudah Terbit di Kelas'
-                            : 'Terbitkan ke Kelas'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
 

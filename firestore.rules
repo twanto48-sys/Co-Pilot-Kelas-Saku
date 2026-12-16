@@ -1008,7 +1008,7 @@ service cloud.firestore {
           isValidId(rombelId) &&
           isValidId(materialId) &&
           exists(/databases/$(database)/documents/rombels/$(rombelId)) &&
-          (existing().ownerUid == request.auth.uid || isInisiator()) &&
+          (existing().ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(get(/databases/$(database)/documents/rombels/$(rombelId)).data.name)) &&
           isAuthorizedTeacher();
       }
 
