@@ -571,6 +571,7 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           ownerUid: string;
           materialTitle: string;
           materialContent: string;
+          isPublished?: boolean;
           createdAt?: unknown;
           updatedAt?: unknown;
         };
@@ -674,6 +675,8 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           materialTitle: materials[0]?.title || data.materialTitle,
           materialContent: materials[0]?.content || data.materialContent,
           materialUpdatedAtMs: materials[0]?.createdAtMs || materialUpdatedAtMs,
+          isPublished:
+            typeof data.isPublished === 'boolean' ? data.isPublished : true,
           materials,
           students,
         };
@@ -837,6 +840,7 @@ export async function createRombel(payload: {
       ownerUid: payload.ownerUid,
       materialTitle: payload.materialTitle.trim().slice(0, 140),
       materialContent: payload.materialContent.trim().slice(0, 8000),
+      isPublished: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -918,6 +922,21 @@ export async function updateRombelDetails(
       gradeLevel: payload.gradeLevel.trim().slice(0, 40),
       subject: payload.subject.trim().slice(0, 60),
       teacherName: payload.teacherName.trim().slice(0, 80),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateRombelPublishStatus(
+  rombelId: string,
+  isPublished: boolean
+): Promise<void> {
+  const path = `rombels/${rombelId}`;
+  try {
+    await updateDoc(doc(db, 'rombels', rombelId), {
+      isPublished,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

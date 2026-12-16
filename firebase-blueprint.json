@@ -341,6 +341,10 @@
           "maxLength": 8000,
           "description": "Ringkasan materi [MATERI_GURU] khusus rombel."
         },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Status penerbitan kelas dan materi ke Mode Siswa."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

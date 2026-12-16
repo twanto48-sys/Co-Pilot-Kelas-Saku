@@ -351,6 +351,7 @@ export function StudentModeView({
 
     if (currentBucket === 'hari_ini') {
       for (const rombel of rombels) {
+        if (!rombel.isPublished) continue;
         const latest = rombel.materials[0];
         if (latest && !isMaterialOlderThanThreeDays(latest.createdAtMs, nowMs)) {
           bucketEntries.push({ rombel, material: latest });
@@ -358,6 +359,7 @@ export function StudentModeView({
       }
     } else {
       for (const rombel of rombels) {
+        if (!rombel.isPublished) continue;
         for (const mat of rombel.materials) {
           if (isMaterialOlderThanThreeDays(mat.createdAtMs, nowMs)) {
             bucketEntries.push({ rombel, material: mat });

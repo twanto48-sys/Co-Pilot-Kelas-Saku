@@ -27,7 +27,6 @@ import {
   publishActiveSdMaterial,
   resolveUserRole,
   saveTeacherWorkspaceMateri,
-  updateRombelMaterial,
 } from './services/accessService';
 import type {
   AppMode,
@@ -365,45 +364,22 @@ export default function App() {
   const handlePublishMateri = async () => {
     if (!user || !isAuthorizedTeacher) return;
     if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
-      setPublishNotice('Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) sebelum diterapkan.');
+      setPublishNotice('Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) sebelum disimpan.');
       setTimeout(() => setPublishNotice(null), 3500);
       return;
     }
     setIsPublishingMateri(true);
     setPublishNotice(null);
     try {
-      const assignedClassLower = teacherRecord?.schoolClass?.trim().toLowerCase() || '';
-      const targetRombels = firestoreRombels.filter(
-        (r) =>
-          r.ownerUid === user.uid ||
-          (!isInisiator &&
-            assignedClassLower &&
-            r.name.trim().toLowerCase() === assignedClassLower)
-      );
-
       await Promise.all([
         saveTeacherWorkspaceMateri(user.uid, materi),
         publishActiveSdMaterial(materi, user),
-        ...targetRombels.map((r) =>
-          updateRombelMaterial(r.id, {
-            gradeLevel: materi.gradeLevel,
-            subject: materi.subject,
-            materialTitle: materi.title,
-            materialContent: materi.content,
-            ownerUid: user.uid,
-            authorName:
-              teacherRecord?.displayName || user.displayName || 'Guru SD',
-          })
-        ),
       ]);
 
-      await refreshRombels();
       setPublishNotice(
-        targetRombels.length > 0
-          ? 'Materi SD tersimpan dan langsung diperbarui ke kelas Anda di Mode Siswa.'
-          : 'Materi SD tersimpan di ruang kerja Anda dan diterapkan ke Mode Siswa.'
+        'Materi [MATERI_GURU] tersimpan. Buat/pilih kelas di sebelah kanan, klik "Terapkan Materi Kiri ke Kelas Ini", lalu terbitkan setelah daftar siswa resmi ditambahkan.'
       );
-      setTimeout(() => setPublishNotice(null), 3500);
+      setTimeout(() => setPublishNotice(null), 4500);
     } catch {
       setPublishNotice('Gagal menyimpan materi ke database. Periksa kembali isi materi.');
     } finally {
@@ -652,45 +628,34 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer bersih: siswa hanya melihat identitas belajar siswa */}
-      <footer className="border-t border-[#D8E6F3] bg-white/90 py-4 mt-6">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-2 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
-          {portalView === 'siswa' ? (
-            <>
-              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
-                {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
-                  <>
-                    <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
-                      Diperbarui {__APP_UPDATED_AT__}
-                    </span>
-                    <span className="text-[#94A3B8]" aria-hidden="true">
-                      ·
-                    </span>
-                  </>
-                )}
-                <span>Co-Pilot Kelas Saku · Pendamping Belajar Siswa SD</span>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                <span>Belajar jujur dan mandiri sesuai materi gurumu</span>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
-                {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
-                  <>
-                    <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
-                      Diperbarui {__APP_UPDATED_AT__}
-                    </span>
-                    <span className="text-[#94A3B8]" aria-hidden="true">
-                      ·
-                    </span>
-                  </>
-                )}
-                <span>Co-Pilot Kelas Saku SD · Portal Guru &amp; Inisiator</span>
-              </div>
-            </>
-          )}
+      {/* Footer ringkas dengan tanggal pembaruan dan Versi Aplikasi */}
+      <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-1.5 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
+            {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
+              <>
+                <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
+                  Diperbarui {__APP_UPDATED_AT__}
+                </span>
+                <span className="text-[#94A3B8]" aria-hidden="true">
+                  ·
+                </span>
+              </>
+            )}
+            <span className="font-medium text-[#0F2942]">Co-Pilot Kelas Saku</span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-[#64748B] sm:justify-end">
+            <span>
+              {portalView === 'siswa' ? 'Belajar Mandiri SD' : 'Portal Guru SD'}
+            </span>
+            <span className="text-[#94A3B8]" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-medium text-[#1B4D8E] tabular-nums">
+              Versi Aplikasi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0'}
+            </span>
+          </div>
         </div>
       </footer>
 

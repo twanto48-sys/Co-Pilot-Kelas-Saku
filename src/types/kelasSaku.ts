@@ -36,6 +36,7 @@ export interface Rombel {
   materialTitle: string;
   materialContent: string;
   materialUpdatedAtMs: number;
+  isPublished: boolean;
   materials: RombelMaterialEntry[];
   students: RombelStudent[];
 }

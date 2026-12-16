@@ -313,6 +313,7 @@ service cloud.firestore {
           'ownerUid',
           'materialTitle',
           'materialContent',
+          'isPublished',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -337,6 +338,7 @@ service cloud.firestore {
         data.materialContent is string &&
         data.materialContent.size() >= 10 &&
         data.materialContent.size() <= 8000 &&
+        (!('isPublished' in data) || data.isPublished is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -890,6 +892,7 @@ service cloud.firestore {
           'teacherName',
           'materialTitle',
           'materialContent',
+          'isPublished',
           'updatedAt'
         ]) &&
         (existing().ownerUid == request.auth.uid || isInisiator() || isAssignedClassTeacher(existing().name)) &&

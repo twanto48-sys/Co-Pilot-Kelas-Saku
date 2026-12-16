@@ -20,9 +20,14 @@ function formatBuildUpdatedAtWib(date: Date): string {
 }
 
 export default defineConfig(() => {
+  const pkg = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+  ) as { version?: string };
+
   return {
     define: {
       __APP_UPDATED_AT__: JSON.stringify(formatBuildUpdatedAtWib(new Date())),
+      __APP_VERSION__: JSON.stringify(pkg.version || '1.0.0'),
     },
     plugins: [
       react(),
