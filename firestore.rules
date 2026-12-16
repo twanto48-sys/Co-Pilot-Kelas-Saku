@@ -717,6 +717,75 @@ service cloud.firestore {
         data.submittedAt is timestamp;
     }
 
+    function isValidInitiatorInfo(data) {
+      return data.keys().hasAll([
+          'appName',
+          'appDescription',
+          'appUsageNote',
+          'initiatorName',
+          'initiatorRole',
+          'institution',
+          'city',
+          'bio',
+          'contactInfo',
+          'photoDataUrl',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appName',
+          'appDescription',
+          'appUsageNote',
+          'initiatorName',
+          'initiatorRole',
+          'institution',
+          'city',
+          'bio',
+          'contactInfo',
+          'photoDataUrl',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]) &&
+        data.appName is string &&
+        data.appName.size() >= 2 &&
+        data.appName.size() <= 100 &&
+        data.appDescription is string &&
+        data.appDescription.size() >= 5 &&
+        data.appDescription.size() <= 1200 &&
+        data.appUsageNote is string &&
+        data.appUsageNote.size() <= 800 &&
+        data.initiatorName is string &&
+        data.initiatorName.size() >= 2 &&
+        data.initiatorName.size() <= 100 &&
+        data.initiatorRole is string &&
+        data.initiatorRole.size() >= 2 &&
+        data.initiatorRole.size() <= 120 &&
+        data.institution is string &&
+        data.institution.size() <= 140 &&
+        data.city is string &&
+        data.city.size() <= 80 &&
+        data.bio is string &&
+        data.bio.size() <= 1500 &&
+        data.contactInfo is string &&
+        data.contactInfo.size() <= 140 &&
+        data.photoDataUrl is string &&
+        data.photoDataUrl.size() <= 120000 &&
+        (
+          data.photoDataUrl == '' ||
+          data.photoDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') ||
+          data.photoDataUrl.matches('^https://.*$')
+        ) &&
+        data.updatedByUid is string &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedByUid.size() <= 128 &&
+        data.updatedByName is string &&
+        data.updatedByName.size() >= 1 &&
+        data.updatedByName.size() <= 80 &&
+        data.updatedAt is timestamp;
+    }
+
     // Teacher Access RBAC collection (PII isolated to owner & initiator)
     match /teacherAccess/{emailId} {
       allow get: if isInisiator() || (
@@ -1139,6 +1208,25 @@ service cloud.firestore {
         isValidId(submissionId) &&
         (existing().ownerUid == request.auth.uid || isInisiator()) &&
         isAuthorizedTeacher();
+    }
+
+    // Informasi Aplikasi & Biodata Inisiator (hanya dapat diubah oleh akun Inisiator)
+    match /appMetadata/{docId} {
+      allow get: if docId == 'initiatorInfo';
+      allow list: if false;
+      allow create: if isVerifiedAuth() &&
+        docId == 'initiatorInfo' &&
+        isValidInitiatorInfo(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isInisiator();
+      allow update: if isVerifiedAuth() &&
+        docId == 'initiatorInfo' &&
+        isValidInitiatorInfo(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isInisiator();
+      allow delete: if false;
     }
   }
 }

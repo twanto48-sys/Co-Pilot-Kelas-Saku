@@ -17,6 +17,7 @@ import { auth, db, googleProvider } from '../firebase';
 import type {
   ExamAssignmentRecord,
   ExamSubmissionRecord,
+  InitiatorProfileInfo,
   MateriGuru,
   MisconceptionAnalysisResult,
   Rombel,
@@ -50,6 +51,21 @@ export function formatMaterialDate(ms: number): string {
   }).formatToParts(new Date(ms));
   const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
   return `${get('day')} ${get('month')} ${get('year')}`;
+}
+
+export function formatMaterialDateTime(ms: number): string {
+  if (!ms) return '-';
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${get('day')} ${get('month')} ${get('year')}, ${get('hour')}.${get('minute')} WIB`;
 }
 
 export const BOOTSTRAPPED_INISIATOR_EMAIL = 'twanto48@gmail.com';
@@ -674,7 +690,10 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           ownerUid: data.ownerUid,
           materialTitle: materials[0]?.title || data.materialTitle,
           materialContent: materials[0]?.content || data.materialContent,
-          materialUpdatedAtMs: materials[0]?.createdAtMs || materialUpdatedAtMs,
+          materialUpdatedAtMs: Math.max(
+            materials[0]?.createdAtMs || 0,
+            materialUpdatedAtMs
+          ),
           isPublished:
             typeof data.isPublished === 'boolean' ? data.isPublished : true,
           materials,
@@ -1303,6 +1322,112 @@ export async function deleteExamSubmission(submissionId: string): Promise<void> 
     await deleteDoc(doc(db, 'examSubmissions', submissionId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const INITIATOR_INFO_DOC_ID = 'initiatorInfo';
+
+export const DEFAULT_INITIATOR_PROFILE_INFO: InitiatorProfileInfo = {
+  appName: 'Co-Pilot Kelas Saku SD',
+  appDescription:
+    'Pendamping belajar siswa SD berbasis materi guru dengan pendekatan Socratic (membimbing langkah demi langkah tanpa memberi jawaban instan), analisis miskonsepsi kelas, dan pembuat kuis terstruktur.',
+  appUsageNote:
+    'Materi yang ditampilkan kepada siswa bersumber langsung dari guru kelas masing-masing sesuai Kurikulum Merdeka SD.',
+  initiatorName: 'Inisiator Co-Pilot Kelas Saku',
+  initiatorRole: 'Inisiator & Pengelola Portal Guru SD',
+  institution: 'Sekolah Dasar · Kurikulum Merdeka',
+  city: 'Indonesia',
+  bio: 'Aplikasi ini dihadirkan untuk membantu guru SD mendampingi siswa belajar secara jujur, terarah, dan mandiri di kelas maupun di rumah.',
+  contactInfo: '',
+  photoDataUrl: '',
+};
+
+export async function loadInitiatorInfo(): Promise<InitiatorProfileInfo | null> {
+  const path = `appMetadata/${INITIATOR_INFO_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'appMetadata', INITIATOR_INFO_DOC_ID));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<InitiatorProfileInfo>;
+    return {
+      appName: data.appName || DEFAULT_INITIATOR_PROFILE_INFO.appName,
+      appDescription:
+        data.appDescription || DEFAULT_INITIATOR_PROFILE_INFO.appDescription,
+      appUsageNote:
+        data.appUsageNote ?? DEFAULT_INITIATOR_PROFILE_INFO.appUsageNote,
+      initiatorName:
+        data.initiatorName || DEFAULT_INITIATOR_PROFILE_INFO.initiatorName,
+      initiatorRole:
+        data.initiatorRole || DEFAULT_INITIATOR_PROFILE_INFO.initiatorRole,
+      institution: data.institution ?? DEFAULT_INITIATOR_PROFILE_INFO.institution,
+      city: data.city ?? DEFAULT_INITIATOR_PROFILE_INFO.city,
+      bio: data.bio ?? DEFAULT_INITIATOR_PROFILE_INFO.bio,
+      contactInfo: data.contactInfo ?? '',
+      photoDataUrl: data.photoDataUrl ?? '',
+      updatedByUid: data.updatedByUid,
+      updatedByName: data.updatedByName,
+      updatedAt: data.updatedAt,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveInitiatorInfo(
+  payload: InitiatorProfileInfo,
+  user: User
+): Promise<InitiatorProfileInfo> {
+  const path = `appMetadata/${INITIATOR_INFO_DOC_ID}`;
+  const cleanPhoto = (payload.photoDataUrl || '').trim();
+  const isSafePhoto =
+    cleanPhoto === '' ||
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanPhoto) ||
+    cleanPhoto.startsWith('https://');
+
+  if (!isSafePhoto || cleanPhoto.length > 120000) {
+    throw new Error(
+      'Format atau ukuran foto tidak valid. Gunakan foto maksimal ~90 KB atau tautan HTTPS.'
+    );
+  }
+
+  const sanitized: Omit<InitiatorProfileInfo, 'updatedAt'> & {
+    updatedByUid: string;
+    updatedByName: string;
+  } = {
+    appName:
+      payload.appName.trim().slice(0, 100) ||
+      DEFAULT_INITIATOR_PROFILE_INFO.appName,
+    appDescription:
+      payload.appDescription.trim().slice(0, 1200) ||
+      DEFAULT_INITIATOR_PROFILE_INFO.appDescription,
+    appUsageNote: payload.appUsageNote.trim().slice(0, 800),
+    initiatorName:
+      payload.initiatorName.trim().slice(0, 100) ||
+      DEFAULT_INITIATOR_PROFILE_INFO.initiatorName,
+    initiatorRole:
+      payload.initiatorRole.trim().slice(0, 120) ||
+      DEFAULT_INITIATOR_PROFILE_INFO.initiatorRole,
+    institution: payload.institution.trim().slice(0, 140),
+    city: payload.city.trim().slice(0, 80),
+    bio: payload.bio.trim().slice(0, 1500),
+    contactInfo: payload.contactInfo.trim().slice(0, 140),
+    photoDataUrl: cleanPhoto,
+    updatedByUid: user.uid,
+    updatedByName: (user.displayName || user.email || 'Inisiator')
+      .trim()
+      .slice(0, 80),
+  };
+
+  try {
+    await setDoc(doc(db, 'appMetadata', INITIATOR_INFO_DOC_ID), {
+      ...sanitized,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...sanitized,
+      updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

@@ -272,3 +272,19 @@ export interface StudentExamSubmitResult {
   totalQuestions: number;
   results: StudentExamGradedQuestionResult[];
 }
+
+export interface InitiatorProfileInfo {
+  appName: string;
+  appDescription: string;
+  appUsageNote: string;
+  initiatorName: string;
+  initiatorRole: string;
+  institution: string;
+  city: string;
+  bio: string;
+  contactInfo: string;
+  photoDataUrl: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: unknown;
+}

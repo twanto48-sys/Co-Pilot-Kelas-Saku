@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  AlertCircle,
   ArrowLeft,
   BookOpen,
   Info,
@@ -10,6 +11,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { HeaderBar } from './components/HeaderBar';
+import { InitiatorInfoModal } from './components/InitiatorInfoModal';
 import { LoginModal } from './components/LoginModal';
 import { RulesModal } from './components/RulesModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -20,7 +22,7 @@ import { auth, testFirestoreConnection } from './firebase';
 import {
   addRombelStudentLog,
   ensureRombelForTeacherAccess,
-  formatMaterialDate,
+  formatMaterialDateTime,
   listRombelsWithStudents,
   loadActiveSdMaterial,
   loadTeacherWorkspace,
@@ -78,6 +80,10 @@ export default function App() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [initiatorInfoOpen, setInitiatorInfoOpen] = useState(false);
+  const [guruSelectedRombelId, setGuruSelectedRombelId] = useState<string | null>(
+    null
+  );
 
   // Firebase Auth & RBAC state
   const [user, setUser] = useState<User | null>(null);
@@ -257,7 +263,9 @@ export default function App() {
       const topicTitle = materialEntry?.title || rombel.materialTitle;
       const topicSubject = materialEntry?.subject || rombel.subject;
       const dateSuffix = materialEntry?.createdAtMs
-        ? ` (${formatMaterialDate(materialEntry.createdAtMs)})`
+        ? ` (${formatMaterialDateTime(
+            rombel.materialUpdatedAtMs || materialEntry.createdAtMs
+          )})`
         : '';
       return {
         id: `msg-welcome-${Date.now()}`,
@@ -398,8 +406,54 @@ export default function App() {
 
   const headerTeacherLabel = user ? activeTeacherName || 'Akun Guru' : null;
 
+  const publishedRombelsForStudent = firestoreRombels.filter(
+    (r) => r.isPublished !== false && r.students.length > 0
+  );
+  const latestPublishedRombel =
+    [...publishedRombelsForStudent].sort(
+      (a, b) => b.materialUpdatedAtMs - a.materialUpdatedAtMs
+    )[0] || null;
+
+  const activeTeacherRombel =
+    (guruSelectedRombelId &&
+      firestoreRombels.find((r) => r.id === guruSelectedRombelId)) ||
+    (!isInisiator && teacherRecord?.schoolClass
+      ? firestoreRombels.find(
+          (r) =>
+            r.name.trim().toLowerCase() ===
+            teacherRecord.schoolClass.trim().toLowerCase()
+        )
+      : null) ||
+    [...firestoreRombels].sort(
+      (a, b) => b.materialUpdatedAtMs - a.materialUpdatedAtMs
+    )[0] ||
+    null;
+
+  const footerPublishTarget =
+    portalView === 'siswa'
+      ? selectedRombel
+        ? {
+            label: selectedRombel.name,
+            ms:
+              selectedSessionBucket === 'terdahulu' && selectedMaterial
+                ? selectedMaterial.createdAtMs
+                : selectedRombel.materialUpdatedAtMs,
+          }
+        : latestPublishedRombel
+        ? {
+            label: latestPublishedRombel.name,
+            ms: latestPublishedRombel.materialUpdatedAtMs,
+          }
+        : null
+      : activeTeacherRombel
+      ? {
+          label: activeTeacherRombel.name,
+          ms: activeTeacherRombel.materialUpdatedAtMs,
+        }
+      : null;
+
   return (
-    <div id="top" className="min-h-screen bg-[#F4F8FB] text-[#0F2942] flex flex-col">
+    <div id="top" className="min-h-screen overflow-x-hidden bg-[#F4F8FB] text-[#0F2942] flex flex-col">
       <HeaderBar
         portalView={portalView}
         isAuthorizedTeacher={isAuthorizedTeacher}
@@ -414,20 +468,20 @@ export default function App() {
         onOpenLogin={() => setLoginOpen(true)}
       />
 
-      <main className="mx-auto w-full max-w-[1280px] flex-1 space-y-6 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
+      <main className="mx-auto w-full min-w-0 max-w-[1280px] flex-1 space-y-4 sm:space-y-6 px-3 py-3.5 sm:px-6 lg:px-8 lg:py-7">
         {/* MODE SISWA TERISOLASI: Hanya menampilkan materi & pendamping belajar siswa */}
         {portalView === 'siswa' ? (
           <>
-            <section className="flex flex-col gap-3 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#E0F2FE]/80 via-white to-[#FEF3C7]/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div>
-                <h1 className="font-display text-xl font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
+            <section className="flex flex-col gap-2 sm:gap-3 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#E0F2FE]/80 via-white to-[#FEF3C7]/70 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+              <div className="min-w-0">
+                <h1 className="font-display text-lg font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
                   Ruang Belajar Siswa SD
                 </h1>
                 {confirmedStudentName &&
                 selectedRombel &&
                 selectedMaterial &&
                 studentTab === selectedSessionBucket ? (
-                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
+                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D] break-words">
                     {selectedSessionBucket === 'terdahulu'
                       ? 'Materi Terdahulu'
                       : 'Materi Hari Ini'}{' '}
@@ -438,7 +492,12 @@ export default function App() {
                     {' · '}
                     <span>
                       {selectedMaterial.subject} ({selectedMaterial.gradeLevel}) ·{' '}
-                      {formatMaterialDate(selectedMaterial.createdAtMs)}
+                      Terbit{' '}
+                      {formatMaterialDateTime(
+                        selectedSessionBucket === 'terdahulu'
+                          ? selectedMaterial.createdAtMs
+                          : selectedRombel.materialUpdatedAtMs
+                      )}
                     </span>
                   </p>
                 ) : studentTab === 'terdahulu' ? (
@@ -452,7 +511,7 @@ export default function App() {
                 )}
               </div>
 
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0D9488] shrink-0">
+              <div className="hidden sm:inline-flex items-center gap-2 text-xs font-semibold text-[#0D9488] shrink-0">
                 <BookOpen className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
                 <span>Belajar Langkah demi Langkah</span>
               </div>
@@ -491,12 +550,12 @@ export default function App() {
         ) : (
           /* PORTAL GURU: Hanya muncul jika diakses lewat /guru, #guru, ?akses=guru, Ctrl+Shift+G, atau triple-click logo */
           <>
-            <section className="flex flex-col gap-4 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div>
-                <h1 className="font-display text-xl font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
+            <section className="flex flex-col gap-3 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+              <div className="min-w-0">
+                <h1 className="font-display text-lg font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
                   Portal Guru SD · Ruang Kerja &amp; Kuis Terstruktur
                 </h1>
-                <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
+                <p className="mt-1 text-xs sm:text-sm text-[#4B647D] break-words">
                   Materi aktif:{' '}
                   <span className="font-semibold text-[#1B4D8E]">{materi.title}</span>
                   {' · '}
@@ -517,23 +576,32 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+              <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setInitiatorInfoOpen(true)}
+                  aria-label="Informasi Aplikasi dan Biodata Inisiator"
+                  title="Informasi Aplikasi & Biodata Inisiator"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#CFE2F3] bg-white text-[#1B4D8E] hover:border-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer transition-colors"
+                >
+                  <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                </button>
                 {isAuthorizedTeacher && (
                   <>
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors whitespace-nowrap"
                     >
-                      <Settings className="h-4 w-4" aria-hidden="true" />
+                      <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>Pengaturan</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setRulesOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors whitespace-nowrap"
                     >
-                      <Info className="h-4 w-4" aria-hidden="true" />
+                      <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>Aturan AI</span>
                     </button>
                   </>
@@ -542,9 +610,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLockToStudentMode}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] cursor-pointer transition-colors"
+                  className="inline-flex min-h-[40px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] cursor-pointer transition-colors whitespace-nowrap"
                 >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Buka Mode Siswa</span>
                 </button>
               </div>
@@ -621,6 +689,7 @@ export default function App() {
                   rombels={firestoreRombels}
                   isLoadingRombels={isLoadingRombels}
                   onRefreshRombels={refreshRombels}
+                  onSelectedRombelChange={(r) => setGuruSelectedRombelId(r?.id ?? null)}
                 />
               </>
             )}
@@ -628,7 +697,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer ringkas dengan tanggal pembaruan dan Versi Aplikasi */}
+      {/* Footer ringkas dengan tanggal pembaruan, jam terbit materi kelas, dan Versi Aplikasi */}
       <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
         <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-1.5 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
@@ -636,6 +705,17 @@ export default function App() {
               <>
                 <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
                   Diperbarui {__APP_UPDATED_AT__}
+                </span>
+                <span className="text-[#94A3B8]" aria-hidden="true">
+                  ·
+                </span>
+              </>
+            )}
+            {footerPublishTarget && footerPublishTarget.ms > 0 && (
+              <>
+                <span className="text-[11px] font-medium text-[#0D9488] tabular-nums">
+                  Terbit materi {footerPublishTarget.label}:{' '}
+                  {formatMaterialDateTime(footerPublishTarget.ms)}
                 </span>
                 <span className="text-[#94A3B8]" aria-hidden="true">
                   ·
@@ -662,6 +742,13 @@ export default function App() {
       {/* Modal khusus guru hanya dirender saat berada di Portal Guru */}
       {portalView === 'guru' && (
         <>
+          <InitiatorInfoModal
+            isOpen={initiatorInfoOpen}
+            onClose={() => setInitiatorInfoOpen(false)}
+            user={user}
+            isInisiator={isInisiator}
+          />
+
           <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />
 
           <LoginModal

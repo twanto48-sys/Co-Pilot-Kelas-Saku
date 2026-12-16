@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  createStudentChatSseStream,
   handleHealthCheck,
   handleMisconceptionAnalysis,
   handleQuizGeneration,
@@ -36,10 +37,39 @@ app.get('/api/health', (_req, res) => {
   res.status(result.status).json(result.body);
 });
 
-// Endpoint 1: Mode Siswa (Socratic Chat + Photo of Scratch Work + Strict Safety)
+// Endpoint 1: Mode Siswa (Socratic Chat + Fast Flash Lite)
 app.post('/api/siswa/chat', async (req, res) => {
   const result = await handleStudentChat(req.body, getNodeEnv());
   res.status(result.status).json(result.body);
+});
+
+app.post('/api/siswa/chat/stream', async (req, res) => {
+  const result = await createStudentChatSseStream(req.body, getNodeEnv());
+  if (!result.stream) {
+    res.status(result.status).json(result.errorBody || { error: 'Gagal memulai stream AI.' });
+    return;
+  }
+
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const reader = result.stream.getReader();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        res.write(Buffer.from(value));
+      }
+    }
+  } finally {
+    reader.releaseLock();
+    res.end();
+  }
 });
 
 // Endpoint 2: Mode Guru — Analisis Miskonsepsi (Structured Outputs JSON Schema)

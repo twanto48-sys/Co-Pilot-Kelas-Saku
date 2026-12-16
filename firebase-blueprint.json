@@ -814,6 +814,84 @@
         "answers",
         "submittedAt"
       ]
+    },
+    "InitiatorInfo": {
+      "title": "InitiatorInfo",
+      "description": "Informasi aplikasi dan biodata resmi inisiator beserta foto profil yang hanya dapat diubah oleh akun inisiator.",
+      "type": "object",
+      "properties": {
+        "appName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "appDescription": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "appUsageNote": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "initiatorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "initiatorRole": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "institution": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "contactInfo": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "appName",
+        "appDescription",
+        "appUsageNote",
+        "initiatorName",
+        "initiatorRole",
+        "institution",
+        "city",
+        "bio",
+        "contactInfo",
+        "photoDataUrl",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -872,6 +950,10 @@
     "/examSubmissions/{submissionId}": {
       "schema": { "$ref": "#/entities/ExamSubmission" },
       "description": "Rekap nilai siswa yang dinilai otomatis oleh backend/Worker."
+    },
+    "/appMetadata/{docId}": {
+      "schema": { "$ref": "#/entities/InitiatorInfo" },
+      "description": "Menyimpan informasi aplikasi dan biodata inisiator yang dapat dilihat di Portal Guru dan hanya dapat diubah oleh akun inisiator."
     }
   }
 }

@@ -4,8 +4,18 @@ interface SafeFormattedTextProps {
   text: string;
 }
 
+function normalizeStudentMathText(raw: string): string {
+  return raw
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2')
+    .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
+    .replace(/\\cdot/g, '×')
+    .replace(/\$([^$]+)\$/g, '$1');
+}
+
 function renderInlineBold(line: string): ReactNode[] {
-  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  const cleanedLine = normalizeStudentMathText(line);
+  const parts = cleanedLine.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (

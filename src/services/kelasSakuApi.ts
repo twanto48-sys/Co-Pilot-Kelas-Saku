@@ -91,31 +91,107 @@ export async function sendStudentSocraticMessage(payload: {
   materiAttachment?: MediaAttachment | null;
   studentPhoto?: MediaAttachment | null;
   history: StudentChatMessage[];
+  onDelta?: (accumulatedText: string) => void;
 }): Promise<{ reply: string; blockedBySafety: boolean }> {
+  const requestBody = JSON.stringify({
+    message: payload.message,
+    materiGuru: payload.materiGuru,
+    materiTitle: payload.materiTitle,
+    materiAttachment: payload.materiAttachment
+      ? {
+          mimeType: payload.materiAttachment.mimeType,
+          data: payload.materiAttachment.data,
+        }
+      : undefined,
+    studentPhoto: payload.studentPhoto
+      ? {
+          mimeType: payload.studentPhoto.mimeType,
+          data: payload.studentPhoto.data,
+        }
+      : undefined,
+    history: payload.history.slice(-4).map((h) => ({
+      role: h.role,
+      text: h.text,
+    })),
+  });
+
+  if (payload.onDelta) {
+    try {
+      const streamResp = await fetch('/api/siswa/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+      });
+
+      const ct = streamResp.headers.get('content-type') || '';
+      if (streamResp.ok && ct.includes('text/event-stream') && streamResp.body) {
+        const reader = streamResp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let accumulated = '';
+        let blockedBySafety = false;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let splitIdx = buffer.indexOf('\n\n');
+          while (splitIdx !== -1) {
+            const rawEvent = buffer.slice(0, splitIdx);
+            buffer = buffer.slice(splitIdx + 2);
+
+            const dataLine = rawEvent
+              .split('\n')
+              .find((l) => l.startsWith('data: '));
+            if (dataLine) {
+              try {
+                const evt = JSON.parse(dataLine.slice(6)) as {
+                  type?: string;
+                  text?: string;
+                  reply?: string;
+                  error?: string;
+                  code?: string;
+                };
+                if (evt.type === 'delta' && evt.text) {
+                  accumulated += evt.text;
+                  payload.onDelta(accumulated);
+                } else if (evt.type === 'safety' && evt.reply) {
+                  accumulated = evt.reply;
+                  blockedBySafety = true;
+                  payload.onDelta(accumulated);
+                } else if (evt.type === 'error') {
+                  throw new KelasSakuApiError(
+                    evt.error || 'Gagal menghubungi Co-Pilot Kelas Saku.',
+                    evt.code || 'STREAM_ERROR'
+                  );
+                }
+              } catch (innerErr) {
+                if (innerErr instanceof KelasSakuApiError) throw innerErr;
+              }
+            }
+
+            splitIdx = buffer.indexOf('\n\n');
+          }
+        }
+
+        const cleanReply = accumulated.trim();
+        if (cleanReply) {
+          return { reply: cleanReply, blockedBySafety };
+        }
+      } else if (!streamResp.ok && ct.includes('application/json')) {
+        await parseApiJson(streamResp, 'Gagal menghubungi Co-Pilot Kelas Saku.');
+      }
+    } catch (err) {
+      if (err instanceof KelasSakuApiError) throw err;
+      // Fallback ke endpoint JSON standar
+    }
+  }
+
   const response = await fetch('/api/siswa/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: payload.message,
-      materiGuru: payload.materiGuru,
-      materiTitle: payload.materiTitle,
-      materiAttachment: payload.materiAttachment
-        ? {
-            mimeType: payload.materiAttachment.mimeType,
-            data: payload.materiAttachment.data,
-          }
-        : undefined,
-      studentPhoto: payload.studentPhoto
-        ? {
-            mimeType: payload.studentPhoto.mimeType,
-            data: payload.studentPhoto.data,
-          }
-        : undefined,
-      history: payload.history.map((h) => ({
-        role: h.role,
-        text: h.text,
-      })),
-    }),
+    body: requestBody,
   });
 
   const data = await parseApiJson(

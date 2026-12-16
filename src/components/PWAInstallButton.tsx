@@ -26,12 +26,12 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={() => void handleClick()}
+        aria-label="Pasang Aplikasi Co-Pilot Kelas Saku"
         title="Pasang Co-Pilot Kelas Saku di Laptop atau HP"
-        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#E0F2FE] px-3 py-2 text-xs font-medium text-[#0369A1] hover:bg-[#BAE6FD]/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7]"
+        className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#E0F2FE] px-2.5 sm:px-3 py-2 text-xs font-medium text-[#0369A1] hover:bg-[#BAE6FD]/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7]"
       >
         <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="hidden sm:inline">Pasang Aplikasi</span>
-        <span className="sm:hidden">Pasang</span>
       </button>
 
       {showGuide && (

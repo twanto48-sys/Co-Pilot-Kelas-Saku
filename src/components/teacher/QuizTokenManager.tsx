@@ -613,34 +613,36 @@ export function QuizTokenManager({
   );
 
   return (
-    <div className="p-5 space-y-5">
+    <div className="p-4 sm:p-5 space-y-5">
       {/* Sub-Navigasi Pembuat Kuis, Bank Soal & Terbitkan ke Kelas */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-2">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-col gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-1.5 sm:p-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('editor')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex min-w-0 min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
               subTab === 'editor'
                 ? 'bg-[#1B4D8E] text-white'
                 : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
             }`}
           >
-            <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Susun &amp; Bank Soal ({savedQuizzes.length})</span>
+            <FilePlus2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate sm:hidden">Bank Soal ({savedQuizzes.length})</span>
+            <span className="hidden sm:inline">Susun &amp; Bank Soal ({savedQuizzes.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('assignments')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex min-w-0 min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
               subTab === 'assignments'
                 ? 'bg-[#0D9488] text-white'
                 : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
             }`}
           >
-            <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Kuis Kelas &amp; Rekap Nilai ({assignments.length})</span>
+            <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate sm:hidden">Kuis &amp; Nilai ({assignments.length})</span>
+            <span className="hidden sm:inline">Kuis Kelas &amp; Rekap Nilai ({assignments.length})</span>
           </button>
         </div>
 

@@ -38,7 +38,7 @@ import {
   deleteRombel,
   deleteRombelMaterialEntry,
   deleteRombelStudentLog,
-  formatMaterialDate,
+  formatMaterialDateTime,
   isMaterialOlderThanThreeDays,
   listRombelStudentLogs,
   listSavedMisconceptionAnalyses,
@@ -79,6 +79,7 @@ interface TeacherModeViewProps {
   rombels: Rombel[];
   isLoadingRombels?: boolean;
   onRefreshRombels: () => Promise<void>;
+  onSelectedRombelChange?: (rombel: Rombel | null) => void;
 }
 
 export function TeacherModeView({
@@ -96,6 +97,7 @@ export function TeacherModeView({
   rombels,
   isLoadingRombels = false,
   onRefreshRombels,
+  onSelectedRombelChange,
 }: TeacherModeViewProps) {
   const [activeTab, setActiveTab] = useState<GuruStudioTab>('rombel');
 
@@ -442,6 +444,13 @@ export function TeacherModeView({
       (selectedRombel.ownerUid === activeUserUid || isInisiator || matchesAssignedClass)
   );
 
+  const onSelectedRombelChangeRef = useRef(onSelectedRombelChange);
+  onSelectedRombelChangeRef.current = onSelectedRombelChange;
+
+  useEffect(() => {
+    onSelectedRombelChangeRef.current?.(selectedRombel);
+  }, [selectedRombel]);
+
   const handleCreateRombel = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeUserUid) return;
@@ -716,10 +725,10 @@ export function TeacherModeView({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
       {/* Left Column: [MATERI_GURU] & Document Upload */}
-      <aside className="space-y-4 lg:col-span-5">
-        <section className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-4">
+      <aside className="min-w-0 space-y-4 lg:col-span-5">
+        <section className="rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-5 space-y-4">
           {activeTeacherName && (
             <div className="rounded-xl border border-[#BAE6FD] bg-[#E0F2FE]/45 px-3.5 py-2.5 text-xs text-[#0F2942]">
               <span className="font-bold text-[#1B4D8E]">
@@ -1133,71 +1142,74 @@ export function TeacherModeView({
       </aside>
 
       {/* Right Column: Mode Guru Pedagogy Studio */}
-      <section className="rounded-2xl border border-[#CFE2F3] bg-white lg:col-span-7 flex flex-col">
+      <section className="min-w-0 rounded-2xl border border-[#CFE2F3] bg-white lg:col-span-7 flex flex-col">
         {/* Studio Header & Tabs */}
-        <div className="flex flex-col gap-3 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] p-5 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] p-4 sm:p-5 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#0F2942]">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#0F2942]">
               Studio Pedagogi Guru
             </h2>
             <p className="text-xs text-[#4B647D]">
-              Output Terstruktur JSON Schema · Filter keamanan ketat
+              Kelola kelas, analisis miskonsepsi, &amp; buat kuis
             </p>
           </div>
 
           <div
             role="tablist"
             aria-label="Fitur Mode Guru"
-            className="inline-flex flex-wrap rounded-xl border border-[#CFE2F3] bg-white p-1 self-start sm:self-auto"
+            className="grid w-full grid-cols-3 gap-1 rounded-xl border border-[#CFE2F3] bg-white p-1 sm:inline-flex sm:w-auto"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'rombel'}
               onClick={() => setActiveTab('rombel')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'rombel'
                   ? 'bg-[#1B4D8E] text-white'
                   : 'text-[#4B647D] hover:text-[#0F2942]'
               }`}
             >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Kelas &amp; Siswa</span>
+              <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate sm:hidden">Kelas</span>
+              <span className="hidden sm:inline whitespace-nowrap">Kelas &amp; Siswa</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'miskonsepsi'}
               onClick={() => setActiveTab('miskonsepsi')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'miskonsepsi'
                   ? 'bg-[#1B4D8E] text-white'
                   : 'text-[#4B647D] hover:text-[#0F2942]'
               }`}
             >
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Analisis Miskonsepsi</span>
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate sm:hidden">Miskonsepsi</span>
+              <span className="hidden sm:inline whitespace-nowrap">Analisis Miskonsepsi</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'kuis'}
               onClick={() => setActiveTab('kuis')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'kuis'
                   ? 'bg-[#1B4D8E] text-white'
                   : 'text-[#4B647D] hover:text-[#0F2942]'
               }`}
             >
-              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Pembuat Kuis Bertahap</span>
+              <ListChecks className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate sm:hidden">Buat Kuis</span>
+              <span className="hidden sm:inline whitespace-nowrap">Pembuat Kuis Bertahap</span>
             </button>
           </div>
         </div>
 
         {/* Tab 0: Pengelola Kelas (Rombel) & Daftar Siswa */}
         {activeTab === 'rombel' && (
-          <div className="p-5 space-y-5">
+          <div className="p-4 sm:p-5 space-y-5">
             <div className="flex items-start gap-3 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-4">
               <UserCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0D9488]" aria-hidden="true" />
               <div className="text-xs text-[#0F2942]">
@@ -1413,6 +1425,9 @@ export function TeacherModeView({
                             {rombel.isPublished ? 'Terbit' : 'Draf'}
                           </span>
                         </p>
+                        <p className="mt-0.5 text-[11px] font-medium text-[#1B4D8E] tabular-nums">
+                          Terbit materi: {formatMaterialDateTime(rombel.materialUpdatedAtMs)}
+                        </p>
                       </button>
                     );
                   })}
@@ -1452,6 +1467,9 @@ export function TeacherModeView({
                           : 'Draf Kelas (Belum Terbit)'}
                       </span>
                     </p>
+                    <p className="mt-0.5 text-[11px] font-medium text-[#0D9488] tabular-nums">
+                      Jam terbit materi: {formatMaterialDateTime(selectedRombel.materialUpdatedAtMs)}
+                    </p>
                   </div>
 
                   {canManageSelectedRombel && (
@@ -1482,8 +1500,9 @@ export function TeacherModeView({
                         onClick={handleSyncMaterialToRombel}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0D9488] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
                       >
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Terapkan Materi Kiri ke Kelas Ini</span>
+                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="sm:hidden">Terapkan Materi ke Kelas</span>
+                        <span className="hidden sm:inline">Terapkan Materi Kiri ke Kelas Ini</span>
                       </button>
 
                       {confirmDeleteRombelId === selectedRombel.id ? (
@@ -1688,7 +1707,7 @@ export function TeacherModeView({
                                 </span>
                               </div>
                               <p className="text-[11px] text-[#4B647D] tabular-nums">
-                                {mat.subject} · {formatMaterialDate(mat.createdAtMs)} · Oleh:{' '}
+                                {mat.subject} · {formatMaterialDateTime(mat.createdAtMs)} · Oleh:{' '}
                                 {mat.authorName}
                               </p>
                             </div>

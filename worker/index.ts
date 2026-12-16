@@ -1,4 +1,5 @@
 import {
+  createStudentChatSseStream,
   handleHealthCheck,
   handleMisconceptionAnalysis,
   handleQuizGeneration,
@@ -120,6 +121,26 @@ export default {
         if (pathname === '/api/siswa/chat') {
           const result = await handleStudentChat(parsedBody.data, resolvedEnv);
           return jsonResponse(result.status, result.body);
+        }
+
+        if (pathname === '/api/siswa/chat/stream') {
+          const result = await createStudentChatSseStream(
+            parsedBody.data,
+            resolvedEnv
+          );
+          if (!result.stream) {
+            return jsonResponse(
+              result.status,
+              result.errorBody || { error: 'Gagal memulai stream AI.' }
+            );
+          }
+          return new Response(result.stream, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache',
+            },
+          });
         }
 
         if (pathname === '/api/guru/miskonsepsi') {

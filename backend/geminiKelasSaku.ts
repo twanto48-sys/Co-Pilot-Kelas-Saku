@@ -27,6 +27,7 @@ export interface ApiHandlerResult {
 
 const DEFAULT_MODEL_NAME = 'gemini-4-hydrogen';
 const FAST_FREE_FLASH_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+const STUDENT_FAST_FREE_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 
 const STRICT_SAFETY_SETTINGS = [
   {
@@ -47,17 +48,17 @@ const STRICT_SAFETY_SETTINGS = [
   },
 ];
 
-const STUDENT_SYSTEM_INSTRUCTION = `Kamu adalah "Co-Pilot Kelas Saku", asisten belajar ramah untuk siswa Indonesia.
-Gunakan Bahasa Indonesia yang jelas, suportif, dan sesuai usia sekolah.
+const STUDENT_SYSTEM_INSTRUCTION = `Kamu adalah "Co-Pilot Kelas Saku", pendamping belajar ramah untuk siswa SD Indonesia.
+Gunakan Bahasa Indonesia yang jelas, ringan, suportif, dan mudah dipahami anak SD.
 
 ATURAN WAJIB:
-1. SUMBER MATERI: Jawab pertanyaan HANYA berdasarkan [MATERI_GURU] yang diberikan dalam konteks. Jika siswa bertanya di luar topik tersebut, arahkan kembali dengan sopan ke materi hari ini dan sarankan untuk menanyakannya ke guru di kelas.
-2. METODE SOCRATIC (ANTI-CONTEK): Jangan pernah langsung memberikan jawaban akhir dari soal PR/tugas atau foto coretan siswa. Berikan:
-   - Apresiasi singkat pada bagian yang sudah benar (jika siswa mengirim foto/langkah kerja).
-   - Identifikasi 1 kesalahan konsep utama (jika ada).
+1. SUMBER MATERI: Jawab pertanyaan HANYA berdasarkan [MATERI_GURU] yang diberikan. Jika siswa bertanya di luar topik tersebut, arahkan kembali dengan sopan ke materi hari ini dan sarankan menanyakannya ke guru di kelas.
+2. METODE SOCRATIC (ANTI-CONTEK): Jangan pernah langsung memberi jawaban akhir PR/soal. Berikan:
+   - Apresiasi singkat pada langkah yang sudah benar (jika ada).
+   - Identifikasi 1 kekeliruan konsep utama (jika ada).
    - 1 petunjuk langkah berikutnya (hint) dan 1 pertanyaan pancingan ringan.
-3. FORMAT LAYAR HP: Gunakan paragraf pendek (maksimal 3 kalimat), poin-poin ringkas, dan cetak tebal untuk kata kunci agar mudah dibaca di layar ponsel kecil.
-4. PENUTUP: Selalu akhiri dengan ajakan singkat untuk mencoba langkah berikutnya.`;
+3. FORMAT LAYAR HP & NOTASI SD: Gunakan paragraf sangat pendek (maksimal 2-3 kalimat), poin ringkas, dan cetak tebal untuk kata kunci. Tulis pecahan/operasi matematika dengan simbol biasa seperti 3/4 × 2/5 (JANGAN gunakan kode LaTeX seperti $...$ atau \\frac).
+4. PENUTUP: Akhiri dengan ajakan singkat untuk mencoba langkah berikutnya.`;
 
 const TEACHER_SYSTEM_INSTRUCTION = `Kamu adalah asisten pedagogi untuk guru di aplikasi "Co-Pilot Kelas Saku".
 Tugasmu membantu guru menghemat waktu persiapan dan memetakan pemahaman kelas.
@@ -218,6 +219,14 @@ function getFastFlashModelCandidates(env?: BackendEnv, strictFlashOnly = false):
   return FAST_FREE_FLASH_MODELS;
 }
 
+function getStudentChatModelCandidates(env?: BackendEnv): string[] {
+  const configuredModel = env ? cleanSecretString(env.GEMINI_MODEL) : null;
+  if (configuredModel && configuredModel.toLowerCase().includes('lite')) {
+    return Array.from(new Set([configuredModel, ...STUDENT_FAST_FREE_MODELS]));
+  }
+  return STUDENT_FAST_FREE_MODELS;
+}
+
 function isModelNotFoundError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? '');
   return (
@@ -266,9 +275,10 @@ function getFastFlashThinkingConfig(
 async function generateWithFastFreeFlash<T>(
   runner: (model: string) => Promise<T>,
   env?: BackendEnv,
-  strictFlashOnly = false
+  strictFlashOnly = false,
+  customModels?: string[]
 ): Promise<T> {
-  const models = getFastFlashModelCandidates(env, strictFlashOnly);
+  const models = customModels || getFastFlashModelCandidates(env, strictFlashOnly);
   let lastError: unknown;
   const maxAttempts = 3;
 
@@ -293,7 +303,7 @@ async function generateWithFastFreeFlash<T>(
       attempt < maxAttempts - 1 &&
       (isModelUnavailableError(lastError) || isQuotaOrRateLimitError(lastError))
     ) {
-      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     } else {
       break;
     }
@@ -392,11 +402,10 @@ export function handleHealthCheck(env: BackendEnv, runtime: string): ApiHandlerR
   };
 }
 
-// Endpoint 1: Mode Siswa (Socratic Chat + Photo of Scratch Work + Strict Safety)
-export async function handleStudentChat(
-  body: unknown,
-  env: BackendEnv
-): Promise<ApiHandlerResult> {
+function buildStudentChatParts(body: unknown): {
+  errorResult?: ApiHandlerResult;
+  parts?: Part[];
+} {
   const { message, materiGuru, materiTitle, materiAttachment, studentPhoto, history } =
     (body && typeof body === 'object' ? body : {}) as {
       message?: unknown;
@@ -407,30 +416,101 @@ export async function handleStudentChat(
       history?: unknown;
     };
 
-  const cleanMessage = typeof message === 'string' ? message.trim() : '';
-  const cleanMateri = typeof materiGuru === 'string' ? materiGuru.trim() : '';
+  const cleanMessage = typeof message === 'string' ? message.trim().slice(0, 1200) : '';
+  const rawMateri = typeof materiGuru === 'string' ? materiGuru.trim() : '';
+  const cleanMateri =
+    rawMateri.length > 4500 ? `${rawMateri.slice(0, 4500)}\n...(ringkas)` : rawMateri;
   const cleanTitle = typeof materiTitle === 'string' ? materiTitle.trim() : 'Materi Hari Ini';
   const parsedStudentPhoto = parseAttachment(studentPhoto);
   const parsedMateriAtt = parseAttachment(materiAttachment);
 
   if (!cleanMessage && !parsedStudentPhoto) {
     return {
-      status: 400,
-      body: {
-        code: 'EMPTY_INPUT',
-        error: 'Ketik pertanyaan atau langkah kerjamu terlebih dahulu.',
+      errorResult: {
+        status: 400,
+        body: {
+          code: 'EMPTY_INPUT',
+          error: 'Ketik pertanyaan atau langkah kerjamu terlebih dahulu.',
+        },
       },
     };
   }
 
   if (!cleanMateri && !parsedMateriAtt) {
     return {
-      status: 400,
-      body: {
-        code: 'MISSING_MATERI',
-        error: '[MATERI_GURU] belum tersedia. Minta guru mengisi materi pelajaran terlebih dahulu.',
+      errorResult: {
+        status: 400,
+        body: {
+          code: 'MISSING_MATERI',
+          error: '[MATERI_GURU] belum tersedia. Minta guru mengisi materi pelajaran terlebih dahulu.',
+        },
       },
     };
+  }
+
+  const parts: Part[] = [];
+
+  parts.push({
+    text: `[MATERI_GURU — Judul: ${cleanTitle}]\n${cleanMateri || '(Lihat lampiran dokumen materi guru)'}\n[AKHIR MATERI_GURU]`,
+  });
+
+  if (parsedMateriAtt) {
+    parts.push({
+      inlineData: {
+        mimeType: parsedMateriAtt.mimeType,
+        data: parsedMateriAtt.data,
+      },
+    });
+  }
+
+  if (Array.isArray(history) && history.length > 0) {
+    const recentHistory = history
+      .slice(-4)
+      .map((h) => {
+        if (!h || typeof h !== 'object') return null;
+        const role = (h as { role?: unknown }).role === 'model' ? 'Asisten' : 'Siswa';
+        const text = (h as { text?: unknown }).text;
+        if (typeof text !== 'string' || !text.trim()) return null;
+        const compact = text.trim();
+        return `${role}: ${compact.length > 400 ? `${compact.slice(0, 400)}...` : compact}`;
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    if (recentHistory) {
+      parts.push({
+        text: `Riwayat singkat sebelumnya:\n${recentHistory}`,
+      });
+    }
+  }
+
+  if (parsedStudentPhoto) {
+    parts.push({
+      text: 'Siswa melampirkan foto coretan/langkah kerjanya berikut ini. Periksa dengan cermat, beri apresiasi pada bagian yang benar, identifikasi 1 kesalahan konsep jika ada, lalu beri 1 petunjuk dan 1 pertanyaan pancingan tanpa memberi jawaban akhir:',
+    });
+    parts.push({
+      inlineData: {
+        mimeType: parsedStudentPhoto.mimeType,
+        data: parsedStudentPhoto.data,
+      },
+    });
+  }
+
+  parts.push({
+    text: `Pertanyaan/catatan siswa saat ini:\n${cleanMessage || 'Tolong periksa foto coretan langkah kerja saya ini ya.'}`,
+  });
+
+  return { parts };
+}
+
+// Endpoint 1: Mode Siswa (Flash Lite Cepat & Ringan + Auto Fallback Flash)
+export async function handleStudentChat(
+  body: unknown,
+  env: BackendEnv
+): Promise<ApiHandlerResult> {
+  const prepared = buildStudentChatParts(body);
+  if (prepared.errorResult || !prepared.parts) {
+    return prepared.errorResult!;
   }
 
   const ai = getAiClient(env);
@@ -446,69 +526,25 @@ export async function handleStudentChat(
   }
 
   try {
-    const parts: Part[] = [];
-
-    parts.push({
-      text: `[MATERI_GURU — Judul: ${cleanTitle}]\n${cleanMateri || '(Lihat lampiran dokumen materi guru)'}\n[AKHIR MATERI_GURU]`,
-    });
-
-    if (parsedMateriAtt) {
-      parts.push({
-        inlineData: {
-          mimeType: parsedMateriAtt.mimeType,
-          data: parsedMateriAtt.data,
-        },
-      });
-    }
-
-    if (Array.isArray(history) && history.length > 0) {
-      const recentHistory = history
-        .slice(-6)
-        .map((h) => {
-          if (!h || typeof h !== 'object') return null;
-          const role = (h as { role?: unknown }).role === 'model' ? 'Asisten' : 'Siswa';
-          const text = (h as { text?: unknown }).text;
-          if (typeof text !== 'string' || !text.trim()) return null;
-          return `${role}: ${text.trim()}`;
-        })
-        .filter(Boolean)
-        .join('\n');
-
-      if (recentHistory) {
-        parts.push({
-          text: `Riwayat percakapan sebelumnya:\n${recentHistory}`,
+    const parts = prepared.parts;
+    const studentModels = getStudentChatModelCandidates(env);
+    const response = await generateWithFastFreeFlash(
+      (model) => {
+        const thinkingConfig = getFastFlashThinkingConfig(model);
+        return ai.models.generateContent({
+          model,
+          contents: { parts },
+          config: {
+            systemInstruction: STUDENT_SYSTEM_INSTRUCTION,
+            safetySettings: STRICT_SAFETY_SETTINGS,
+            ...(thinkingConfig ? { thinkingConfig } : {}),
+          },
         });
-      }
-    }
-
-    if (parsedStudentPhoto) {
-      parts.push({
-        text: 'Siswa melampirkan foto coretan/langkah kerjanya berikut ini. Periksa dengan cermat, beri apresiasi pada bagian yang benar, identifikasi 1 kesalahan konsep jika ada, lalu beri 1 petunjuk dan 1 pertanyaan pancingan tanpa memberi jawaban akhir:',
-      });
-      parts.push({
-        inlineData: {
-          mimeType: parsedStudentPhoto.mimeType,
-          data: parsedStudentPhoto.data,
-        },
-      });
-    }
-
-    parts.push({
-      text: `Pertanyaan/catatan siswa saat ini:\n${cleanMessage || 'Tolong periksa foto coretan langkah kerja saya ini ya.'}`,
-    });
-
-    const response = await generateWithFastFreeFlash((model) => {
-      const thinkingConfig = getFastFlashThinkingConfig(model);
-      return ai.models.generateContent({
-        model,
-        contents: { parts },
-        config: {
-          systemInstruction: STUDENT_SYSTEM_INSTRUCTION,
-          safetySettings: STRICT_SAFETY_SETTINGS,
-          ...(thinkingConfig ? { thinkingConfig } : {}),
-        },
-      });
-    }, env, true);
+      },
+      env,
+      true,
+      studentModels
+    );
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {
@@ -548,6 +584,135 @@ export async function handleStudentChat(
       body: { code: mapped.code, error: mapped.error },
     };
   }
+}
+
+// Endpoint 1B: Mode Siswa Streaming SSE (Flash Lite super cepat, respons tampil real-time)
+export async function createStudentChatSseStream(
+  body: unknown,
+  env: BackendEnv
+): Promise<{
+  status: number;
+  stream?: ReadableStream<Uint8Array>;
+  errorBody?: Record<string, unknown>;
+}> {
+  const prepared = buildStudentChatParts(body);
+  if (prepared.errorResult || !prepared.parts) {
+    return {
+      status: prepared.errorResult?.status || 400,
+      errorBody: prepared.errorResult?.body,
+    };
+  }
+
+  const ai = getAiClient(env);
+  if (!ai) {
+    return {
+      status: 503,
+      errorBody: {
+        code: 'API_NOT_CONFIGURED',
+        error:
+          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel rahasia GEMINI_API_KEY (atau API_key) sudah diatur pada server atau dashboard Cloudflare Workers.',
+      },
+    };
+  }
+
+  const parts = prepared.parts;
+  const studentModels = getStudentChatModelCandidates(env);
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const sendEvent = (payload: Record<string, unknown>) => {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+      };
+
+      let lastError: unknown = null;
+      let emittedAnyText = false;
+      let finishedCleanly = false;
+
+      for (let attempt = 0; attempt < 2 && !finishedCleanly; attempt += 1) {
+        for (let i = 0; i < studentModels.length && !finishedCleanly; i += 1) {
+          const model = studentModels[i];
+          const thinkingConfig = getFastFlashThinkingConfig(model);
+          try {
+            const responseStream = await ai.models.generateContentStream({
+              model,
+              contents: { parts },
+              config: {
+                systemInstruction: STUDENT_SYSTEM_INSTRUCTION,
+                safetySettings: STRICT_SAFETY_SETTINGS,
+                ...(thinkingConfig ? { thinkingConfig } : {}),
+              },
+            });
+
+            for await (const chunk of responseStream) {
+              const finishReason = chunk.candidates?.[0]?.finishReason;
+              if (finishReason === 'SAFETY') {
+                sendEvent({
+                  type: 'safety',
+                  reply:
+                    'Maaf, pesan tersebut tidak dapat diproses oleh filter keamanan belajar kami. Yuk, fokus kembali pada materi pelajaran hari ini atau tanyakan langsung ke gurumu di kelas.',
+                });
+                finishedCleanly = true;
+                break;
+              }
+              const delta = chunk.text ?? '';
+              if (delta) {
+                emittedAnyText = true;
+                sendEvent({ type: 'delta', text: delta });
+              }
+            }
+
+            if (!finishedCleanly) {
+              if (emittedAnyText) {
+                sendEvent({ type: 'done' });
+                finishedCleanly = true;
+              } else {
+                lastError = new Error('EMPTY_RESPONSE');
+              }
+            }
+          } catch (err) {
+            lastError = err;
+            if (emittedAnyText) {
+              // Sudah mengirim sebagian teks, akhiri dengan aman
+              sendEvent({ type: 'done' });
+              finishedCleanly = true;
+              break;
+            }
+            const canRetry =
+              isModelNotFoundError(err) ||
+              isModelUnavailableError(err) ||
+              isQuotaOrRateLimitError(err);
+            if (!canRetry) {
+              break;
+            }
+          }
+        }
+
+        if (
+          !finishedCleanly &&
+          attempt === 0 &&
+          (isModelUnavailableError(lastError) || isQuotaOrRateLimitError(lastError))
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        } else if (!finishedCleanly) {
+          break;
+        }
+      }
+
+      if (!finishedCleanly) {
+        const mapped = mapGeminiError(lastError);
+        sendEvent({
+          type: 'error',
+          code: mapped.code,
+          error: mapped.error,
+        });
+      }
+
+      controller.close();
+    },
+  });
+
+  return { status: 200, stream };
 }
 
 // Endpoint 2: Mode Guru — Analisis Miskonsepsi (Structured Outputs JSON Schema)
