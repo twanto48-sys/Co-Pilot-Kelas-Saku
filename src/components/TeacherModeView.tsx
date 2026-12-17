@@ -104,19 +104,29 @@ export function TeacherModeView({
 
   const assignedClassName =
     teacherRecord?.schoolClass?.trim() || activeTeacherClass?.trim() || '';
+  const assignedSchoolName = teacherRecord?.schoolName?.trim() || '';
+
+  const sameSchoolIfBothSet = (a?: string, b?: string) => {
+    const cleanA = (a || '').trim().toLowerCase();
+    const cleanB = (b || '').trim().toLowerCase();
+    if (!cleanA || !cleanB) return true;
+    return cleanA === cleanB;
+  };
 
   const visibleRombels = isInisiator
     ? rombels
     : rombels.filter(
         (r) =>
           (assignedClassName &&
-            r.name.trim().toLowerCase() === assignedClassName.toLowerCase()) ||
+            r.name.trim().toLowerCase() === assignedClassName.toLowerCase() &&
+            sameSchoolIfBothSet(r.schoolName, assignedSchoolName)) ||
           (activeUserUid && r.ownerUid === activeUserUid)
       );
 
   // Rombel & Student Roster state
   const [selectedRombelId, setSelectedRombelId] = useState<string>('');
   const [expandedRombelId, setExpandedRombelId] = useState<string | null>(null);
+  const [newRombelSchool, setNewRombelSchool] = useState(assignedSchoolName);
   const [newRombelName, setNewRombelName] = useState('');
   const [newRombelGrade, setNewRombelGrade] = useState(materi.gradeLevel);
   const [newRombelSubject, setNewRombelSubject] = useState(materi.subject);
@@ -129,10 +139,17 @@ export function TeacherModeView({
 
   // Edit Rombel state
   const [editingRombelId, setEditingRombelId] = useState<string | null>(null);
+  const [editRombelSchool, setEditRombelSchool] = useState('');
   const [editRombelName, setEditRombelName] = useState('');
   const [editRombelGrade, setEditRombelGrade] = useState('');
   const [editRombelSubject, setEditRombelSubject] = useState('');
   const [editRombelTeacher, setEditRombelTeacher] = useState('');
+
+  useEffect(() => {
+    if (assignedSchoolName && !newRombelSchool.trim()) {
+      setNewRombelSchool(assignedSchoolName);
+    }
+  }, [assignedSchoolName]);
 
   useEffect(() => {
     if (visibleRombels.length === 0) {
@@ -147,7 +164,9 @@ export function TeacherModeView({
       const assignedMatch =
         !isInisiator && assignedClassName
           ? visibleRombels.find(
-              (r) => r.name.trim().toLowerCase() === assignedClassName.toLowerCase()
+              (r) =>
+                r.name.trim().toLowerCase() === assignedClassName.toLowerCase() &&
+                sameSchoolIfBothSet(r.schoolName, assignedSchoolName)
             )
           : undefined;
       const own = activeUserUid
@@ -155,7 +174,7 @@ export function TeacherModeView({
         : undefined;
       setSelectedRombelId((assignedMatch || own || visibleRombels[0]).id);
     }
-  }, [visibleRombels, selectedRombelId, expandedRombelId, activeUserUid, assignedClassName, isInisiator]);
+  }, [visibleRombels, selectedRombelId, expandedRombelId, activeUserUid, assignedClassName, assignedSchoolName, isInisiator]);
 
   // Misconception state (terisolasi per kelas/rombel guru yang login)
   const [selectedAnalysisRombelId, setSelectedAnalysisRombelId] = useState<string>('');
@@ -443,7 +462,8 @@ export function TeacherModeView({
     const matchesAssigned = Boolean(
       !isInisiator &&
         assignedClassName &&
-        rombel.name.trim().toLowerCase() === assignedClassName.toLowerCase()
+        rombel.name.trim().toLowerCase() === assignedClassName.toLowerCase() &&
+        sameSchoolIfBothSet(rombel.schoolName, assignedSchoolName)
     );
     return rombel.ownerUid === activeUserUid || isInisiator || matchesAssigned;
   };
@@ -468,6 +488,7 @@ export function TeacherModeView({
     e.preventDefault();
     if (!activeUserUid) return;
 
+    const cleanSchool = (newRombelSchool || assignedSchoolName).trim();
     const cleanName = newRombelName.trim();
     const cleanGrade = newRombelGrade.trim() || materi.gradeLevel;
     const cleanSubject = newRombelSubject.trim() || materi.subject;
@@ -475,7 +496,7 @@ export function TeacherModeView({
     const cleanContent = materi.content.trim();
 
     if (cleanName.length < 2) {
-      setRombelError('Nama kelas/rombel minimal 2 karakter (misal: Kelas V A).');
+      setRombelError('Nama kelas/rombel minimal 2 karakter (misal: 1 A atau Kelas V A).');
       return;
     }
     if (cleanTitle.length < 2 || cleanContent.length < 10) {
@@ -491,6 +512,7 @@ export function TeacherModeView({
     try {
       const createdId = await createRombel({
         name: cleanName,
+        schoolName: cleanSchool,
         gradeLevel: cleanGrade,
         subject: cleanSubject,
         teacherName: activeTeacherName || 'Guru SD',
@@ -719,6 +741,7 @@ export function TeacherModeView({
 
   const handleStartEditRombel = (rombel: Rombel) => {
     setEditingRombelId(rombel.id);
+    setEditRombelSchool(rombel.schoolName || assignedSchoolName || '');
     setEditRombelName(rombel.name);
     setEditRombelGrade(rombel.gradeLevel);
     setEditRombelSubject(rombel.subject);
@@ -733,6 +756,7 @@ export function TeacherModeView({
     e.preventDefault();
     if (!canManageRombel(rombel)) return;
 
+    const cleanSchool = editRombelSchool.trim();
     const cleanName = editRombelName.trim();
     const cleanGrade = editRombelGrade.trim() || materi.gradeLevel;
     const cleanSubject = editRombelSubject.trim() || materi.subject;
@@ -753,6 +777,7 @@ export function TeacherModeView({
     try {
       await updateRombelDetails(rombel.id, {
         name: cleanName,
+        schoolName: cleanSchool,
         gradeLevel: cleanGrade,
         subject: cleanSubject,
         teacherName: cleanTeacher,
@@ -779,8 +804,8 @@ export function TeacherModeView({
               </span>{' '}
               {activeTeacherName} ·{' '}
               {isInisiator
-                ? 'Mengelola seluruh rombel & akses guru'
-                : `Terdaftar pada kelas: ${assignedClassName || 'Belum ditetapkan'}`}
+                ? 'Mengelola seluruh sekolah, rombel & akses guru'
+                : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
             </div>
           )}
 
@@ -1295,7 +1320,24 @@ export function TeacherModeView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="new-rombel-school"
+                    className="block text-[11px] font-medium text-[#4B647D]"
+                  >
+                    Sekolah / Nama Sekolah
+                  </label>
+                  <input
+                    id="new-rombel-school"
+                    type="text"
+                    maxLength={100}
+                    value={newRombelSchool}
+                    onChange={(e) => setNewRombelSchool(e.target.value)}
+                    placeholder="Contoh: SDN 01 Nusantara"
+                    className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                  />
+                </div>
                 <div>
                   <label
                     htmlFor="new-rombel-name"
@@ -1309,7 +1351,7 @@ export function TeacherModeView({
                     required
                     value={newRombelName}
                     onChange={(e) => setNewRombelName(e.target.value)}
-                    placeholder="Contoh: Kelas V A"
+                    placeholder="Contoh: 1 A atau Kelas V A"
                     className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                   />
                 </div>
@@ -1432,7 +1474,8 @@ export function TeacherModeView({
                         !isInisiator &&
                           assignedClassName &&
                           rombel.name.trim().toLowerCase() ===
-                            assignedClassName.toLowerCase()
+                            assignedClassName.toLowerCase() &&
+                          sameSchoolIfBothSet(rombel.schoolName, assignedSchoolName)
                       );
 
                     return (
@@ -1456,6 +1499,16 @@ export function TeacherModeView({
                               <span className="font-display text-sm font-bold text-[#0F2942] break-words">
                                 {rombel.name}
                               </span>
+                              {rombel.schoolName && (
+                                <>
+                                  <span className="text-[#94A3B8]" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="text-xs font-semibold text-[#1B4D8E] break-words">
+                                    {rombel.schoolName}
+                                  </span>
+                                </>
+                              )}
                               <span className="text-[#94A3B8]" aria-hidden="true">
                                 ·
                               </span>
@@ -1643,6 +1696,23 @@ export function TeacherModeView({
                                   Edit Data Kelas / Rombel
                                 </p>
                                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                  <div className="sm:col-span-2">
+                                    <label
+                                      htmlFor={`edit-rombel-school-${rombel.id}`}
+                                      className="block text-[11px] font-medium text-[#4B647D]"
+                                    >
+                                      Sekolah / Nama Sekolah
+                                    </label>
+                                    <input
+                                      id={`edit-rombel-school-${rombel.id}`}
+                                      type="text"
+                                      maxLength={100}
+                                      value={editRombelSchool}
+                                      onChange={(e) => setEditRombelSchool(e.target.value)}
+                                      placeholder="contoh: SDN 01 Nusantara"
+                                      className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                                    />
+                                  </div>
                                   <div>
                                     <label
                                       htmlFor={`edit-rombel-name-${rombel.id}`}

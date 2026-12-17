@@ -29,6 +29,7 @@ export interface RombelMaterialEntry {
 export interface Rombel {
   id: string;
   name: string;
+  schoolName?: string;
   gradeLevel: string;
   subject: string;
   teacherName: string;
@@ -45,6 +46,7 @@ export interface TeacherAccessRecord {
   id: string; // normalized lowercase email
   email: string;
   displayName: string;
+  schoolName?: string;
   schoolClass: string;
   role: TeacherRole;
   active: boolean;

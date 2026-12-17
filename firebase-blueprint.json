@@ -17,11 +17,16 @@
           "maxLength": 80,
           "description": "Nama lengkap guru."
         },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Nama sekolah dasar tempat guru bertugas."
+        },
         "schoolClass": {
           "type": "string",
           "minLength": 2,
           "maxLength": 80,
-          "description": "Kelas atau mata pelajaran SD yang diampu (misal: Wali Kelas V SD)."
+          "description": "Kelas atau mata pelajaran SD yang diampu (misal: 1 A atau Kelas V A)."
         },
         "role": {
           "type": "string",
@@ -304,7 +309,12 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 60,
-          "description": "Nama rombel atau kelas (misal: Kelas V A)."
+          "description": "Nama rombel atau kelas (misal: 1 A atau Kelas V A)."
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Nama sekolah dasar tempat kelas/rombel berada."
         },
         "gradeLevel": {
           "type": "string",

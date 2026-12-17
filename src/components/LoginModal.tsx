@@ -195,7 +195,7 @@ export function LoginModal({
                     </p>
                     <p className="truncate text-xs text-[#4B647D]">{user.email}</p>
                     <p className="mt-0.5 text-xs font-semibold text-[#0D9488]">
-                      {schoolClass} ·{' '}
+                      {[teacherRecord?.schoolName, schoolClass].filter(Boolean).join(' · ')} ·{' '}
                       {isInisiator
                         ? 'Inisiator'
                         : isAuthorizedTeacher
@@ -213,7 +213,7 @@ export function LoginModal({
                     {isInisiator
                       ? 'Akun Inisiator terverifikasi dan siap mengelola seluruh guru & rombel SD.'
                       : teacherRecord?.schoolClass
-                      ? `Akun Guru SD terkonfirmasi pada kelas: ${teacherRecord.schoolClass}.`
+                      ? `Akun Guru SD terkonfirmasi pada ${[teacherRecord?.schoolName, teacherRecord.schoolClass].filter(Boolean).join(' · ')}.`
                       : 'Akun Anda terverifikasi dan siap bekerja di Mode Guru SD.'}
                   </span>
                 </div>

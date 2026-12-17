@@ -203,12 +203,14 @@ export async function listTeacherAccessRecords(): Promise<TeacherAccessRecord[]>
 export async function addTeacherAccess(payload: {
   email: string;
   displayName: string;
+  schoolName?: string;
   schoolClass: string;
   role: TeacherRole;
   addedByUid: string;
   addedByEmail: string;
 }): Promise<void> {
   const normalizedEmail = payload.email.trim().toLowerCase().slice(0, 128);
+  const cleanSchoolName = (payload.schoolName || '').trim().slice(0, 100);
   const path = `teacherAccess/${normalizedEmail}`;
   const docRef = doc(db, 'teacherAccess', normalizedEmail);
   try {
@@ -216,6 +218,7 @@ export async function addTeacherAccess(payload: {
     if (existingSnap.exists()) {
       await updateDoc(docRef, {
         displayName: payload.displayName.trim().slice(0, 80),
+        schoolName: cleanSchoolName,
         schoolClass: payload.schoolClass.trim().slice(0, 80),
         role: payload.role,
         active: true,
@@ -227,6 +230,7 @@ export async function addTeacherAccess(payload: {
     await setDoc(docRef, {
       email: normalizedEmail,
       displayName: payload.displayName.trim().slice(0, 80),
+      schoolName: cleanSchoolName,
       schoolClass: payload.schoolClass.trim().slice(0, 80),
       role: payload.role,
       active: true,
@@ -258,6 +262,7 @@ export async function toggleTeacherAccessActive(
 export async function updateTeacherAccess(payload: {
   emailId: string;
   displayName: string;
+  schoolName?: string;
   schoolClass: string;
   role: TeacherRole;
 }): Promise<void> {
@@ -265,6 +270,7 @@ export async function updateTeacherAccess(payload: {
   try {
     await updateDoc(doc(db, 'teacherAccess', payload.emailId), {
       displayName: payload.displayName.trim().slice(0, 80),
+      schoolName: (payload.schoolName || '').trim().slice(0, 100),
       schoolClass: payload.schoolClass.trim().slice(0, 80),
       role: payload.role,
       updatedAt: serverTimestamp(),
@@ -581,6 +587,7 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
       snap.docs.map(async (d) => {
         const data = d.data() as {
           name: string;
+          schoolName?: string;
           gradeLevel: string;
           subject: string;
           teacherName: string;
@@ -689,6 +696,7 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
         return {
           id: d.id,
           name: data.name,
+          schoolName: (data.schoolName || '').trim(),
           gradeLevel: data.gradeLevel,
           subject: data.subject,
           teacherName: data.teacherName,
@@ -877,6 +885,7 @@ export async function deleteRombelStudentLog(
 
 export async function createRombel(payload: {
   name: string;
+  schoolName?: string;
   gradeLevel: string;
   subject: string;
   teacherName: string;
@@ -884,11 +893,12 @@ export async function createRombel(payload: {
   materialTitle: string;
   materialContent: string;
 }): Promise<string> {
-  const rombelId = `rombel-${Date.now()}`;
+  const rombelId = `rombel-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const path = `rombels/${rombelId}`;
   try {
     await setDoc(doc(db, 'rombels', rombelId), {
       name: payload.name.trim().slice(0, 60),
+      schoolName: (payload.schoolName || '').trim().slice(0, 100),
       gradeLevel: payload.gradeLevel.trim().slice(0, 40),
       subject: payload.subject.trim().slice(0, 60),
       teacherName: payload.teacherName.trim().slice(0, 80),
@@ -918,6 +928,7 @@ export async function updateRombelMaterial(
   rombelId: string,
   payload: {
     name?: string;
+    schoolName?: string;
     gradeLevel: string;
     subject: string;
     materialTitle: string;
@@ -937,6 +948,9 @@ export async function updateRombelMaterial(
     };
     if (payload.name) {
       updateBody.name = payload.name.trim().slice(0, 60);
+    }
+    if (typeof payload.schoolName === 'string') {
+      updateBody.schoolName = payload.schoolName.trim().slice(0, 100);
     }
     await updateDoc(doc(db, 'rombels', rombelId), updateBody);
 
@@ -965,6 +979,7 @@ export async function updateRombelDetails(
   rombelId: string,
   payload: {
     name: string;
+    schoolName?: string;
     gradeLevel: string;
     subject: string;
     teacherName: string;
@@ -972,13 +987,17 @@ export async function updateRombelDetails(
 ): Promise<void> {
   const path = `rombels/${rombelId}`;
   try {
-    await updateDoc(doc(db, 'rombels', rombelId), {
+    const body: Record<string, unknown> = {
       name: payload.name.trim().slice(0, 60),
       gradeLevel: payload.gradeLevel.trim().slice(0, 40),
       subject: payload.subject.trim().slice(0, 60),
       teacherName: payload.teacherName.trim().slice(0, 80),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof payload.schoolName === 'string') {
+      body.schoolName = payload.schoolName.trim().slice(0, 100);
+    }
+    await updateDoc(doc(db, 'rombels', rombelId), body);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1052,11 +1071,15 @@ export async function removeRombelStudent(
 
 function inferGradeLevelFromClassName(className: string, fallbackGrade: string): string {
   const upper = className.toUpperCase();
-  const romanMatch = upper.match(/\b(VI|IV|V|III|II|I)\b/);
+  const romanMatch = upper.match(
+    /(?:^|\bKELAS\s*|\s)(VI|IV|V|III|II|I)(?=$|[\s\-_./]|[A-Z](?=$|[\s\-_./]))/
+  );
   if (romanMatch) {
     return `Kelas ${romanMatch[1]} SD`;
   }
-  const digitMatch = upper.match(/\b([1-6])\b/);
+  const digitMatch = upper.match(
+    /(?:^|\bKELAS\s*|\s)([1-6])(?=$|[\s\-_./]|[A-Z](?=$|[\s\-_./]))/
+  );
   if (digitMatch) {
     const romanMap: Record<string, string> = {
       '1': 'I',
@@ -1073,19 +1096,45 @@ function inferGradeLevelFromClassName(className: string, fallbackGrade: string):
 
 export async function ensureRombelForTeacherAccess(payload: {
   name: string;
+  schoolName?: string;
   teacherName: string;
   ownerUid: string;
   defaultMateri: MateriGuru;
 }): Promise<string | null> {
   const cleanName = payload.name.trim().slice(0, 60);
+  const cleanSchool = (payload.schoolName || '').trim().slice(0, 100);
+  const cleanTeacher = (payload.teacherName || 'Guru SD').trim().slice(0, 80);
   if (cleanName.length < 2) return null;
 
+  const norm = (val?: string) => (val || '').trim().toLowerCase();
   const existingRombels = await listRombelsWithStudents();
-  const existing = existingRombels.find(
-    (r) => r.name.trim().toLowerCase() === cleanName.toLowerCase()
+  const exactMatch = existingRombels.find(
+    (r) =>
+      norm(r.name) === norm(cleanName) &&
+      norm(r.schoolName) === norm(cleanSchool)
   );
-  if (existing) {
-    return existing.id;
+  if (exactMatch) {
+    return exactMatch.id;
+  }
+
+  if (cleanSchool) {
+    const legacyMatch = existingRombels.find(
+      (r) =>
+        norm(r.name) === norm(cleanName) &&
+        !norm(r.schoolName) &&
+        (norm(r.teacherName) === norm(cleanTeacher) ||
+          r.ownerUid === payload.ownerUid)
+    );
+    if (legacyMatch) {
+      await updateRombelDetails(legacyMatch.id, {
+        name: legacyMatch.name,
+        schoolName: cleanSchool,
+        gradeLevel: legacyMatch.gradeLevel,
+        subject: legacyMatch.subject,
+        teacherName: cleanTeacher || legacyMatch.teacherName,
+      });
+      return legacyMatch.id;
+    }
   }
 
   const inferredGrade = inferGradeLevelFromClassName(
@@ -1095,9 +1144,10 @@ export async function ensureRombelForTeacherAccess(payload: {
 
   return createRombel({
     name: cleanName,
+    schoolName: cleanSchool,
     gradeLevel: inferredGrade,
     subject: payload.defaultMateri.subject || 'Tematik SD',
-    teacherName: (payload.teacherName || 'Guru SD').trim().slice(0, 80),
+    teacherName: cleanTeacher,
     ownerUid: payload.ownerUid,
     materialTitle: payload.defaultMateri.title,
     materialContent: payload.defaultMateri.content,
@@ -1106,22 +1156,33 @@ export async function ensureRombelForTeacherAccess(payload: {
 
 export async function syncRombelFromTeacherEdit(payload: {
   previousClassName: string;
+  previousSchoolName?: string;
   nextClassName: string;
+  nextSchoolName?: string;
   teacherName: string;
   ownerUid: string;
   defaultMateri: MateriGuru;
 }): Promise<void> {
   const cleanNext = payload.nextClassName.trim().slice(0, 60);
   const cleanPrev = payload.previousClassName.trim().toLowerCase();
+  const cleanPrevSchool = (payload.previousSchoolName || '').trim().toLowerCase();
+  const cleanNextSchool = (payload.nextSchoolName || '').trim().slice(0, 100);
   const cleanTeacher = (payload.teacherName || 'Guru SD').trim().slice(0, 80);
   if (cleanNext.length < 2) return;
 
+  const norm = (val?: string) => (val || '').trim().toLowerCase();
   const existingRombels = await listRombelsWithStudents();
   const matchPrev = cleanPrev
-    ? existingRombels.find((r) => r.name.trim().toLowerCase() === cleanPrev)
+    ? existingRombels.find(
+        (r) =>
+          norm(r.name) === cleanPrev &&
+          (norm(r.schoolName) === cleanPrevSchool || !norm(r.schoolName))
+      )
     : undefined;
   const matchNext = existingRombels.find(
-    (r) => r.name.trim().toLowerCase() === cleanNext.toLowerCase()
+    (r) =>
+      norm(r.name) === cleanNext.toLowerCase() &&
+      norm(r.schoolName) === cleanNextSchool.toLowerCase()
   );
 
   const target = matchPrev || matchNext;
@@ -1129,6 +1190,7 @@ export async function syncRombelFromTeacherEdit(payload: {
     const nextGrade = inferGradeLevelFromClassName(cleanNext, target.gradeLevel);
     await updateRombelDetails(target.id, {
       name: cleanNext,
+      schoolName: cleanNextSchool,
       gradeLevel: nextGrade,
       subject: target.subject,
       teacherName: cleanTeacher,
@@ -1138,6 +1200,7 @@ export async function syncRombelFromTeacherEdit(payload: {
 
   await ensureRombelForTeacherAccess({
     name: cleanNext,
+    schoolName: cleanNextSchool,
     teacherName: cleanTeacher,
     ownerUid: payload.ownerUid,
     defaultMateri: payload.defaultMateri,

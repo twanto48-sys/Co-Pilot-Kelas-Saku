@@ -81,9 +81,6 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [initiatorInfoOpen, setInitiatorInfoOpen] = useState(false);
-  const [guruSelectedRombelId, setGuruSelectedRombelId] = useState<string | null>(
-    null
-  );
 
   // Firebase Auth & RBAC state
   const [user, setUser] = useState<User | null>(null);
@@ -178,6 +175,7 @@ export default function App() {
           try {
             await ensureRombelForTeacherAccess({
               name: roleInfo.record.schoolClass,
+              schoolName: roleInfo.record.schoolName || '',
               teacherName: roleInfo.record.displayName,
               ownerUid: targetUser.uid,
               defaultMateri: ws.materi || materiRef.current,
@@ -406,52 +404,6 @@ export default function App() {
 
   const headerTeacherLabel = user ? activeTeacherName || 'Akun Guru' : null;
 
-  const publishedRombelsForStudent = firestoreRombels.filter(
-    (r) => r.isPublished !== false && r.students.length > 0
-  );
-  const latestPublishedRombel =
-    [...publishedRombelsForStudent].sort(
-      (a, b) => b.materialUpdatedAtMs - a.materialUpdatedAtMs
-    )[0] || null;
-
-  const activeTeacherRombel =
-    (guruSelectedRombelId &&
-      firestoreRombels.find((r) => r.id === guruSelectedRombelId)) ||
-    (!isInisiator && teacherRecord?.schoolClass
-      ? firestoreRombels.find(
-          (r) =>
-            r.name.trim().toLowerCase() ===
-            teacherRecord.schoolClass.trim().toLowerCase()
-        )
-      : null) ||
-    [...firestoreRombels].sort(
-      (a, b) => b.materialUpdatedAtMs - a.materialUpdatedAtMs
-    )[0] ||
-    null;
-
-  const footerPublishTarget =
-    portalView === 'siswa'
-      ? selectedRombel
-        ? {
-            label: selectedRombel.name,
-            ms:
-              selectedSessionBucket === 'terdahulu' && selectedMaterial
-                ? selectedMaterial.createdAtMs
-                : selectedRombel.materialUpdatedAtMs,
-          }
-        : latestPublishedRombel
-        ? {
-            label: latestPublishedRombel.name,
-            ms: latestPublishedRombel.materialUpdatedAtMs,
-          }
-        : null
-      : activeTeacherRombel
-      ? {
-          label: activeTeacherRombel.name,
-          ms: activeTeacherRombel.materialUpdatedAtMs,
-        }
-      : null;
-
   return (
     <div id="top" className="min-h-screen overflow-x-hidden bg-[#F4F8FB] text-[#0F2942] flex flex-col">
       <HeaderBar
@@ -567,8 +519,8 @@ export default function App() {
                       {' · '}
                       <span className="font-semibold text-[#0F2942]">
                         {isInisiator ? 'Inisiator' : 'Guru'}: {activeTeacherName}
-                        {!isInisiator && teacherRecord?.schoolClass
-                          ? ` (${teacherRecord.schoolClass})`
+                        {!isInisiator && (teacherRecord?.schoolName || teacherRecord?.schoolClass)
+                          ? ` (${[teacherRecord?.schoolName, teacherRecord?.schoolClass].filter(Boolean).join(' · ')})`
                           : ''}
                       </span>
                     </>
@@ -689,7 +641,6 @@ export default function App() {
                   rombels={firestoreRombels}
                   isLoadingRombels={isLoadingRombels}
                   onRefreshRombels={refreshRombels}
-                  onSelectedRombelChange={(r) => setGuruSelectedRombelId(r?.id ?? null)}
                 />
               </>
             )}
@@ -697,7 +648,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer ringkas dengan tanggal pembaruan, jam terbit materi kelas, dan Versi Aplikasi */}
+      {/* Footer ringkas dengan tanggal pembaruan dan Versi Aplikasi */}
       <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
         <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-1.5 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
@@ -705,17 +656,6 @@ export default function App() {
               <>
                 <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
                   Diperbarui {__APP_UPDATED_AT__}
-                </span>
-                <span className="text-[#94A3B8]" aria-hidden="true">
-                  ·
-                </span>
-              </>
-            )}
-            {footerPublishTarget && footerPublishTarget.ms > 0 && (
-              <>
-                <span className="text-[11px] font-medium text-[#0D9488] tabular-nums">
-                  Terbit materi {footerPublishTarget.label}:{' '}
-                  {formatMaterialDateTime(footerPublishTarget.ms)}
                 </span>
                 <span className="text-[#94A3B8]" aria-hidden="true">
                   ·
