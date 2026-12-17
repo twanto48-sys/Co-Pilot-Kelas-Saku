@@ -331,20 +331,38 @@ export function QuizTokenManager({
 
     setIsSavingQuiz(true);
     try {
+      const cleanSubject = materi.subject || 'Tematik SD';
+      const cleanGrade = materi.gradeLevel || 'Kelas SD';
       const savedId = await saveQuizToBank({
         quizId: editingQuizId,
         ownerUid: activeUserUid,
         ownerName: activeTeacherName || 'Guru SD',
         title: cleanTitle,
-        subject: materi.subject || 'Tematik SD',
-        gradeLevel: materi.gradeLevel || 'Kelas SD',
+        subject: cleanSubject,
+        gradeLevel: cleanGrade,
         sourceType: quizSourceType,
         questions: draftQuestions,
       });
 
+      const optimisticQuiz: SavedQuiz = {
+        id: savedId,
+        ownerUid: activeUserUid,
+        ownerName: activeTeacherName || 'Guru SD',
+        title: cleanTitle,
+        subject: cleanSubject,
+        gradeLevel: cleanGrade,
+        sourceType: quizSourceType,
+        questions: draftQuestions.map((q, idx) => ({ ...q, number: idx + 1 })),
+        totalMaxScore: totalDraftMaxScore,
+        updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+      };
+
+      setSavedQuizzes((prev) => [
+        optimisticQuiz,
+        ...prev.filter((item) => item.id !== savedId),
+      ]);
       setEditingQuizId(savedId);
       setSelectedQuizIdForAssign(savedId);
-      await loadTeacherExamData();
       setQuizNotice(
         `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}).`
       );
@@ -385,7 +403,13 @@ export function QuizTokenManager({
       if (editingQuizId === quiz.id) {
         setEditingQuizId(undefined);
       }
-      await loadTeacherExamData();
+      setSavedQuizzes((prev) => {
+        const remaining = prev.filter((item) => item.id !== quiz.id);
+        if (selectedQuizIdForAssign === quiz.id) {
+          setSelectedQuizIdForAssign(remaining[0]?.id || '');
+        }
+        return remaining;
+      });
       setQuizNotice(`Bank soal "${quiz.title}" dihapus.`);
     } catch {
       setQuizError('Gagal menghapus bank soal.');
@@ -450,8 +474,32 @@ export function QuizTokenManager({
         singleAttempt,
         active: activeOnCreate,
       });
-      const rombelLabel = String(res.assignment.rombelName || 'kelas terpilih');
-      await loadTeacherExamData();
+      const rawAssign = res.assignment || {};
+      const rombelLabel = String(rawAssign.rombelName || 'kelas terpilih');
+      const createdAssignment: ExamAssignmentRecord = {
+        id: String(rawAssign.id || rawAssign.assignmentId || ''),
+        assignmentId: String(rawAssign.assignmentId || rawAssign.id || ''),
+        ownerUid: String(rawAssign.ownerUid || activeUserUid || ''),
+        ownerName: activeTeacherName || 'Guru SD',
+        rombelId: String(rawAssign.rombelId || selectedRombelIdForAssign),
+        rombelName: rombelLabel,
+        quizId: String(rawAssign.quizId || selectedQuizIdForAssign),
+        quizTitle: String(rawAssign.quizTitle || 'Kuis Kelas'),
+        subject: String(rawAssign.subject || 'Tematik SD'),
+        gradeLevel: String(rawAssign.gradeLevel || 'Kelas SD'),
+        active: typeof rawAssign.active === 'boolean' ? rawAssign.active : activeOnCreate,
+        singleAttempt:
+          typeof rawAssign.singleAttempt === 'boolean'
+            ? rawAssign.singleAttempt
+            : singleAttempt,
+        questionCount: Number(rawAssign.questionCount || 0),
+        totalMaxScore: Number(rawAssign.totalMaxScore || 0),
+        updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+      };
+      setAssignments((prev) => [
+        createdAssignment,
+        ...prev.filter((a) => a.assignmentId !== createdAssignment.assignmentId),
+      ]);
       setAssignNotice(
         `Kuis berhasil diterbitkan untuk ${rombelLabel} (validasi nama resmi otomatis aktif).`
       );
@@ -469,17 +517,22 @@ export function QuizTokenManager({
   const handleToggleAssignmentActive = async (item: ExamAssignmentRecord) => {
     const idToken = await getIdTokenOrError();
     if (!idToken) return;
+    const nextActive = !item.active;
     setAssignBusy(true);
     setAssignError(null);
     setAssignNotice(null);
     try {
       await updateExamAssignmentApi(idToken, item.assignmentId, {
-        active: !item.active,
+        active: nextActive,
       });
-      await loadTeacherExamData();
+      setAssignments((prev) =>
+        prev.map((a) =>
+          a.assignmentId === item.assignmentId ? { ...a, active: nextActive } : a
+        )
+      );
       setAssignNotice(
         `Kuis "${item.quizTitle}" untuk ${item.rombelName} sekarang ${
-          !item.active ? 'AKTIF' : 'NONAKTIF'
+          nextActive ? 'AKTIF' : 'NONAKTIF'
         }.`
       );
     } catch (err) {
@@ -494,17 +547,24 @@ export function QuizTokenManager({
   const handleToggleSingleAttempt = async (item: ExamAssignmentRecord) => {
     const idToken = await getIdTokenOrError();
     if (!idToken) return;
+    const nextSingle = !item.singleAttempt;
     setAssignBusy(true);
     setAssignError(null);
     setAssignNotice(null);
     try {
       await updateExamAssignmentApi(idToken, item.assignmentId, {
-        singleAttempt: !item.singleAttempt,
+        singleAttempt: nextSingle,
       });
-      await loadTeacherExamData();
+      setAssignments((prev) =>
+        prev.map((a) =>
+          a.assignmentId === item.assignmentId
+            ? { ...a, singleAttempt: nextSingle }
+            : a
+        )
+      );
       setAssignNotice(
         `Mode pengerjaan "${item.quizTitle}" diubah menjadi ${
-          !item.singleAttempt ? '1x Pengerjaan' : 'Bisa Diulang'
+          nextSingle ? '1x Pengerjaan' : 'Bisa Diulang'
         }.`
       );
     } catch (err) {
@@ -526,9 +586,25 @@ export function QuizTokenManager({
       await updateExamAssignmentApi(idToken, item.assignmentId, {
         syncFromQuiz: true,
       });
-      await loadTeacherExamData();
+      const matchedQuiz = savedQuizzes.find((q) => q.id === item.quizId);
+      if (matchedQuiz) {
+        setAssignments((prev) =>
+          prev.map((a) =>
+            a.assignmentId === item.assignmentId
+              ? {
+                  ...a,
+                  quizTitle: matchedQuiz.title,
+                  subject: matchedQuiz.subject,
+                  gradeLevel: matchedQuiz.gradeLevel,
+                  questionCount: matchedQuiz.questions.length,
+                  totalMaxScore: matchedQuiz.totalMaxScore,
+                }
+              : a
+          )
+        );
+      }
       setAssignNotice(
-        `Soal & kunci jawaban "${item.quizTitle}" untuk ${item.rombelName} disinkronkan ulang.`
+        `Soal & kunci jawaban "${matchedQuiz?.title || item.quizTitle}" untuk ${item.rombelName} disinkronkan ulang.`
       );
     } catch (err) {
       setAssignError(
@@ -549,7 +625,9 @@ export function QuizTokenManager({
     setAssignNotice(null);
     try {
       await deleteExamAssignmentApi(idToken, item.assignmentId);
-      await loadTeacherExamData();
+      setAssignments((prev) =>
+        prev.filter((a) => a.assignmentId !== item.assignmentId)
+      );
       setAssignNotice(`Kuis "${item.quizTitle}" untuk ${item.rombelName} berhasil dihapus.`);
     } catch (err) {
       setAssignError(
@@ -564,7 +642,7 @@ export function QuizTokenManager({
     setAssignError(null);
     try {
       await deleteExamSubmission(subId);
-      await loadTeacherExamData();
+      setSubmissions((prev) => prev.filter((s) => s.id !== subId));
     } catch {
       setAssignError('Gagal menghapus data nilai siswa.');
     }

@@ -25,8 +25,8 @@ export interface ApiHandlerResult {
   body: Record<string, unknown>;
 }
 
-const DEFAULT_MODEL_NAME = 'gemini-4-hydrogen';
-const FAST_FREE_FLASH_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+const DEFAULT_MODEL_NAME = 'gemini-3.5-flash-lite';
+const FAST_FREE_FLASH_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 const STUDENT_FAST_FREE_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 const QUIZ_FAST_FREE_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 
@@ -68,6 +68,8 @@ ATURAN WAJIB:
 1. ANALISIS MISKONSEPSI: Saat diberikan log pertanyaan dan kesalahan siswa, rangkum maksimal 3 pola kesalahan konsep paling umum secara objektif dan ringkas, beserta 1 saran penjelasan ulang (analogi sederhana) untuk dibahas di kelas.
 2. PEMBUATAN KUIS: Saat diminta membuat soal dari [MATERI_GURU], hasilkan soal pilihan ganda atau isian singkat dengan tingkat kesulitan bertahap (Mudah, Sedang, Tantangan), lengkap dengan kunci jawaban dan pembahasan singkat 1 kalimat.
 3. OUTPUT TERSTRUKTUR: Jika diminta menghasilkan data kuis atau rekap kelas, keluarkan HANYA dalam format JSON valid sesuai skema yang diminta tanpa teks pembuka atau penutup tambahan.`;
+
+const QUIZ_SYSTEM_INSTRUCTION = `Kamu pembuat soal kuis SD Kurikulum Merdeka. Buat soal singkat, jelas untuk anak SD, kunci akurat, dan pembahasan maksimal 15 kata. Keluarkan JSON valid sesuai skema tanpa teks tambahan.`;
 
 const PRIORITY_API_KEY_NAMES = [
   'gemini_api_key',
@@ -275,6 +277,25 @@ function isQuotaOrRateLimitError(err: unknown): boolean {
   );
 }
 
+function isTransientInternalError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  const lower = message.toLowerCase();
+  const status =
+    err && typeof err === 'object' && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : 0;
+  return (
+    status === 500 ||
+    status === 502 ||
+    status === 504 ||
+    message.includes('INTERNAL') ||
+    message.includes('DEADLINE_EXCEEDED') ||
+    lower.includes('fetch failed') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnreset')
+  );
+}
+
 function getFastFlashThinkingConfig(
   model: string
 ): { thinkingLevel: ThinkingLevel } | undefined {
@@ -303,7 +324,8 @@ async function generateWithFastFreeFlash<T>(
         const canRetryModel =
           isModelNotFoundError(err) ||
           isModelUnavailableError(err) ||
-          isQuotaOrRateLimitError(err);
+          isQuotaOrRateLimitError(err) ||
+          isTransientInternalError(err);
 
         if (!canRetryModel) {
           throw err;
@@ -313,7 +335,9 @@ async function generateWithFastFreeFlash<T>(
 
     if (
       attempt < maxAttempts - 1 &&
-      (isModelUnavailableError(lastError) || isQuotaOrRateLimitError(lastError))
+      (isModelUnavailableError(lastError) ||
+        isQuotaOrRateLimitError(lastError) ||
+        isTransientInternalError(lastError))
     ) {
       await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     } else {
@@ -927,7 +951,7 @@ export async function handleQuizGeneration(
 
   const rawMateri = typeof materiGuru === 'string' ? materiGuru.trim() : '';
   const cleanMateri =
-    rawMateri.length > 6000 ? `${rawMateri.slice(0, 6000)}\n...(ringkas)` : rawMateri;
+    rawMateri.length > 3500 ? `${rawMateri.slice(0, 3500)}\n...(ringkas)` : rawMateri;
   const cleanTitle = typeof materiTitle === 'string' ? materiTitle.trim() : 'Materi Kelas';
   const parsedAtt = parseAttachment(materiAttachment);
   const cleanType =
@@ -978,16 +1002,11 @@ export async function handleQuizGeneration(
     const parts: Part[] = [];
     parts.push({
       text: [
-        `[MATERI_GURU — Judul: ${cleanTitle}]`,
-        cleanMateri || '(Gunakan isi dokumen/gambar terlampir sebagai sumber utama materi)',
-        '[AKHIR MATERI_GURU]',
+        `Materi (${cleanTitle}):`,
+        cleanMateri || '(Lihat lampiran)',
         '',
-        `Buat kuis SD Kurikulum Merdeka dari [MATERI_GURU] di atas dengan total TEPAT ${difficultyBreakdown.total} soal bernomor urut 1 sampai ${difficultyBreakdown.total}: ${difficultyBreakdown.easy} soal tingkat kesulitan Mudah, ${difficultyBreakdown.medium} soal Sedang, dan ${difficultyBreakdown.hard} soal Tantangan.`,
-        `Bentuk soal yang diminta: ${cleanType}.`,
-        'Aturan opsi:',
-        '- Jika tipe soal adalah "Pilihan Ganda", isi array options dengan tepat 4 opsi berawalan A., B., C., D.',
-        '- Jika tipe soal adalah "Isian Singkat", isi array options dengan array kosong [].',
-        '- Sertakan kunci jawaban yang jelas dan pembahasan singkat tepat 1 kalimat untuk setiap soal.',
+        `Buat TEPAT ${difficultyBreakdown.total} soal (${difficultyBreakdown.easy} Mudah, ${difficultyBreakdown.medium} Sedang, ${difficultyBreakdown.hard} Tantangan) bertipe ${cleanType}.`,
+        'Aturan: Pilihan Ganda = tepat 4 opsi berawalan A., B., C., D.; Isian Singkat = options []. Pembahasan maksimal 15 kata.',
       ].join('\n'),
     });
 
@@ -1001,6 +1020,8 @@ export async function handleQuizGeneration(
     }
 
     const quizModels = getQuizModelCandidates(env);
+    const maxOutputTokens =
+      resolvedTotal === 10 ? 3200 : resolvedTotal === 6 ? 2200 : 1400;
     const response = await generateWithFastFreeFlash(
       (model) => {
         const thinkingConfig = getFastFlashThinkingConfig(model);
@@ -1008,8 +1029,10 @@ export async function handleQuizGeneration(
           model,
           contents: { parts },
           config: {
-            systemInstruction: TEACHER_SYSTEM_INSTRUCTION,
+            systemInstruction: QUIZ_SYSTEM_INSTRUCTION,
             safetySettings: STRICT_SAFETY_SETTINGS,
+            temperature: 0.3,
+            maxOutputTokens,
             ...(thinkingConfig ? { thinkingConfig } : {}),
             responseMimeType: 'application/json',
             responseSchema: {

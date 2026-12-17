@@ -23,6 +23,8 @@ import {
   addRombelStudentLog,
   ensureRombelForTeacherAccess,
   formatMaterialDateTime,
+  getTeacherRoleLabel,
+  isAllClassesSubjectRole,
   listRombelsWithStudents,
   loadActiveSdMaterial,
   loadTeacherWorkspace,
@@ -183,9 +185,10 @@ export default function App() {
           } catch {
             // Abaikan bila gagal menyinkronkan rombel otomatis saat login
           }
+          void refreshRombels();
+        } else if (firestoreRombels.length === 0) {
+          void refreshRombels();
         }
-
-        await refreshRombels();
       }
     } catch {
       setIsAuthorizedTeacher(false);
@@ -400,7 +403,8 @@ export default function App() {
     undefined;
 
   const activeTeacherClass =
-    teacherRecord?.schoolClass || (isInisiator ? 'Inisiator' : 'Guru SD');
+    teacherRecord?.schoolClass ||
+    (isInisiator ? 'Inisiator' : getTeacherRoleLabel(teacherRecord?.role));
 
   const headerTeacherLabel = user ? activeTeacherName || 'Akun Guru' : null;
 
@@ -446,9 +450,7 @@ export default function App() {
                       {selectedMaterial.subject} ({selectedMaterial.gradeLevel}) ·{' '}
                       Terbit{' '}
                       {formatMaterialDateTime(
-                        selectedSessionBucket === 'terdahulu'
-                          ? selectedMaterial.createdAtMs
-                          : selectedRombel.materialUpdatedAtMs
+                        selectedMaterial.createdAtMs || selectedRombel.materialUpdatedAtMs
                       )}
                     </span>
                   </p>
@@ -518,9 +520,22 @@ export default function App() {
                     <>
                       {' · '}
                       <span className="font-semibold text-[#0F2942]">
-                        {isInisiator ? 'Inisiator' : 'Guru'}: {activeTeacherName}
-                        {!isInisiator && (teacherRecord?.schoolName || teacherRecord?.schoolClass)
-                          ? ` (${[teacherRecord?.schoolName, teacherRecord?.schoolClass].filter(Boolean).join(' · ')})`
+                        {getTeacherRoleLabel(
+                          isInisiator ? 'inisiator' : teacherRecord?.role
+                        )}
+                        : {activeTeacherName}
+                        {!isInisiator &&
+                        (teacherRecord?.schoolName ||
+                          isAllClassesSubjectRole(teacherRecord?.role) ||
+                          teacherRecord?.schoolClass)
+                          ? ` (${[
+                              teacherRecord?.schoolName,
+                              isAllClassesSubjectRole(teacherRecord?.role)
+                                ? 'Semua Kelas 1–6'
+                                : teacherRecord?.schoolClass,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')})`
                           : ''}
                       </span>
                     </>
@@ -641,6 +656,7 @@ export default function App() {
                   rombels={firestoreRombels}
                   isLoadingRombels={isLoadingRombels}
                   onRefreshRombels={refreshRombels}
+                  onUpdateRombelsLocal={setFirestoreRombels}
                 />
               </>
             )}

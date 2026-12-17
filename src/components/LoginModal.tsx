@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_INISIATOR_EMAIL,
+  getTeacherRoleLabel,
+  isAllClassesSubjectRole,
   signInWithGoogle,
   signOutAccount,
 } from '../services/accessService';
@@ -55,9 +57,13 @@ export function LoginModal({
     user?.email?.split('@')[0] ||
     'Guru SD';
 
+  const resolvedRoleLabel = getTeacherRoleLabel(
+    isInisiator ? 'inisiator' : teacherRecord?.role
+  );
+
   const schoolClass =
     teacherRecord?.schoolClass ||
-    (isInisiator ? 'Inisiator Utama' : 'Guru SD');
+    (isInisiator ? 'Inisiator Utama' : resolvedRoleLabel);
 
   const handleLogin = async (selectAccount = false) => {
     setBusy(true);
@@ -194,13 +200,23 @@ export function LoginModal({
                       {displayName}
                     </p>
                     <p className="truncate text-xs text-[#4B647D]">{user.email}</p>
-                    <p className="mt-0.5 text-xs font-semibold text-[#0D9488]">
-                      {[teacherRecord?.schoolName, schoolClass].filter(Boolean).join(' · ')} ·{' '}
-                      {isInisiator
-                        ? 'Inisiator'
-                        : isAuthorizedTeacher
-                        ? 'Akses Guru Aktif'
-                        : 'Menunggu Izin Inisiator'}
+                    <p className="mt-0.5 text-xs text-[#4B647D]">
+                      {[
+                        teacherRecord?.schoolName,
+                        isAllClassesSubjectRole(teacherRecord?.role)
+                          ? 'Semua Kelas 1–6'
+                          : schoolClass,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}{' '}
+                      ·{' '}
+                      <span className="font-semibold text-[#0D9488]">
+                        {isInisiator
+                          ? 'Inisiator'
+                          : isAuthorizedTeacher
+                          ? `${resolvedRoleLabel} Aktif`
+                          : 'Menunggu Izin Inisiator'}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -212,8 +228,12 @@ export function LoginModal({
                   <span>
                     {isInisiator
                       ? 'Akun Inisiator terverifikasi dan siap mengelola seluruh guru & rombel SD.'
+                      : isAllClassesSubjectRole(teacherRecord?.role)
+                      ? `Akun ${resolvedRoleLabel} terkonfirmasi${
+                          teacherRecord?.schoolName ? ` di ${teacherRecord.schoolName}` : ''
+                        } dengan akses seluruh kelas 1–6.`
                       : teacherRecord?.schoolClass
-                      ? `Akun Guru SD terkonfirmasi pada ${[teacherRecord?.schoolName, teacherRecord.schoolClass].filter(Boolean).join(' · ')}.`
+                      ? `Akun ${resolvedRoleLabel} terkonfirmasi pada ${[teacherRecord?.schoolName, teacherRecord.schoolClass].filter(Boolean).join(' · ')}.`
                       : 'Akun Anda terverifikasi dan siap bekerja di Mode Guru SD.'}
                   </span>
                 </div>

@@ -63,7 +63,7 @@ service cloud.firestore {
         isVerifiedAuth() &&
         exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
         get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.active == true &&
-        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.role in ['guru', 'inisiator']
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.role in ['guru', 'guru_pabp', 'guru_pjok', 'inisiator']
       );
     }
 
@@ -101,7 +101,7 @@ service cloud.firestore {
         data.schoolClass is string &&
         data.schoolClass.size() >= 2 &&
         data.schoolClass.size() <= 80 &&
-        data.role in ['guru', 'inisiator'] &&
+        data.role in ['guru', 'guru_pabp', 'guru_pjok', 'inisiator'] &&
         data.active is bool &&
         data.addedByUid is string &&
         data.addedByUid.size() >= 1 &&
@@ -939,7 +939,10 @@ service cloud.firestore {
     function isAssignedClassTeacherData(rombelData) {
       return isAuthorizedTeacher() &&
         exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
-        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass.lower() == rombelData.name.lower() &&
+        (
+          get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.role in ['guru_pabp', 'guru_pjok'] ||
+          get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass.lower() == rombelData.name.lower()
+        ) &&
         (
           !('schoolName' in rombelData) ||
           rombelData.schoolName == '' ||

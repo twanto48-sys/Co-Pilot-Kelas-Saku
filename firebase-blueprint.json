@@ -30,8 +30,8 @@
         },
         "role": {
           "type": "string",
-          "enum": ["guru", "inisiator"],
-          "description": "Peran akses pengguna."
+          "enum": ["guru", "guru_pabp", "guru_pjok", "inisiator"],
+          "description": "Peran akses pengguna (guru wali kelas, guru mapel PABP/PJOK semua kelas 1-6, atau inisiator)."
         },
         "active": {
           "type": "boolean",

@@ -474,7 +474,12 @@ async function verifyTeacherRequest(
   }
 
   const role = accessDoc.data.role;
-  if (role !== 'guru' && role !== 'inisiator') {
+  if (
+    role !== 'guru' &&
+    role !== 'guru_pabp' &&
+    role !== 'guru_pjok' &&
+    role !== 'inisiator'
+  ) {
     throw new Error('TEACHER_FORBIDDEN');
   }
 

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -40,7 +47,11 @@ import {
   deleteRombel,
   deleteRombelMaterialEntry,
   deleteRombelStudentLog,
+  EMPTY_ROMBEL_MATERIAL_CONTENT,
+  EMPTY_ROMBEL_MATERIAL_TITLE,
   formatMaterialDateTime,
+  getTeacherRoleLabel,
+  isAllClassesSubjectRole,
   isMaterialOlderThanThreeDays,
   listRombelStudentLogs,
   listSavedMisconceptionAnalyses,
@@ -82,6 +93,7 @@ interface TeacherModeViewProps {
   rombels: Rombel[];
   isLoadingRombels?: boolean;
   onRefreshRombels: () => Promise<void>;
+  onUpdateRombelsLocal?: Dispatch<SetStateAction<Rombel[]>>;
   onSelectedRombelChange?: (rombel: Rombel | null) => void;
 }
 
@@ -100,10 +112,20 @@ export function TeacherModeView({
   rombels,
   isLoadingRombels = false,
   onRefreshRombels,
+  onUpdateRombelsLocal,
   onSelectedRombelChange,
 }: TeacherModeViewProps) {
   const [stepError, setStepError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<GuruStudioTab>('materi');
+
+  const isSubjectAllClassesTeacher =
+    !isInisiator && isAllClassesSubjectRole(teacherRecord?.role);
+  const roleDefaultSubject =
+    teacherRecord?.role === 'guru_pabp'
+      ? 'Pendidikan Agama dan Budi Pekerti'
+      : teacherRecord?.role === 'guru_pjok'
+      ? 'Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)'
+      : null;
 
   const assignedClassName =
     teacherRecord?.schoolClass?.trim() || activeTeacherClass?.trim() || '';
@@ -118,6 +140,12 @@ export function TeacherModeView({
 
   const visibleRombels = isInisiator
     ? rombels
+    : isSubjectAllClassesTeacher
+    ? rombels.filter(
+        (r) =>
+          (activeUserUid && r.ownerUid === activeUserUid) ||
+          sameSchoolIfBothSet(r.schoolName, assignedSchoolName)
+      )
     : rombels.filter(
         (r) =>
           (assignedClassName &&
@@ -155,6 +183,13 @@ export function TeacherModeView({
   }, [assignedSchoolName]);
 
   useEffect(() => {
+    if (roleDefaultSubject) {
+      setNewRombelSubject(roleDefaultSubject);
+      setQuickRefSubject(roleDefaultSubject);
+    }
+  }, [roleDefaultSubject]);
+
+  useEffect(() => {
     if (visibleRombels.length === 0) {
       setSelectedRombelId('');
       setExpandedRombelId(null);
@@ -165,7 +200,7 @@ export function TeacherModeView({
     }
     if (!selectedRombelId || !visibleRombels.some((r) => r.id === selectedRombelId)) {
       const assignedMatch =
-        !isInisiator && assignedClassName
+        !isInisiator && !isSubjectAllClassesTeacher && assignedClassName
           ? visibleRombels.find(
               (r) =>
                 r.name.trim().toLowerCase() === assignedClassName.toLowerCase() &&
@@ -177,7 +212,7 @@ export function TeacherModeView({
         : undefined;
       setSelectedRombelId((assignedMatch || own || visibleRombels[0]).id);
     }
-  }, [visibleRombels, selectedRombelId, expandedRombelId, activeUserUid, assignedClassName, assignedSchoolName, isInisiator]);
+  }, [visibleRombels, selectedRombelId, expandedRombelId, activeUserUid, assignedClassName, assignedSchoolName, isInisiator, isSubjectAllClassesTeacher]);
 
   // Misconception state (terisolasi per kelas/rombel guru yang login)
   const [selectedAnalysisRombelId, setSelectedAnalysisRombelId] = useState<string>('');
@@ -462,13 +497,26 @@ export function TeacherModeView({
 
   const canManageRombel = (rombel: Rombel): boolean => {
     if (!activeUserUid) return false;
+    if (isInisiator || rombel.ownerUid === activeUserUid) return true;
+    if (isSubjectAllClassesTeacher) {
+      return sameSchoolIfBothSet(rombel.schoolName, assignedSchoolName);
+    }
     const matchesAssigned = Boolean(
-      !isInisiator &&
-        assignedClassName &&
+      assignedClassName &&
         rombel.name.trim().toLowerCase() === assignedClassName.toLowerCase() &&
         sameSchoolIfBothSet(rombel.schoolName, assignedSchoolName)
     );
-    return rombel.ownerUid === activeUserUid || isInisiator || matchesAssigned;
+    return matchesAssigned;
+  };
+
+  const commitLocalRombelUpdate = async (
+    updater: (prev: Rombel[]) => Rombel[]
+  ) => {
+    if (onUpdateRombelsLocal) {
+      onUpdateRombelsLocal(updater);
+    } else {
+      await onRefreshRombels();
+    }
   };
 
   const toggleExpandRombel = (rombelId: string) => {
@@ -523,8 +571,36 @@ export function TeacherModeView({
         materialTitle: cleanTitle,
         materialContent: cleanContent,
       });
+      const nowMs = Date.now();
+      const createdRombel: Rombel = {
+        id: createdId,
+        name: cleanName,
+        schoolName: cleanSchool,
+        gradeLevel: cleanGrade,
+        subject: cleanSubject,
+        teacherName: activeTeacherName || 'Guru SD',
+        ownerUid: activeUserUid,
+        materialTitle: cleanTitle,
+        materialContent: cleanContent,
+        materialUpdatedAtMs: nowMs,
+        isPublished: false,
+        students: [],
+        materials: [
+          {
+            id: `mat-init-${nowMs}`,
+            rombelId: createdId,
+            ownerUid: activeUserUid,
+            authorName: activeTeacherName || 'Guru SD',
+            title: cleanTitle,
+            subject: cleanSubject,
+            gradeLevel: cleanGrade,
+            content: cleanContent,
+            createdAtMs: nowMs,
+          },
+        ],
+      };
       setNewRombelName('');
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) => [...prev, createdRombel]);
       setSelectedRombelId(createdId);
       setExpandedRombelId(createdId);
       setRombelNotice(`Kelas "${cleanName}" berhasil dibuat. Tambahkan nama siswa di dalam kelas ini lalu terbitkan.`);
@@ -568,15 +644,47 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      const { addedNewEntry } = await updateRombelMaterial(rombel.id, {
+      const { addedNewEntry, newMaterialId } = await updateRombelMaterial(rombel.id, {
         gradeLevel: materi.gradeLevel,
         subject: materi.subject,
         materialTitle: materi.title,
         materialContent: materi.content,
         ownerUid: activeUserUid || undefined,
         authorName: activeTeacherName || 'Guru SD',
+        knownMaterials: rombel.materials,
       });
-      await onRefreshRombels();
+      const nowMs = Date.now();
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) => {
+          if (r.id !== rombel.id) return r;
+          const baseMaterials = r.materials.filter((m) => !m.isLegacyFallback);
+          const nextMaterials = addedNewEntry
+            ? [
+                {
+                  id: newMaterialId || `mat-${nowMs}`,
+                  rombelId: r.id,
+                  ownerUid: activeUserUid || r.ownerUid,
+                  authorName: activeTeacherName || 'Guru SD',
+                  title: materi.title.trim(),
+                  subject: materi.subject.trim(),
+                  gradeLevel: materi.gradeLevel.trim(),
+                  content: materi.content.trim(),
+                  createdAtMs: nowMs,
+                },
+                ...baseMaterials,
+              ]
+            : r.materials;
+          return {
+            ...r,
+            gradeLevel: materi.gradeLevel.trim(),
+            subject: materi.subject.trim(),
+            materialTitle: materi.title.trim(),
+            materialContent: materi.content.trim(),
+            materialUpdatedAtMs: nowMs,
+            materials: nextMaterials,
+          };
+        })
+      );
       if (!addedNewEntry) {
         setRombelNotice(
           `Materi "${materi.title}" sudah tersedia di Riwayat Materi Kelas ${rombel.name} dan tetap dijadikan materi aktif tanpa duplikasi.`
@@ -590,6 +698,78 @@ export function TeacherModeView({
       }
     } catch {
       setRombelError('Gagal memperbarui materi untuk rombel ini.');
+    } finally {
+      setRombelBusy(false);
+    }
+  };
+
+  const handleBatchSyncMaterialToAllClasses = async () => {
+    const targets = visibleRombels.filter((r) => canManageRombel(r));
+    if (targets.length === 0 || rombelBusy) return;
+    if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
+      setRombelError('Isi materi SD minimal 10 karakter sebelum diterapkan ke semua kelas.');
+      return;
+    }
+
+    setRombelBusy(true);
+    setRombelError(null);
+    setRombelNotice(null);
+    try {
+      const nowMs = Date.now();
+      const results = await Promise.all(
+        targets.map(async (rombel) => {
+          const res = await updateRombelMaterial(rombel.id, {
+            gradeLevel: materi.gradeLevel,
+            subject: materi.subject,
+            materialTitle: materi.title,
+            materialContent: materi.content,
+            ownerUid: activeUserUid || undefined,
+            authorName: activeTeacherName || 'Guru SD',
+            knownMaterials: rombel.materials,
+          });
+          return { rombelId: rombel.id, ...res };
+        })
+      );
+
+      const resultById = new Map(results.map((res) => [res.rombelId, res]));
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) => {
+          const res = resultById.get(r.id);
+          if (!res) return r;
+          const baseMaterials = r.materials.filter((m) => !m.isLegacyFallback);
+          const nextMaterials = res.addedNewEntry
+            ? [
+                {
+                  id: res.newMaterialId || `mat-${nowMs}-${r.id}`,
+                  rombelId: r.id,
+                  ownerUid: activeUserUid || r.ownerUid,
+                  authorName: activeTeacherName || 'Guru SD',
+                  title: materi.title.trim(),
+                  subject: materi.subject.trim(),
+                  gradeLevel: materi.gradeLevel.trim(),
+                  content: materi.content.trim(),
+                  createdAtMs: nowMs,
+                },
+                ...baseMaterials,
+              ]
+            : r.materials;
+          return {
+            ...r,
+            gradeLevel: materi.gradeLevel.trim(),
+            subject: materi.subject.trim(),
+            materialTitle: materi.title.trim(),
+            materialContent: materi.content.trim(),
+            materialUpdatedAtMs: nowMs,
+            materials: nextMaterials,
+          };
+        })
+      );
+
+      setRombelNotice(
+        `Materi "${materi.title}" berhasil diterapkan serentak ke ${targets.length} kelas (${targets.map((t) => t.name).join(', ')}).`
+      );
+    } catch {
+      setRombelError('Gagal menerapkan materi ke sebagian kelas. Coba ulangi.');
     } finally {
       setRombelBusy(false);
     }
@@ -617,7 +797,11 @@ export function TeacherModeView({
     setRombelNotice(null);
     try {
       await updateRombelPublishStatus(rombel.id, nextPublished);
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) =>
+          r.id === rombel.id ? { ...r, isPublished: nextPublished } : r
+        )
+      );
       setRombelNotice(
         nextPublished
           ? `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa (tanpa harus menunggu pembuatan kuis).`
@@ -660,9 +844,24 @@ export function TeacherModeView({
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await addRombelStudents(rombel.id, uniqueNames, activeUserUid);
+      const createdStudents = await addRombelStudents(
+        rombel.id,
+        uniqueNames,
+        activeUserUid
+      );
       setStudentNamesInput('');
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) =>
+          r.id === rombel.id
+            ? {
+                ...r,
+                students: [...r.students, ...createdStudents].sort((a, b) =>
+                  a.studentName.localeCompare(b.studentName, 'id')
+                ),
+              }
+            : r
+        )
+      );
       setRombelNotice(
         `${uniqueNames.length} siswa ditambahkan ke kelas ${rombel.name}.`
       );
@@ -684,7 +883,16 @@ export function TeacherModeView({
     setRombelNotice(null);
     try {
       await removeRombelStudent(rombel.id, studentId);
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) =>
+          r.id === rombel.id
+            ? {
+                ...r,
+                students: r.students.filter((s) => s.id !== studentId),
+              }
+            : r
+        )
+      );
       setRombelNotice(`Siswa "${studentName}" dihapus dari ${rombel.name}.`);
     } catch {
       setRombelError('Gagal menghapus nama siswa.');
@@ -718,7 +926,9 @@ export function TeacherModeView({
       if (expandedRombelId === rombel.id) {
         setExpandedRombelId(null);
       }
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) =>
+        prev.filter((r) => r.id !== rombel.id)
+      );
       setRombelNotice(`Kelas "${rombel.name}" beserta materinya berhasil dihapus.`);
     } catch {
       setRombelError('Gagal menghapus kelas ini.');
@@ -744,7 +954,24 @@ export function TeacherModeView({
       }
       await syncRombelSummaryAfterMaterialDelete(rombel.id, remaining[0] || null);
       setConfirmDeleteMaterialId(null);
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) => {
+          if (r.id !== rombel.id) return r;
+          const nextActive = remaining[0] || null;
+          return {
+            ...r,
+            materials: remaining,
+            gradeLevel: nextActive ? nextActive.gradeLevel : r.gradeLevel,
+            subject: nextActive ? nextActive.subject : r.subject,
+            materialTitle: nextActive ? nextActive.title : EMPTY_ROMBEL_MATERIAL_TITLE,
+            materialContent: nextActive
+              ? nextActive.content
+              : EMPTY_ROMBEL_MATERIAL_CONTENT,
+            isPublished: nextActive ? r.isPublished : false,
+            materialUpdatedAtMs: Date.now(),
+          };
+        })
+      );
       setRombelNotice(
         remaining.length > 0
           ? `Materi "${mat.title}" dihapus dari kelas ${rombel.name}.`
@@ -836,7 +1063,21 @@ export function TeacherModeView({
         teacherName: cleanTeacher,
       });
       setEditingRombelId(null);
-      await onRefreshRombels();
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) =>
+          r.id === rombel.id
+            ? {
+                ...r,
+                name: cleanName,
+                schoolName: cleanSchool,
+                gradeLevel: cleanGrade,
+                subject: cleanSubject,
+                teacherName: cleanTeacher,
+                materialUpdatedAtMs: Date.now(),
+              }
+            : r
+        )
+      );
       setRombelNotice(`Data kelas "${cleanName}" berhasil diperbarui.`);
     } catch {
       setRombelError('Gagal memperbarui data kelas/rombel.');
@@ -880,11 +1121,13 @@ export function TeacherModeView({
         {activeTeacherName && (
           <div className="rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs text-[#0F2942] shadow-xs break-words">
             <span className="font-bold text-[#1B4D8E]">
-              {isInisiator ? 'Akun Inisiator:' : 'Akun Guru SD:'}
+              Akun {getTeacherRoleLabel(isInisiator ? 'inisiator' : teacherRecord?.role)}:
             </span>{' '}
             {activeTeacherName} ·{' '}
             {isInisiator
               ? 'Mengelola seluruh sekolah, rombel & akses guru'
+              : isSubjectAllClassesTeacher
+              ? `Terdaftar: ${assignedSchoolName || 'Sekolah Terdaftar'} · Akses Semua Kelas 1–6`
               : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
           </div>
         )}
@@ -1593,6 +1836,17 @@ export function TeacherModeView({
                       memunculkan rombel kelasnya di sini dan di Ruang Belajar Siswa.
                     </p>
                   </>
+                ) : isSubjectAllClassesTeacher ? (
+                  <>
+                    <p className="font-bold text-[#0F766E]">
+                      Jenis Akun: {getTeacherRoleLabel(teacherRecord?.role)} ·{' '}
+                      {assignedSchoolName || 'Sekolah Terdaftar'}
+                    </p>
+                    <p className="mt-0.5 text-[#4B647D]">
+                      Anda dapat membuat kelas maupun menerapkan materi ke seluruh kelas
+                      (Kelas 1 sampai Kelas 6) di sekolah Anda.
+                    </p>
+                  </>
                 ) : (
                   <>
                     <p className="font-bold text-[#0F766E]">
@@ -1751,18 +2005,41 @@ export function TeacherModeView({
                     Klik kelas untuk membuka kelola rombel, riwayat materi, dan daftar siswa.
                   </p>
                 </div>
-                {isLoadingRombels && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
-                    <span>Memuat kelas...</span>
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {(isSubjectAllClassesTeacher || isInisiator) &&
+                    visibleRombels.filter((r) => canManageRombel(r)).length > 1 && (
+                      <button
+                        type="button"
+                        disabled={rombelBusy}
+                        onClick={() => void handleBatchSyncMaterialToAllClasses()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
+                      >
+                        {rombelBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          Terapkan Materi ke Semua Kelas (
+                          {visibleRombels.filter((r) => canManageRombel(r)).length})
+                        </span>
+                      </button>
+                    )}
+                  {isLoadingRombels && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
+                      <span>Memuat kelas...</span>
+                    </span>
+                  )}
+                </div>
               </div>
 
               {visibleRombels.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
                   {isInisiator
                     ? 'Belum ada kelas/rombel terdaftar. Daftarkan akun Guru SD beserta kelasnya di menu Pengaturan Akses atau buat kelas secara manual di formulir di atas.'
+                    : isSubjectAllClassesTeacher
+                    ? 'Belum ada kelas di sekolah Anda. Buat kelas 1–6 di formulir di atas atau minta Inisiator mendaftarkan kelas sekolah terlebih dahulu.'
                     : 'Kelas untuk akun Anda belum tersedia. Pastikan kelas Anda sudah didaftarkan oleh Inisiator atau buat kelas di formulir di atas.'}
                 </div>
               ) : (
@@ -1774,6 +2051,7 @@ export function TeacherModeView({
                       (activeUserUid && rombel.ownerUid === activeUserUid) ||
                       Boolean(
                         !isInisiator &&
+                          !isSubjectAllClassesTeacher &&
                           assignedClassName &&
                           rombel.name.trim().toLowerCase() ===
                             assignedClassName.toLowerCase() &&

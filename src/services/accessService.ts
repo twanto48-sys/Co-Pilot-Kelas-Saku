@@ -11,6 +11,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, db, googleProvider } from '../firebase';
@@ -139,6 +140,17 @@ export async function signOutAccount(): Promise<void> {
   await signOut(auth);
 }
 
+export function isAllClassesSubjectRole(role?: TeacherRole | null): boolean {
+  return role === 'guru_pabp' || role === 'guru_pjok';
+}
+
+export function getTeacherRoleLabel(role?: TeacherRole | null): string {
+  if (role === 'inisiator') return 'Inisiator';
+  if (role === 'guru_pabp') return 'Guru PABP (Kelas 1–6)';
+  if (role === 'guru_pjok') return 'Guru PJOK (Kelas 1–6)';
+  return 'Guru SD';
+}
+
 export async function resolveUserRole(user: User | null): Promise<{
   isAuthorizedTeacher: boolean;
   isInisiator: boolean;
@@ -161,7 +173,11 @@ export async function resolveUserRole(user: User | null): Promise<{
       const inisiator = isBootstrapped || (active && record.role === 'inisiator');
       const teacher =
         isBootstrapped ||
-        (active && (record.role === 'guru' || record.role === 'inisiator'));
+        (active &&
+          (record.role === 'guru' ||
+            record.role === 'guru_pabp' ||
+            record.role === 'guru_pjok' ||
+            record.role === 'inisiator'));
       return {
         isAuthorizedTeacher: teacher,
         isInisiator: inisiator,
@@ -208,37 +224,59 @@ export async function addTeacherAccess(payload: {
   role: TeacherRole;
   addedByUid: string;
   addedByEmail: string;
-}): Promise<void> {
+  knownExisting?: boolean;
+}): Promise<TeacherAccessRecord> {
   const normalizedEmail = payload.email.trim().toLowerCase().slice(0, 128);
+  const cleanDisplayName = payload.displayName.trim().slice(0, 80);
   const cleanSchoolName = (payload.schoolName || '').trim().slice(0, 100);
+  const cleanSchoolClass = payload.schoolClass.trim().slice(0, 80);
+  const cleanAddedByEmail = payload.addedByEmail.trim().toLowerCase().slice(0, 128);
   const path = `teacherAccess/${normalizedEmail}`;
   const docRef = doc(db, 'teacherAccess', normalizedEmail);
   try {
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
+    let shouldUpdate = payload.knownExisting;
+    if (typeof shouldUpdate !== 'boolean') {
+      const existingSnap = await getDoc(docRef);
+      shouldUpdate = existingSnap.exists();
+    }
+
+    if (shouldUpdate) {
       await updateDoc(docRef, {
-        displayName: payload.displayName.trim().slice(0, 80),
+        displayName: cleanDisplayName,
         schoolName: cleanSchoolName,
-        schoolClass: payload.schoolClass.trim().slice(0, 80),
+        schoolClass: cleanSchoolClass,
         role: payload.role,
         active: true,
         updatedAt: serverTimestamp(),
       });
-      return;
+    } else {
+      await setDoc(docRef, {
+        email: normalizedEmail,
+        displayName: cleanDisplayName,
+        schoolName: cleanSchoolName,
+        schoolClass: cleanSchoolClass,
+        role: payload.role,
+        active: true,
+        addedByUid: payload.addedByUid,
+        addedByEmail: cleanAddedByEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     }
 
-    await setDoc(docRef, {
+    return {
+      id: normalizedEmail,
       email: normalizedEmail,
-      displayName: payload.displayName.trim().slice(0, 80),
+      displayName: cleanDisplayName,
       schoolName: cleanSchoolName,
-      schoolClass: payload.schoolClass.trim().slice(0, 80),
+      schoolClass: cleanSchoolClass,
       role: payload.role,
       active: true,
       addedByUid: payload.addedByUid,
-      addedByEmail: payload.addedByEmail.trim().toLowerCase().slice(0, 128),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      addedByEmail: cleanAddedByEmail,
+      createdAt: { seconds: Math.floor(Date.now() / 1000) },
+      updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -337,9 +375,21 @@ export async function loadTeacherWorkspace(uid: string): Promise<{
   logs: StudentErrorLog[];
 }> {
   const workspacePath = `teacherWorkspaces/${uid}`;
-  let materi: MateriGuru | null = null;
+  const logsPath = `teacherWorkspaces/${uid}/studentLogs`;
   try {
-    const wsSnap = await getDoc(doc(db, 'teacherWorkspaces', uid));
+    const [wsSnap, snap] = await Promise.all([
+      getDoc(doc(db, 'teacherWorkspaces', uid)),
+      getDocs(
+        query(
+          collection(db, logsPath),
+          where('ownerUid', '==', uid),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        )
+      ),
+    ]);
+
+    let materi: MateriGuru | null = null;
     if (wsSnap.exists()) {
       const data = wsSnap.data() as {
         title: string;
@@ -355,19 +405,7 @@ export async function loadTeacherWorkspace(uid: string): Promise<{
         content: data.content,
       };
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, workspacePath);
-  }
 
-  const logsPath = `teacherWorkspaces/${uid}/studentLogs`;
-  try {
-    const q = query(
-      collection(db, logsPath),
-      where('ownerUid', '==', uid),
-      orderBy('createdAt', 'desc'),
-      limit(50)
-    );
-    const snap = await getDocs(q);
     const logs: StudentErrorLog[] = snap.docs.map((d) => {
       const data = d.data() as Omit<StudentErrorLog, 'id'>;
       return {
@@ -382,7 +420,7 @@ export async function loadTeacherWorkspace(uid: string): Promise<{
     });
     return { materi, logs };
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, logsPath);
+    handleFirestoreError(error, OperationType.GET, workspacePath);
   }
 }
 
@@ -605,69 +643,64 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           Date.now();
 
         const stuPath = `rombels/${d.id}/students`;
-        let students: RombelStudent[] = [];
-        try {
-          const stuSnap = await getDocs(
+        const matPath = `rombels/${d.id}/materials`;
+        const [stuSnap, matSnap] = await Promise.all([
+          getDocs(
             query(
               collection(db, stuPath),
               orderBy('studentName', 'asc'),
               limit(60)
             )
-          );
-          students = stuSnap.docs.map((s) => {
-            const sData = s.data() as {
-              rombelId: string;
-              studentName: string;
-              ownerUid: string;
-            };
-            return {
-              id: s.id,
-              rombelId: sData.rombelId,
-              studentName: sData.studentName,
-              ownerUid: sData.ownerUid,
-            };
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.LIST, stuPath);
-        }
-
-        const matPath = `rombels/${d.id}/materials`;
-        let materials: RombelMaterialEntry[] = [];
-        try {
-          const matSnap = await getDocs(
+          ).catch((err) => handleFirestoreError(err, OperationType.LIST, stuPath)),
+          getDocs(
             query(
               collection(db, matPath),
               orderBy('createdAt', 'desc'),
               limit(40)
             )
-          );
-          materials = matSnap.docs.map((m) => {
-            const mData = m.data() as {
-              rombelId: string;
-              ownerUid: string;
-              authorName: string;
-              title: string;
-              subject: string;
-              gradeLevel: string;
-              content: string;
-              createdAt?: unknown;
-            };
-            return {
-              id: m.id,
-              rombelId: mData.rombelId || d.id,
-              ownerUid: mData.ownerUid,
-              authorName: mData.authorName || data.teacherName || 'Guru SD',
-              title: mData.title,
-              subject: mData.subject,
-              gradeLevel: mData.gradeLevel,
-              content: mData.content,
-              createdAtMs:
-                getTimestampMillis(mData.createdAt) || materialUpdatedAtMs,
-            };
-          });
-        } catch {
-          materials = [];
-        }
+          ).catch(() => null),
+        ]);
+
+        const students: RombelStudent[] = stuSnap.docs.map((s) => {
+          const sData = s.data() as {
+            rombelId: string;
+            studentName: string;
+            ownerUid: string;
+          };
+          return {
+            id: s.id,
+            rombelId: sData.rombelId,
+            studentName: sData.studentName,
+            ownerUid: sData.ownerUid,
+          };
+        });
+
+        let materials: RombelMaterialEntry[] = matSnap
+          ? matSnap.docs.map((m) => {
+              const mData = m.data() as {
+                rombelId: string;
+                ownerUid: string;
+                authorName: string;
+                title: string;
+                subject: string;
+                gradeLevel: string;
+                content: string;
+                createdAt?: unknown;
+              };
+              return {
+                id: m.id,
+                rombelId: mData.rombelId || d.id,
+                ownerUid: mData.ownerUid,
+                authorName: mData.authorName || data.teacherName || 'Guru SD',
+                title: mData.title,
+                subject: mData.subject,
+                gradeLevel: mData.gradeLevel,
+                content: mData.content,
+                createdAtMs:
+                  getTimestampMillis(mData.createdAt) || materialUpdatedAtMs,
+              };
+            })
+          : [];
 
         if (materials.length === 0) {
           if (
@@ -935,8 +968,9 @@ export async function updateRombelMaterial(
     materialContent: string;
     ownerUid?: string;
     authorName?: string;
+    knownMaterials?: RombelMaterialEntry[];
   }
-): Promise<{ addedNewEntry: boolean }> {
+): Promise<{ addedNewEntry: boolean; newMaterialId?: string }> {
   const path = `rombels/${rombelId}`;
   const norm = (v?: string) => (v || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const cleanTitle = payload.materialTitle.trim().slice(0, 140);
@@ -945,22 +979,34 @@ export async function updateRombelMaterial(
   const cleanGrade = payload.gradeLevel.trim().slice(0, 40);
 
   try {
-    const matPath = `rombels/${rombelId}/materials`;
-    const existingSnap = await getDocs(query(collection(db, matPath), limit(40)));
-    const alreadyExists = existingSnap.docs.some((d) => {
-      const m = d.data() as {
-        title?: string;
-        content?: string;
-        subject?: string;
-        gradeLevel?: string;
-      };
-      return (
-        norm(m.title) === norm(cleanTitle) &&
-        norm(m.content) === norm(cleanContent) &&
-        norm(m.subject) === norm(cleanSubject) &&
-        norm(m.gradeLevel) === norm(cleanGrade)
+    let alreadyExists = false;
+    if (Array.isArray(payload.knownMaterials)) {
+      alreadyExists = payload.knownMaterials.some(
+        (m) =>
+          !m.isLegacyFallback &&
+          norm(m.title) === norm(cleanTitle) &&
+          norm(m.content) === norm(cleanContent) &&
+          norm(m.subject) === norm(cleanSubject) &&
+          norm(m.gradeLevel) === norm(cleanGrade)
       );
-    });
+    } else {
+      const matPath = `rombels/${rombelId}/materials`;
+      const existingSnap = await getDocs(query(collection(db, matPath), limit(40)));
+      alreadyExists = existingSnap.docs.some((d) => {
+        const m = d.data() as {
+          title?: string;
+          content?: string;
+          subject?: string;
+          gradeLevel?: string;
+        };
+        return (
+          norm(m.title) === norm(cleanTitle) &&
+          norm(m.content) === norm(cleanContent) &&
+          norm(m.subject) === norm(cleanSubject) &&
+          norm(m.gradeLevel) === norm(cleanGrade)
+        );
+      });
+    }
 
     const updateBody: Record<string, unknown> = {
       gradeLevel: cleanGrade,
@@ -975,29 +1021,29 @@ export async function updateRombelMaterial(
     if (typeof payload.schoolName === 'string') {
       updateBody.schoolName = payload.schoolName.trim().slice(0, 100);
     }
-    await updateDoc(doc(db, 'rombels', rombelId), updateBody);
-
-    if (alreadyExists) {
-      return { addedNewEntry: false };
-    }
 
     const entryOwnerUid = payload.ownerUid || auth.currentUser?.uid;
-    if (entryOwnerUid) {
-      await addRombelMaterialEntry({
-        rombelId,
-        ownerUid: entryOwnerUid,
-        authorName:
-          payload.authorName ||
-          auth.currentUser?.displayName ||
-          auth.currentUser?.email ||
-          'Guru SD',
-        title: cleanTitle,
-        subject: cleanSubject,
-        gradeLevel: cleanGrade,
-        content: cleanContent,
-      });
-      return { addedNewEntry: true };
+    if (!alreadyExists && entryOwnerUid) {
+      const [, newMaterialId] = await Promise.all([
+        updateDoc(doc(db, 'rombels', rombelId), updateBody),
+        addRombelMaterialEntry({
+          rombelId,
+          ownerUid: entryOwnerUid,
+          authorName:
+            payload.authorName ||
+            auth.currentUser?.displayName ||
+            auth.currentUser?.email ||
+            'Guru SD',
+          title: cleanTitle,
+          subject: cleanSubject,
+          gradeLevel: cleanGrade,
+          content: cleanContent,
+        }),
+      ]);
+      return { addedNewEntry: true, newMaterialId };
     }
+
+    await updateDoc(doc(db, 'rombels', rombelId), updateBody);
     return { addedNewEntry: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1060,30 +1106,40 @@ export async function addRombelStudents(
   rombelId: string,
   studentNames: string[],
   ownerUid: string
-): Promise<void> {
+): Promise<RombelStudent[]> {
   const cleanNames = studentNames
     .map((n) => n.trim())
     .filter((n) => n.length >= 2 && n.length <= 80);
 
-  if (cleanNames.length === 0) return;
+  if (cleanNames.length === 0) return [];
 
   const baseTs = Date.now();
-  await Promise.all(
-    cleanNames.map(async (studentName, idx) => {
-      const studentId = `stu-${baseTs}-${idx}`;
-      const path = `rombels/${rombelId}/students/${studentId}`;
-      try {
-        await setDoc(doc(db, 'rombels', rombelId, 'students', studentId), {
-          rombelId,
-          studentName,
-          ownerUid,
-          createdAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, path);
-      }
-    })
-  );
+  const createdList: RombelStudent[] = [];
+  const batch = writeBatch(db);
+
+  cleanNames.forEach((studentName, idx) => {
+    const studentId = `stu-${baseTs}-${idx}`;
+    const docRef = doc(db, 'rombels', rombelId, 'students', studentId);
+    batch.set(docRef, {
+      rombelId,
+      studentName,
+      ownerUid,
+      createdAt: serverTimestamp(),
+    });
+    createdList.push({
+      id: studentId,
+      rombelId,
+      studentName,
+      ownerUid,
+    });
+  });
+
+  try {
+    await batch.commit();
+    return createdList;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `rombels/${rombelId}/students`);
+  }
 }
 
 export async function removeRombelStudent(
@@ -1095,6 +1151,44 @@ export async function removeRombelStudent(
     await deleteDoc(doc(db, 'rombels', rombelId, 'students', studentId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface RombelSummaryRecord {
+  id: string;
+  name: string;
+  schoolName: string;
+  gradeLevel: string;
+  subject: string;
+  teacherName: string;
+  ownerUid: string;
+}
+
+export async function listRombelSummariesOnly(): Promise<RombelSummaryRecord[]> {
+  const rombelPath = 'rombels';
+  try {
+    const snap = await getDocs(query(collection(db, rombelPath), limit(100)));
+    return snap.docs.map((d) => {
+      const data = d.data() as {
+        name?: string;
+        schoolName?: string;
+        gradeLevel?: string;
+        subject?: string;
+        teacherName?: string;
+        ownerUid?: string;
+      };
+      return {
+        id: d.id,
+        name: (data.name || '').trim(),
+        schoolName: (data.schoolName || '').trim(),
+        gradeLevel: (data.gradeLevel || 'Kelas SD').trim(),
+        subject: (data.subject || 'Tematik SD').trim(),
+        teacherName: (data.teacherName || 'Guru SD').trim(),
+        ownerUid: data.ownerUid || '',
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, rombelPath);
   }
 }
 
@@ -1129,6 +1223,7 @@ export async function ensureRombelForTeacherAccess(payload: {
   teacherName: string;
   ownerUid: string;
   defaultMateri: MateriGuru;
+  preloadedSummaries?: RombelSummaryRecord[];
 }): Promise<string | null> {
   const cleanName = payload.name.trim().slice(0, 60);
   const cleanSchool = (payload.schoolName || '').trim().slice(0, 100);
@@ -1136,7 +1231,8 @@ export async function ensureRombelForTeacherAccess(payload: {
   if (cleanName.length < 2) return null;
 
   const norm = (val?: string) => (val || '').trim().toLowerCase();
-  const existingRombels = await listRombelsWithStudents();
+  const existingRombels =
+    payload.preloadedSummaries || (await listRombelSummariesOnly());
   const exactMatch = existingRombels.find(
     (r) =>
       norm(r.name) === norm(cleanName) &&
@@ -1200,7 +1296,7 @@ export async function syncRombelFromTeacherEdit(payload: {
   if (cleanNext.length < 2) return;
 
   const norm = (val?: string) => (val || '').trim().toLowerCase();
-  const existingRombels = await listRombelsWithStudents();
+  const existingRombels = await listRombelSummariesOnly();
   const matchPrev = cleanPrev
     ? existingRombels.find(
         (r) =>
@@ -1233,6 +1329,7 @@ export async function syncRombelFromTeacherEdit(payload: {
     teacherName: cleanTeacher,
     ownerUid: payload.ownerUid,
     defaultMateri: payload.defaultMateri,
+    preloadedSummaries: existingRombels,
   });
 }
 
@@ -1332,32 +1429,30 @@ export async function saveQuizToBank(payload: {
 
   try {
     const docRef = doc(db, 'quizzes', quizId);
-    const existing = payload.quizId ? await getDoc(docRef) : null;
-
-    if (existing && existing.exists()) {
-      await updateDoc(docRef, {
-        title: payload.title.trim().slice(0, 140),
-        subject: payload.subject.trim().slice(0, 60),
-        gradeLevel: payload.gradeLevel.trim().slice(0, 40),
-        sourceType: payload.sourceType,
-        questions: sanitized,
-        totalMaxScore,
-        updatedAt: serverTimestamp(),
-      });
-      return quizId;
-    }
-
-    await setDoc(docRef, {
-      ownerUid: payload.ownerUid,
-      ownerName: payload.ownerName.trim().slice(0, 80) || 'Guru SD',
+    const updatePayload = {
       title: payload.title.trim().slice(0, 140),
       subject: payload.subject.trim().slice(0, 60),
       gradeLevel: payload.gradeLevel.trim().slice(0, 40),
       sourceType: payload.sourceType,
       questions: sanitized,
       totalMaxScore,
-      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
+    };
+
+    if (payload.quizId?.trim()) {
+      try {
+        await updateDoc(docRef, updatePayload);
+        return quizId;
+      } catch {
+        // Jika dokumen belum ada, lanjutkan dengan setDoc
+      }
+    }
+
+    await setDoc(docRef, {
+      ownerUid: payload.ownerUid,
+      ownerName: payload.ownerName.trim().slice(0, 80) || 'Guru SD',
+      ...updatePayload,
+      createdAt: serverTimestamp(),
     });
     return quizId;
   } catch (error) {

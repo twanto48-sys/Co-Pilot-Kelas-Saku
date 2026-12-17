@@ -4,7 +4,7 @@ export type StudentPortalTab = 'hari_ini' | 'terdahulu';
 
 export type GuruStudioTab = 'materi' | 'rombel' | 'miskonsepsi' | 'kuis';
 
-export type TeacherRole = 'guru' | 'inisiator';
+export type TeacherRole = 'guru' | 'guru_pabp' | 'guru_pjok' | 'inisiator';
 
 export interface RombelStudent {
   id: string;

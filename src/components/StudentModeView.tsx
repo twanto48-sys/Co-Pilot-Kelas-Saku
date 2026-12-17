@@ -380,9 +380,10 @@ export function StudentModeView({
     if (currentBucket === 'hari_ini') {
       for (const rombel of rombels) {
         if (!rombel.isPublished) continue;
-        const latest = rombel.materials[0];
-        if (latest && !isMaterialOlderThanThreeDays(latest.createdAtMs, nowMs)) {
-          bucketEntries.push({ rombel, material: latest });
+        for (const mat of rombel.materials) {
+          if (!isMaterialOlderThanThreeDays(mat.createdAtMs, nowMs)) {
+            bucketEntries.push({ rombel, material: mat });
+          }
         }
       }
     } else {
@@ -412,7 +413,7 @@ export function StudentModeView({
             (rombel.schoolName || '').toLowerCase().includes(searchLower) ||
             material.subject.toLowerCase().includes(searchLower) ||
             material.title.toLowerCase().includes(searchLower) ||
-            rombel.teacherName.toLowerCase().includes(searchLower) ||
+            (material.authorName || rombel.teacherName).toLowerCase().includes(searchLower) ||
             material.gradeLevel.toLowerCase().includes(searchLower)
         )
       : bucketEntries;
@@ -750,18 +751,13 @@ export function StudentModeView({
                               : 'text-[#0D9488]'
                           }`}
                         >
-                          Terbit{' '}
-                          {formatMaterialDateTime(
-                            currentBucket === 'hari_ini'
-                              ? rombel.materialUpdatedAtMs
-                              : material.createdAtMs
-                          )}
+                          Terbit {formatMaterialDateTime(material.createdAtMs)}
                         </p>
                         <p className="text-[11px] font-semibold text-[#1B4D8E] truncate">
                           {material.subject} · {material.title}
                         </p>
                         <p className="text-[11px] text-[#4B647D] truncate">
-                          {rombel.teacherName}
+                          {material.authorName || rombel.teacherName}
                         </p>
                       </div>
                       <ChevronRight
@@ -913,13 +909,8 @@ export function StudentModeView({
                               : 'text-[#0D9488]'
                           }`}
                         >
-                          Terbit{' '}
-                          {formatMaterialDateTime(
-                            currentBucket === 'hari_ini'
-                              ? activeRombelGroup.rombel.materialUpdatedAtMs
-                              : material.createdAtMs
-                          )}{' '}
-                          · Guru: {activeRombelGroup.rombel.teacherName}
+                          Terbit {formatMaterialDateTime(material.createdAtMs)} · Guru:{' '}
+                          {material.authorName || activeRombelGroup.rombel.teacherName}
                         </p>
                       </div>
 
@@ -981,19 +972,15 @@ export function StudentModeView({
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4B647D] tabular-nums">
                     <Calendar className="h-3 w-3 text-[#0D9488]" aria-hidden="true" />
                     <span>
-                      Terbit{' '}
-                      {formatMaterialDateTime(
-                        currentBucket === 'hari_ini'
-                          ? selectedGateEntry.rombel.materialUpdatedAtMs
-                          : selectedGateEntry.material.createdAtMs
-                      )}
+                      Terbit {formatMaterialDateTime(selectedGateEntry.material.createdAtMs)}
                     </span>
                   </span>
                 </div>
                 <p className="text-[#4B647D]">
                   Guru:{' '}
                   <strong className="text-[#0F2942]">
-                    {selectedGateEntry.rombel.teacherName}
+                    {selectedGateEntry.material.authorName ||
+                      selectedGateEntry.rombel.teacherName}
                   </strong>
                 </p>
                 <p className="text-[#0F766E]">
@@ -1079,8 +1066,10 @@ export function StudentModeView({
               {selectedRombel.name}
               {selectedRombel.schoolName ? ` (${selectedRombel.schoolName})` : ''}
             </span>{' '}
-            ({selectedRombel.subject}) ·{' '}
-            <span className="text-[#4B647D]">Guru: {selectedRombel.teacherName}</span>
+            ({selectedMaterial.subject}) ·{' '}
+            <span className="text-[#4B647D]">
+              Guru: {selectedMaterial.authorName || selectedRombel.teacherName}
+            </span>
           </span>
         </div>
 
@@ -1378,9 +1367,7 @@ export function StudentModeView({
                             : 'Materi Hari Ini'}{' '}
                           · Terbit{' '}
                           {formatMaterialDateTime(
-                            selectedSessionBucket === 'terdahulu'
-                              ? selectedMaterial.createdAtMs
-                              : selectedRombel.materialUpdatedAtMs
+                            selectedMaterial.createdAtMs || selectedRombel.materialUpdatedAtMs
                           )}
                         </span>
                       </p>

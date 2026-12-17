@@ -18,6 +18,9 @@ import {
   addTeacherAccess,
   BOOTSTRAPPED_INISIATOR_EMAIL,
   ensureRombelForTeacherAccess,
+  getTeacherRoleLabel,
+  isAllClassesSubjectRole,
+  listRombelSummariesOnly,
   listTeacherAccessRecords,
   removeTeacherAccess,
   signInWithGoogle,
@@ -79,6 +82,12 @@ function buildTeacherClassValue(
   if (role === 'inisiator') {
     return (cleanKelas || 'Inisiator Sekolah').slice(0, 80);
   }
+  if (role === 'guru_pabp') {
+    return 'Semua Kelas 1–6 (PABP)';
+  }
+  if (role === 'guru_pjok') {
+    return 'Semua Kelas 1–6 (PJOK)';
+  }
 
   if (cleanRombel) {
     if (
@@ -119,6 +128,12 @@ function parseTeacherClassFields(
   const clean = (schoolClass || '').trim();
   if (role === 'inisiator') {
     return { classLevel: clean || 'Inisiator Sekolah', rombelName: '' };
+  }
+  if (role === 'guru_pabp') {
+    return { classLevel: 'Semua Kelas 1–6 (PABP)', rombelName: '' };
+  }
+  if (role === 'guru_pjok') {
+    return { classLevel: 'Semua Kelas 1–6 (PJOK)', rombelName: '' };
   }
   if (!clean) {
     return { classLevel: '', rombelName: '' };
@@ -355,43 +370,67 @@ export function SettingsModal({
     setStatusError(null);
     setStatusNotice(null);
     try {
-      let createdRombelCount = 0;
-      for (const item of preparedRows) {
-        await addTeacherAccess({
-          email: item.email,
-          displayName: item.displayName,
-          schoolName: cleanSchool,
-          schoolClass: item.schoolClass,
-          role: item.role,
-          addedByUid: user.uid,
-          addedByEmail: user.email,
-        });
+      const existingEmailSet = new Set(records.map((r) => r.id.toLowerCase()));
+      const hasGuruRow = preparedRows.some((item) => item.role === 'guru');
+      const preloadedSummaries = hasGuruRow
+        ? await listRombelSummariesOnly()
+        : undefined;
 
-        if (item.role === 'guru') {
-          await ensureRombelForTeacherAccess({
-            name: item.schoolClass,
+      const savedRecords = await Promise.all(
+        preparedRows.map(async (item) => {
+          const savedRec = await addTeacherAccess({
+            email: item.email,
+            displayName: item.displayName,
             schoolName: cleanSchool,
-            teacherName: item.displayName,
-            ownerUid: user.uid,
-            defaultMateri,
+            schoolClass: item.schoolClass,
+            role: item.role,
+            addedByUid: user.uid,
+            addedByEmail: user.email!,
+            knownExisting: existingEmailSet.has(item.email),
           });
-          createdRombelCount += 1;
-        }
-      }
 
-      if (createdRombelCount > 0) {
-        await onRombelsChanged?.();
-      }
+          if (item.role === 'guru') {
+            await ensureRombelForTeacherAccess({
+              name: item.schoolClass,
+              schoolName: cleanSchool,
+              teacherName: item.displayName,
+              ownerUid: user.uid,
+              defaultMateri,
+              preloadedSummaries,
+            });
+          }
+
+          return savedRec;
+        })
+      );
+
+      setRecords((prev) => {
+        const byId = new Map(prev.map((rec) => [rec.id, rec]));
+        for (const rec of savedRecords) {
+          byId.set(rec.id, rec);
+        }
+        const newIds = new Set(savedRecords.map((r) => r.id));
+        const untouched = prev.filter((r) => !newIds.has(r.id));
+        return [...savedRecords, ...untouched];
+      });
 
       setSchoolName('');
       setTeacherRows([createEmptyTeacherRow()]);
       setStatusNotice(
         preparedRows.length === 1
-          ? `${preparedRows[0].displayName} (${cleanSchool} · ${preparedRows[0].schoolClass}) berhasil didaftarkan.`
-          : `${preparedRows.length} akun guru di ${cleanSchool} berhasil didaftarkan beserta rombelnya.`
+          ? `${preparedRows[0].displayName} (${cleanSchool} · ${preparedRows[0].schoolClass}) berhasil disimpan.`
+          : `${preparedRows.length} akun guru di ${cleanSchool} berhasil disimpan.`
       );
-      await loadList();
-      await onRefreshRole();
+
+      if (hasGuruRow) {
+        void onRombelsChanged?.();
+      }
+      const selfUpdated = preparedRows.some(
+        (r) => r.email === user.email?.trim().toLowerCase()
+      );
+      if (selfUpdated) {
+        void onRefreshRole();
+      }
     } catch {
       setStatusError(
         'Tidak dapat menyimpan akses guru. Periksa format email atau izin Inisiator.'
@@ -403,25 +442,41 @@ export function SettingsModal({
 
   const handleToggleActive = async (rec: TeacherAccessRecord) => {
     setStatusError(null);
+    const nextActive = !rec.active;
+    setRecords((prev) =>
+      prev.map((item) =>
+        item.id === rec.id ? { ...item, active: nextActive } : item
+      )
+    );
     try {
-      await toggleTeacherAccessActive(rec.id, !rec.active);
-      await loadList();
-      await onRefreshRole();
+      await toggleTeacherAccessActive(rec.id, nextActive);
+      if (rec.id === user?.email?.trim().toLowerCase()) {
+        void onRefreshRole();
+      }
     } catch {
+      setRecords((prev) =>
+        prev.map((item) =>
+          item.id === rec.id ? { ...item, active: rec.active } : item
+        )
+      );
       setStatusError('Gagal memperbarui status akses guru.');
     }
   };
 
   const handleDelete = async (rec: TeacherAccessRecord) => {
     setStatusError(null);
+    const prevSnapshot = records;
+    setRecords((prev) => prev.filter((item) => item.id !== rec.id));
+    if (editingId === rec.id) {
+      setEditingId(null);
+    }
     try {
       await removeTeacherAccess(rec.id);
-      if (editingId === rec.id) {
-        setEditingId(null);
+      if (rec.id === user?.email?.trim().toLowerCase()) {
+        void onRefreshRole();
       }
-      await loadList();
-      await onRefreshRole();
     } catch {
+      setRecords(prevSnapshot);
       setStatusError('Gagal menghapus akses guru.');
     }
   };
@@ -492,15 +547,30 @@ export function SettingsModal({
           ownerUid: user.uid,
           defaultMateri,
         });
-        await onRombelsChanged?.();
+        void onRombelsChanged?.();
       }
+
+      setRecords((prev) =>
+        prev.map((item) =>
+          item.id === rec.id
+            ? {
+                ...item,
+                displayName: cleanName,
+                schoolName: cleanSchool,
+                schoolClass: cleanClass,
+                role: editRole,
+              }
+            : item
+        )
+      );
 
       setEditingId(null);
       setStatusNotice(
         `Data guru ${cleanName} (${cleanSchool} · ${cleanClass}) berhasil diperbarui.`
       );
-      await loadList();
-      await onRefreshRole();
+      if (rec.id === user.email?.trim().toLowerCase()) {
+        void onRefreshRole();
+      }
     } catch {
       setStatusError('Gagal memperbarui data guru. Coba lagi.');
     } finally {
@@ -817,13 +887,21 @@ export function SettingsModal({
                                   };
                                   if (
                                     nextRole === 'inisiator' &&
-                                    !row.classLevel.trim()
+                                    (!row.classLevel.trim() ||
+                                      row.classLevel.startsWith('Semua Kelas'))
                                   ) {
                                     patch.classLevel = 'Inisiator Sekolah';
                                     patch.rombelName = '';
+                                  } else if (nextRole === 'guru_pabp') {
+                                    patch.classLevel = 'Semua Kelas 1–6 (PABP)';
+                                    patch.rombelName = '';
+                                  } else if (nextRole === 'guru_pjok') {
+                                    patch.classLevel = 'Semua Kelas 1–6 (PJOK)';
+                                    patch.rombelName = '';
                                   } else if (
                                     nextRole === 'guru' &&
-                                    row.classLevel.trim() === 'Inisiator Sekolah'
+                                    (row.classLevel.trim() === 'Inisiator Sekolah' ||
+                                      row.classLevel.startsWith('Semua Kelas'))
                                   ) {
                                     patch.classLevel = '';
                                   }
@@ -831,7 +909,9 @@ export function SettingsModal({
                                 }}
                                 className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs sm:text-sm text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
                               >
-                                <option value="guru">Guru SD (Terhubung ke Rombel)</option>
+                                <option value="guru">Guru SD (Wali Kelas / 1 Rombel)</option>
+                                <option value="guru_pabp">Guru PABP (Semua Kelas 1–6)</option>
+                                <option value="guru_pjok">Guru PJOK (Semua Kelas 1–6)</option>
                                 <option value="inisiator">Inisiator (Kelola Semua)</option>
                               </select>
                             </div>
@@ -886,6 +966,15 @@ export function SettingsModal({
                                 </div>
                                 <p className="mt-1 text-[10px] leading-snug text-[#64748B]">
                                   Kosongkan Rombel jika di sekolah hanya tersedia 1 kelas tanpa rombel (cukup isi Kelas saja).
+                                </p>
+                              </div>
+                            ) : isAllClassesSubjectRole(row.role) ? (
+                              <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-2.5">
+                                <p className="text-[11px] font-bold text-[#0F766E]">
+                                  Akses Semua Kelas 1–6 ({row.role === 'guru_pabp' ? 'PABP' : 'PJOK'})
+                                </p>
+                                <p className="mt-0.5 text-[10px] leading-snug text-[#4B647D]">
+                                  Guru mapel ini otomatis dapat menambahkan kelas &amp; menerapkan materi ke seluruh kelas 1–6 di sekolah ini.
                                 </p>
                               </div>
                             ) : (
@@ -1007,8 +1096,14 @@ export function SettingsModal({
                                     </p>
                                     <p className="mt-0.5 truncate text-xs text-[#4B647D]">
                                       {rec.email} · {rec.schoolClass} ·{' '}
-                                      <span className="font-semibold text-[#1B4D8E]">
-                                        {rec.role === 'inisiator' ? 'Inisiator' : 'Guru SD'}
+                                      <span
+                                        className={`font-semibold ${
+                                          isAllClassesSubjectRole(rec.role)
+                                            ? 'text-[#0F766E]'
+                                            : 'text-[#1B4D8E]'
+                                        }`}
+                                      >
+                                        {getTeacherRoleLabel(rec.role)}
                                       </span>
                                       {' · '}
                                       <span
@@ -1109,12 +1204,27 @@ export function SettingsModal({
                                       <select
                                         id={`edit-role-${rec.id}`}
                                         value={editRole}
-                                        onChange={(e) =>
-                                          setEditRole(e.target.value as TeacherRole)
-                                        }
+                                        onChange={(e) => {
+                                          const nextRole = e.target.value as TeacherRole;
+                                          setEditRole(nextRole);
+                                          if (nextRole === 'guru_pabp') {
+                                            setEditClassLevel('Semua Kelas 1–6 (PABP)');
+                                            setEditRombelName('');
+                                          } else if (nextRole === 'guru_pjok') {
+                                            setEditClassLevel('Semua Kelas 1–6 (PJOK)');
+                                            setEditRombelName('');
+                                          } else if (
+                                            nextRole === 'guru' &&
+                                            editClassLevel.startsWith('Semua Kelas')
+                                          ) {
+                                            setEditClassLevel('');
+                                          }
+                                        }}
                                         className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                                       >
-                                        <option value="guru">Guru SD</option>
+                                        <option value="guru">Guru SD (Wali Kelas)</option>
+                                        <option value="guru_pabp">Guru PABP (Semua Kelas 1–6)</option>
+                                        <option value="guru_pjok">Guru PJOK (Semua Kelas 1–6)</option>
                                         <option value="inisiator">Inisiator</option>
                                       </select>
                                     </div>
@@ -1160,6 +1270,15 @@ export function SettingsModal({
                                             className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                                           />
                                         </div>
+                                      </div>
+                                    ) : isAllClassesSubjectRole(editRole) ? (
+                                      <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-2.5">
+                                        <p className="text-[11px] font-bold text-[#0F766E]">
+                                          Akses Semua Kelas 1–6 ({editRole === 'guru_pabp' ? 'PABP' : 'PJOK'})
+                                        </p>
+                                        <p className="mt-0.5 text-[10px] leading-snug text-[#4B647D]">
+                                          Dapat menerapkan materi &amp; menambah kelas 1–6 di sekolah ini.
+                                        </p>
                                       </div>
                                     ) : (
                                       <div>
