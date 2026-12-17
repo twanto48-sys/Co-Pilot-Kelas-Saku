@@ -28,6 +28,7 @@ export interface ApiHandlerResult {
 const DEFAULT_MODEL_NAME = 'gemini-4-hydrogen';
 const FAST_FREE_FLASH_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 const STUDENT_FAST_FREE_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+const QUIZ_FAST_FREE_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 
 const STRICT_SAFETY_SETTINGS = [
   {
@@ -227,6 +228,14 @@ function getStudentChatModelCandidates(env?: BackendEnv): string[] {
   return STUDENT_FAST_FREE_MODELS;
 }
 
+function getQuizModelCandidates(env?: BackendEnv): string[] {
+  const configuredModel = env ? cleanSecretString(env.GEMINI_MODEL) : null;
+  if (configuredModel && configuredModel.toLowerCase().includes('lite')) {
+    return Array.from(new Set([configuredModel, ...QUIZ_FAST_FREE_MODELS]));
+  }
+  return QUIZ_FAST_FREE_MODELS;
+}
+
 function isModelNotFoundError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? '');
   return (
@@ -252,6 +261,7 @@ function isModelUnavailableError(err: unknown): boolean {
 
 function isQuotaOrRateLimitError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? '');
+  const lower = message.toLowerCase();
   const status =
     err && typeof err === 'object' && 'status' in err
       ? Number((err as { status?: unknown }).status)
@@ -259,7 +269,9 @@ function isQuotaOrRateLimitError(err: unknown): boolean {
   return (
     status === 429 ||
     message.includes('429') ||
-    message.includes('RESOURCE_EXHAUSTED')
+    message.includes('RESOURCE_EXHAUSTED') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests')
   );
 }
 
@@ -913,7 +925,9 @@ export async function handleQuizGeneration(
     totalQuestions?: unknown;
   };
 
-  const cleanMateri = typeof materiGuru === 'string' ? materiGuru.trim() : '';
+  const rawMateri = typeof materiGuru === 'string' ? materiGuru.trim() : '';
+  const cleanMateri =
+    rawMateri.length > 6000 ? `${rawMateri.slice(0, 6000)}\n...(ringkas)` : rawMateri;
   const cleanTitle = typeof materiTitle === 'string' ? materiTitle.trim() : 'Materi Kelas';
   const parsedAtt = parseAttachment(materiAttachment);
   const cleanType =
@@ -986,75 +1000,81 @@ export async function handleQuizGeneration(
       });
     }
 
-    const response = await generateWithFastFreeFlash((model) => {
-      const thinkingConfig = getFastFlashThinkingConfig(model);
-      return ai.models.generateContent({
-        model,
-        contents: { parts },
-        config: {
-          systemInstruction: TEACHER_SYSTEM_INSTRUCTION,
-          safetySettings: STRICT_SAFETY_SETTINGS,
-          ...(thinkingConfig ? { thinkingConfig } : {}),
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              quizTitle: {
-                type: Type.STRING,
-                description: 'Judul kuis ringkas sesuai materi.',
-              },
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    number: {
-                      type: Type.INTEGER,
-                      description: 'Nomor urut soal mulai dari 1.',
+    const quizModels = getQuizModelCandidates(env);
+    const response = await generateWithFastFreeFlash(
+      (model) => {
+        const thinkingConfig = getFastFlashThinkingConfig(model);
+        return ai.models.generateContent({
+          model,
+          contents: { parts },
+          config: {
+            systemInstruction: TEACHER_SYSTEM_INSTRUCTION,
+            safetySettings: STRICT_SAFETY_SETTINGS,
+            ...(thinkingConfig ? { thinkingConfig } : {}),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                quizTitle: {
+                  type: Type.STRING,
+                  description: 'Judul kuis ringkas sesuai materi.',
+                },
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      number: {
+                        type: Type.INTEGER,
+                        description: 'Nomor urut soal mulai dari 1.',
+                      },
+                      difficulty: {
+                        type: Type.STRING,
+                        description: 'Tingkat kesulitan: Mudah, Sedang, atau Tantangan.',
+                      },
+                      type: {
+                        type: Type.STRING,
+                        description: 'Tipe soal: Pilihan Ganda atau Isian Singkat.',
+                      },
+                      question: {
+                        type: Type.STRING,
+                        description: 'Teks soal dalam Bahasa Indonesia yang jelas.',
+                      },
+                      options: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                        description: 'Empat pilihan jawaban A-D jika Pilihan Ganda, atau [] jika Isian Singkat.',
+                      },
+                      answerKey: {
+                        type: Type.STRING,
+                        description: 'Kunci jawaban yang tepat.',
+                      },
+                      explanation: {
+                        type: Type.STRING,
+                        description: 'Pembahasan singkat tepat 1 kalimat.',
+                      },
                     },
-                    difficulty: {
-                      type: Type.STRING,
-                      description: 'Tingkat kesulitan: Mudah, Sedang, atau Tantangan.',
-                    },
-                    type: {
-                      type: Type.STRING,
-                      description: 'Tipe soal: Pilihan Ganda atau Isian Singkat.',
-                    },
-                    question: {
-                      type: Type.STRING,
-                      description: 'Teks soal dalam Bahasa Indonesia yang jelas.',
-                    },
-                    options: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                      description: 'Empat pilihan jawaban A-D jika Pilihan Ganda, atau [] jika Isian Singkat.',
-                    },
-                    answerKey: {
-                      type: Type.STRING,
-                      description: 'Kunci jawaban yang tepat.',
-                    },
-                    explanation: {
-                      type: Type.STRING,
-                      description: 'Pembahasan singkat tepat 1 kalimat.',
-                    },
+                    required: [
+                      'number',
+                      'difficulty',
+                      'type',
+                      'question',
+                      'options',
+                      'answerKey',
+                      'explanation',
+                    ],
                   },
-                  required: [
-                    'number',
-                    'difficulty',
-                    'type',
-                    'question',
-                    'options',
-                    'answerKey',
-                    'explanation',
-                  ],
                 },
               },
+              required: ['quizTitle', 'questions'],
             },
-            required: ['quizTitle', 'questions'],
           },
-        },
-      });
-    }, env, true);
+        });
+      },
+      env,
+      true,
+      quizModels
+    );
 
     const finishReason = response.candidates?.[0]?.finishReason;
     if (finishReason === 'SAFETY') {

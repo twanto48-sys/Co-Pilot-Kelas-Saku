@@ -2,7 +2,7 @@ export type AppMode = 'siswa' | 'guru';
 
 export type StudentPortalTab = 'hari_ini' | 'terdahulu';
 
-export type GuruStudioTab = 'rombel' | 'miskonsepsi' | 'kuis';
+export type GuruStudioTab = 'materi' | 'rombel' | 'miskonsepsi' | 'kuis';
 
 export type TeacherRole = 'guru' | 'inisiator';
 

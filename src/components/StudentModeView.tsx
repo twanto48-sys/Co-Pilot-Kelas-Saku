@@ -7,11 +7,14 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   ClipboardCheck,
   GraduationCap,
   History,
   Loader2,
+  Lock,
   RotateCcw,
   Search,
   Send,
@@ -88,10 +91,9 @@ export function StudentModeView({
     onChangeTab?.(next);
   };
 
-  const [selectedClassPath, setSelectedClassPath] = useState<{
-    schoolKey: string;
-    gradeCode: string;
-  } | null>(null);
+  const [selectedSchoolKey, setSelectedSchoolKey] = useState<string | null>(null);
+  const [selectedGradeCode, setSelectedGradeCode] = useState<string | null>(null);
+  const [selectedRombelGateId, setSelectedRombelGateId] = useState<string | null>(null);
   const [selectedGateChoice, setSelectedGateChoice] = useState<{
     rombelId: string;
     materialId: string;
@@ -106,6 +108,9 @@ export function StudentModeView({
   const [streamingReplyText, setStreamingReplyText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showFullMateri, setShowFullMateri] = useState(true);
+  const [hasFinishedReading, setHasFinishedReading] = useState(false);
+  const [isCoPilotOpen, setIsCoPilotOpen] = useState(false);
+  const [quizLockedNotice, setQuizLockedNotice] = useState<string | null>(null);
 
   // Paket Kuis aktif per kelas (hanya tampil setelah siswa konfirmasi & masuk belajar)
   const [activeAssignments, setActiveAssignments] = useState<ExamAssignmentRecord[]>([]);
@@ -131,19 +136,25 @@ export function StudentModeView({
   }, []);
 
   useEffect(() => {
-    setSelectedClassPath(null);
+    setSelectedSchoolKey(null);
+    setSelectedGradeCode(null);
+    setSelectedRombelGateId(null);
     setSelectedGateChoice(null);
     setTypedStudentName('');
     setNameInputError(null);
     setRombelSearchQuery('');
     setInClassView('materi');
+    setQuizLockedNotice(null);
   }, [activeTab]);
 
   useEffect(() => {
+    setHasFinishedReading(false);
+    setIsCoPilotOpen(false);
+    setQuizLockedNotice(null);
     if (!confirmedStudentName || !selectedRombel) {
       setInClassView('materi');
     }
-  }, [confirmedStudentName, selectedRombel]);
+  }, [confirmedStudentName, selectedRombel?.id, selectedMaterial?.id, selectedSessionBucket]);
 
   useEffect(() => {
     if (!selectedGateChoice) return;
@@ -196,6 +207,9 @@ export function StudentModeView({
     setTypedStudentName('');
     setSelectedGateChoice(null);
     setInClassView('materi');
+    setHasFinishedReading(false);
+    setIsCoPilotOpen(false);
+    setQuizLockedNotice(null);
     onConfirmStudentIdentity(
       rombel,
       matchedRegistered.id,
@@ -507,22 +521,57 @@ export function StudentModeView({
         return a.schoolLabel.localeCompare(b.schoolLabel, 'id');
       });
 
-    const activeSchoolObj = selectedClassPath
-      ? groupedSchools.find((s) => s.schoolKey === selectedClassPath.schoolKey) ||
-        null
+    const activeSchoolObj = selectedSchoolKey
+      ? groupedSchools.find((s) => s.schoolKey === selectedSchoolKey) || null
       : null;
     const activeGradeGroup =
-      activeSchoolObj && selectedClassPath
-        ? activeSchoolObj.grades.find(
-            (g) => g.code === selectedClassPath.gradeCode
-          ) || null
+      activeSchoolObj && selectedGradeCode
+        ? activeSchoolObj.grades.find((g) => g.code === selectedGradeCode) || null
+        : null;
+
+    const gradeRombels = activeGradeGroup
+      ? (() => {
+          const rombelMap = new Map<
+            string,
+            { rombel: Rombel; materials: RombelMaterialEntry[] }
+          >();
+          for (const item of activeGradeGroup.items) {
+            const existing = rombelMap.get(item.rombel.id);
+            if (existing) {
+              existing.materials.push(item.material);
+            } else {
+              rombelMap.set(item.rombel.id, {
+                rombel: item.rombel,
+                materials: [item.material],
+              });
+            }
+          }
+          return Array.from(rombelMap.values())
+            .map((entry) => ({
+              rombel: entry.rombel,
+              materials: [...entry.materials].sort(
+                (a, b) => b.createdAtMs - a.createdAtMs
+              ),
+            }))
+            .sort((a, b) =>
+              a.rombel.name.localeCompare(b.rombel.name, 'id', {
+                numeric: true,
+                sensitivity: 'base',
+              })
+            );
+        })()
+      : [];
+
+    const activeRombelGroup =
+      activeGradeGroup && selectedRombelGateId
+        ? gradeRombels.find((rg) => rg.rombel.id === selectedRombelGateId) || null
         : null;
 
     return (
       <div>
         {studentTabSwitcher}
         <section
-          aria-label="Pilih sekolah, kelas, dan konfirmasi nama siswa"
+          aria-label="Pilih sekolah, kelas, rombel, dan materi siswa"
           className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white shadow-xs"
         >
           <div className="flex items-center gap-3.5 border-b border-[#D8E6F3] bg-gradient-to-r from-[#E0F2FE]/80 via-[#F8FBFE] to-[#FEF3C7]/65 px-4 py-3.5 sm:px-5 sm:py-4">
@@ -540,47 +589,74 @@ export function StudentModeView({
                         ? ` · ${selectedGateEntry.rombel.schoolName}`
                         : ''
                     }`
+                  : activeSchoolObj && activeGradeGroup && activeRombelGroup
+                  ? `${activeRombelGroup.rombel.name} · Materi Terbit`
                   : activeSchoolObj && activeGradeGroup
                   ? `${activeSchoolObj.schoolLabel} · ${activeGradeGroup.label}`
+                  : activeSchoolObj
+                  ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
                   : currentBucket === 'terdahulu'
-                  ? 'Materi Terdahulu (> 3 Hari) · Pilih Sekolah & Kelas'
-                  : 'Materi Hari Ini · Pilih Sekolah & Kelas'}
+                  ? 'Materi Terdahulu (> 3 Hari) · Pilih Sekolah'
+                  : 'Materi Hari Ini · Pilih Sekolah'}
               </h2>
               <p className="mt-0.5 text-xs text-[#4B647D] break-words">
                 {selectedGateEntry
                   ? 'Ketik nama lengkapmu sesuai daftar siswa rombel ini untuk konfirmasi.'
+                  : activeSchoolObj && activeGradeGroup && activeRombelGroup
+                  ? `Pilih materi yang terbit di ${activeRombelGroup.rombel.name} untuk mulai belajar.`
                   : activeSchoolObj && activeGradeGroup
-                  ? 'Pilih rombel dan materi dari guru terdaftar di kelas ini untuk masuk belajar.'
+                  ? 'Klik rombel kelasmu (contoh: 6 A) untuk melihat materi yang terbit.'
+                  : activeSchoolObj
+                  ? 'Klik pilihan kelasmu terlebih dahulu untuk melihat daftar rombel.'
                   : currentBucket === 'terdahulu'
-                  ? 'Pilih nama kelas di sekolahmu untuk melihat arsip materi yang telah berlalu 3 hari.'
-                  : 'Klik nama kelas di sekolahmu untuk menampilkan rombel (misal 1 A / 1 B) beserta materinya.'}
+                  ? 'Klik nama sekolahmu untuk melihat pilihan kelas arsip materi (> 3 hari).'
+                  : 'Klik nama sekolahmu untuk melihat pilihan kelas yang tersedia.'}
               </p>
             </div>
           </div>
 
           {!selectedGateEntry ? (
             <div className="p-4 sm:p-5 space-y-3.5">
-              {activeSchoolObj && activeGradeGroup && !searchLower ? (
+              {activeSchoolObj && !searchLower ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedClassPath(null)}
+                    onClick={() => {
+                      if (activeRombelGroup) {
+                        setSelectedRombelGateId(null);
+                      } else if (activeGradeGroup) {
+                        setSelectedGradeCode(null);
+                      } else {
+                        setSelectedSchoolKey(null);
+                      }
+                    }}
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Kembali ke Daftar Kelas</span>
+                    <span>
+                      {activeRombelGroup
+                        ? `Kembali ke Rombel ${activeGradeGroup?.label || ''}`
+                        : activeGradeGroup
+                        ? 'Kembali ke Pilihan Kelas'
+                        : 'Kembali ke Daftar Sekolah'}
+                    </span>
                   </button>
                   <span className="text-xs font-medium text-[#4B647D] tabular-nums">
-                    {activeSchoolObj.schoolLabel} · {activeGradeGroup.label} ·{' '}
-                    {activeGradeGroup.items.length} materi
+                    {[
+                      activeSchoolObj.schoolLabel,
+                      activeGradeGroup?.label,
+                      activeRombelGroup?.rombel.name,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-display text-xs sm:text-sm font-bold text-[#1B4D8E]">
                     {currentBucket === 'terdahulu'
-                      ? `Sekolah & Kelas Materi Terdahulu (${groupedSchools.length})`
-                      : `Sekolah & Kelas Terdaftar (${groupedSchools.length})`}
+                      ? `Daftar Sekolah Materi Terdahulu (${groupedSchools.length})`
+                      : `Daftar Sekolah Terdaftar (${groupedSchools.length})`}
                   </h3>
                   {isLoadingRombels && (
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
@@ -588,7 +664,7 @@ export function StudentModeView({
                         className="h-3.5 w-3.5 animate-spin text-[#0D9488]"
                         aria-hidden="true"
                       />
-                      <span>Memuat kelas...</span>
+                      <span>Memuat sekolah...</span>
                     </span>
                   )}
                 </div>
@@ -695,136 +771,160 @@ export function StudentModeView({
                     </button>
                   ))}
                 </div>
-              ) : !activeSchoolObj || !activeGradeGroup ? (
-                /* Langkah 1: Tampilkan Nama Sekolah dan Nama Kelas saja (misal Kelas 1) tanpa menampilkan rombel/isinya */
-                <div className="divide-y divide-[#E5EFF8]">
-                  {groupedSchools.map((school, schoolIdx) => (
-                    <div
-                      key={school.schoolKey}
-                      className={schoolIdx === 0 ? 'pb-4 space-y-3' : 'py-4 space-y-3'}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <Building2
-                            className="h-4 w-4 shrink-0 text-[#1B4D8E]"
-                            aria-hidden="true"
-                          />
-                          <h4 className="font-display text-sm sm:text-base font-bold text-[#0F2942] break-words">
-                            {school.schoolLabel}
-                          </h4>
-                        </div>
-                        <span className="text-xs text-[#4B647D] tabular-nums">
-                          {school.grades.length} kelas · {school.totalItems} materi
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        {school.grades.map((group, groupIdx) => {
-                          const emblemTone =
-                            rombelEmblemTones[
-                              (schoolIdx + groupIdx) % rombelEmblemTones.length
-                            ];
-                          const rombelCount = new Set(
-                            group.items.map((item) => item.rombel.id)
-                          ).size;
-                          const isSinglePlainClass =
-                            rombelCount === 1 &&
-                            /^kelas\s+(?:[1-6]|vi|iv|v|iii|ii|i)(?:\s+sd)?$/i.test(
-                              group.items[0].rombel.name.trim()
-                            );
-
-                          return (
-                            <button
-                              key={`${school.schoolKey}-${group.code}`}
-                              type="button"
-                              onClick={() =>
-                                setSelectedClassPath({
-                                  schoolKey: school.schoolKey,
-                                  gradeCode: group.code,
-                                })
-                              }
-                              className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#DCEAF6] bg-[#F8FBFE] px-4 py-3 text-left transition-colors hover:border-[#1B4D8E] hover:bg-white cursor-pointer"
-                            >
-                              <div className="flex min-w-0 items-center gap-3">
-                                <span
-                                  className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm font-extrabold ${emblemTone}`}
-                                >
-                                  {group.code === 'LAINNYA' ? 'SD' : group.code}
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="font-display text-sm sm:text-base font-bold text-[#0F2942] truncate">
-                                    {group.label}
-                                  </p>
-                                  <p className="text-xs text-[#4B647D] tabular-nums truncate">
-                                    {isSinglePlainClass
-                                      ? `1 kelas · ${group.items.length} materi`
-                                      : `${rombelCount} rombel · ${group.items.length} materi`}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <ChevronRight
-                                className="h-4 w-4 shrink-0 text-[#1B4D8E]"
-                                aria-hidden="true"
-                              />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                /* Langkah 2: Setelah kelas diklik, tampilkan isi Rombel (1 A / 1 B) sesuai materi guru terdaftar */
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-[460px] overflow-y-auto pr-0.5">
-                  {activeGradeGroup.items.map(({ rombel, material }) => (
+              ) : !activeSchoolObj ? (
+                /* Langkah 1: Hanya tampilkan Nama Sekolah */
+                <div className="grid grid-cols-1 gap-2.5">
+                  {groupedSchools.map((school) => (
                     <button
-                      key={`${rombel.id}-${material.id}`}
+                      key={school.schoolKey}
                       type="button"
                       onClick={() => {
-                        setSelectedGateChoice({
-                          rombelId: rombel.id,
-                          materialId: material.id,
-                          bucket: currentBucket,
-                        });
-                        setTypedStudentName('');
-                        setNameInputError(null);
+                        setSelectedSchoolKey(school.schoolKey);
+                        setSelectedGradeCode(null);
+                        setSelectedRombelGateId(null);
                       }}
-                      className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-white px-3 py-2.5 text-left transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA]/65 cursor-pointer"
+                      className="flex w-full min-w-0 min-h-[56px] items-center justify-between gap-3 rounded-xl border border-[#DCEAF6] bg-[#F8FBFE] px-4 py-3 text-left transition-colors hover:border-[#1B4D8E] hover:bg-white cursor-pointer"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="hidden sm:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#BAE6FD] bg-[#E0F2FE] text-[#1B4D8E]">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#BAE6FD] bg-[#E0F2FE] text-[#1B4D8E]">
+                          <Building2 className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-display text-sm sm:text-base font-bold text-[#0F2942] break-words">
+                            {school.schoolLabel}
+                          </p>
+                          <p className="text-xs text-[#4B647D] tabular-nums">
+                            {school.grades.length} pilihan kelas · Klik untuk memilih kelas
+                          </p>
+                        </div>
+                      </div>
+
+                      <ChevronRight
+                        className="h-5 w-5 shrink-0 text-[#1B4D8E]"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : !activeGradeGroup ? (
+                /* Langkah 2: Setelah klik Sekolah -> tampilkan pilihan Kelas saja */
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {activeSchoolObj.grades.map((group, groupIdx) => {
+                    const emblemTone =
+                      rombelEmblemTones[groupIdx % rombelEmblemTones.length];
+                    const rombelCount = new Set(
+                      group.items.map((item) => item.rombel.id)
+                    ).size;
+
+                    return (
+                      <button
+                        key={`${activeSchoolObj.schoolKey}-${group.code}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGradeCode(group.code);
+                          setSelectedRombelGateId(null);
+                        }}
+                        className="flex w-full min-w-0 min-h-[56px] items-center justify-between gap-3 rounded-xl border border-[#DCEAF6] bg-[#F8FBFE] px-4 py-3 text-left transition-colors hover:border-[#1B4D8E] hover:bg-white cursor-pointer"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm font-extrabold ${emblemTone}`}
+                          >
+                            {group.code === 'LAINNYA' ? 'SD' : group.code}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-display text-sm sm:text-base font-bold text-[#0F2942] truncate">
+                              {group.label}
+                            </p>
+                            <p className="text-xs text-[#4B647D] tabular-nums truncate">
+                              {rombelCount} rombel tersedia
+                            </p>
+                          </div>
+                        </div>
+
+                        <ChevronRight
+                          className="h-4 w-4 shrink-0 text-[#1B4D8E]"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : !activeRombelGroup ? (
+                /* Langkah 3: Setelah klik Kelas -> tampilkan pilihan Rombel saja (contoh 6 A, 6 B) */
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {gradeRombels.map(({ rombel, materials }) => (
+                    <button
+                      key={rombel.id}
+                      type="button"
+                      onClick={() => setSelectedRombelGateId(rombel.id)}
+                      className="flex w-full min-w-0 min-h-[56px] items-center justify-between gap-3 rounded-xl border border-[#D8E6F3] bg-white px-4 py-3 text-left transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA]/65 cursor-pointer"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#BAE6FD] bg-[#E0F2FE] text-[#1B4D8E]">
                           <GraduationCap className="h-4 w-4" aria-hidden="true" />
                         </div>
                         <div className="min-w-0">
-                          <p className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
+                          <p className="font-display text-sm sm:text-base font-bold text-[#0F2942] truncate">
                             {rombel.name}
                           </p>
-                          <p
-                            className={`text-[10px] font-semibold tabular-nums truncate ${
-                              currentBucket === 'terdahulu'
-                                ? 'text-[#B45309]'
-                                : 'text-[#0D9488]'
-                            }`}
-                          >
-                            Terbit{' '}
-                            {formatMaterialDateTime(
-                              currentBucket === 'hari_ini'
-                                ? rombel.materialUpdatedAtMs
-                                : material.createdAtMs
-                            )}
-                          </p>
-                          <p className="text-[11px] font-semibold text-[#1B4D8E] truncate">
-                            {material.subject} · {material.title}
-                          </p>
-                          <p className="text-[11px] text-[#4B647D] truncate">
-                            {rombel.teacherName}
+                          <p className="text-xs text-[#4B647D] truncate tabular-nums">
+                            Guru: {rombel.teacherName} · {materials.length} materi terbit
                           </p>
                         </div>
                       </div>
 
                       <ChevronRight
                         className="h-4 w-4 shrink-0 text-[#0D9488]"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                /* Langkah 4: Setelah klik Rombel (contoh 6 A) -> barulah tampil materi yang terbit */
+                <div className="grid grid-cols-1 gap-2.5 max-h-[460px] overflow-y-auto pr-0.5">
+                  {activeRombelGroup.materials.map((material) => (
+                    <button
+                      key={`${activeRombelGroup.rombel.id}-${material.id}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedGateChoice({
+                          rombelId: activeRombelGroup.rombel.id,
+                          materialId: material.id,
+                          bucket: currentBucket,
+                        });
+                        setTypedStudentName('');
+                        setNameInputError(null);
+                      }}
+                      className="flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA]/50 px-4 py-3 text-left transition-colors hover:border-[#0D9488] hover:bg-white cursor-pointer"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-display text-sm font-bold text-[#0F2942] break-words">
+                          {material.title}
+                        </p>
+                        <p className="text-xs font-semibold text-[#1B4D8E]">
+                          {material.subject} · {activeRombelGroup.rombel.name}
+                        </p>
+                        <p
+                          className={`text-[11px] font-semibold tabular-nums ${
+                            currentBucket === 'terdahulu'
+                              ? 'text-[#B45309]'
+                              : 'text-[#0D9488]'
+                          }`}
+                        >
+                          Terbit{' '}
+                          {formatMaterialDateTime(
+                            currentBucket === 'hari_ini'
+                              ? activeRombelGroup.rombel.materialUpdatedAtMs
+                              : material.createdAtMs
+                          )}{' '}
+                          · Guru: {activeRombelGroup.rombel.teacherName}
+                        </p>
+                      </div>
+
+                      <ChevronRight
+                        className="h-5 w-5 shrink-0 text-[#0D9488]"
                         aria-hidden="true"
                       />
                     </button>
@@ -856,9 +956,11 @@ export function StudentModeView({
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
-                    {activeGradeGroup
+                    {activeRombelGroup
+                      ? `Kembali ke Materi ${activeRombelGroup.rombel.name}`
+                      : activeGradeGroup
                       ? `Kembali ke ${activeGradeGroup.label}`
-                      : 'Kembali ke Daftar Kelas'}
+                      : 'Kembali ke Daftar Sekolah'}
                   </span>
                 </button>
               </div>
@@ -992,7 +1094,7 @@ export function StudentModeView({
         </button>
       </div>
 
-      {/* Paket Kelas: Materi & Tanya Jawab vs Kerjakan Kuis Khusus Kelas Ini */}
+      {/* Paket Kelas: Materi & Tanya Jawab vs Kerjakan Kuis (Terbuka setelah Selesai Membaca) */}
       <div
         role="tablist"
         aria-label={`Paket belajar ${selectedRombel.name}`}
@@ -1002,7 +1104,10 @@ export function StudentModeView({
           type="button"
           role="tab"
           aria-selected={inClassView === 'materi'}
-          onClick={() => setInClassView('materi')}
+          onClick={() => {
+            setInClassView('materi');
+            setQuizLockedNotice(null);
+          }}
           className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
             inClassView === 'materi'
               ? 'bg-[#1B4D8E] text-white shadow-xs'
@@ -1010,27 +1115,54 @@ export function StudentModeView({
           }`}
         >
           <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="truncate sm:hidden">Materi &amp; Tanya</span>
-          <span className="hidden sm:inline truncate">Materi &amp; Tanya Jawab</span>
+          <span className="truncate">Baca Materi</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={inClassView === 'kuis'}
-          onClick={() => setInClassView('kuis')}
+          onClick={() => {
+            if (!hasFinishedReading) {
+              setQuizLockedNotice(
+                'Baca materi terlebih dahulu, lalu klik tombol "Selesai Membaca" di bawah materi untuk lanjut mengerjakan kuis.'
+              );
+              document
+                .getElementById('selesai-membaca-box')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              return;
+            }
+            setQuizLockedNotice(null);
+            setInClassView('kuis');
+          }}
           className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
             inClassView === 'kuis'
               ? 'bg-[#0D9488] text-white shadow-xs'
+              : !hasFinishedReading
+              ? 'bg-[#F8FAFC] text-[#64748B] hover:bg-[#F1F5F9]'
               : 'text-[#4B647D] hover:bg-[#F0FDFA] hover:text-[#0D9488]'
           }`}
         >
-          <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {hasFinishedReading ? (
+            <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[#B45309]" aria-hidden="true" />
+          )}
           <span className="truncate">
             Kerjakan Kuis
             {classAssignments.length > 0 ? ` (${classAssignments.length})` : ''}
           </span>
         </button>
       </div>
+
+      {quizLockedNotice && inClassView === 'materi' && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium text-[#92400E]"
+        >
+          <Lock className="h-4 w-4 shrink-0 mt-0.5 text-[#B45309]" aria-hidden="true" />
+          <span>{quizLockedNotice}</span>
+        </div>
+      )}
 
       {inClassView === 'kuis' ? (
         <StudentExamView
@@ -1043,41 +1175,81 @@ export function StudentModeView({
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-start">
-          {/* Left Column (Kecil & Ringkas): Tempat Bertanya Siswa (Flash Lite Cepat & Gratis) */}
+          {/* Tanya Co-Pilot: Ringkas (hanya Logo & "Tanya Co-Pilot") sampai diklik siswa */}
           <section
             id="tanya-copilot"
             aria-label="Ruang tanya jawab Socratic siswa"
-            className="order-2 min-w-0 lg:order-1 lg:col-span-4 flex flex-col overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white min-h-[380px] max-h-[540px] lg:max-h-[580px]"
+            className={
+              isCoPilotOpen
+                ? 'order-2 min-w-0 lg:order-1 lg:col-span-4 flex flex-col overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white min-h-[380px] max-h-[540px] lg:max-h-[580px]'
+                : 'order-2 min-w-0 lg:col-span-12 overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white'
+            }
           >
-            {/* Chat Header */}
-            <div className="flex items-center justify-between gap-2 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-3.5 py-3 sm:px-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src={APP_LOGO_SRC}
-                  alt="Logo Co-Pilot Kelas Saku"
-                  referrerPolicy="no-referrer"
-                  className="h-8 w-8 shrink-0 rounded-lg border border-[#BAE6FD] object-contain bg-white p-0.5"
-                />
-                <div className="min-w-0">
-                  <h2 className="font-display text-sm font-bold text-[#0F2942] truncate">
-                    Tanya Co-Pilot
-                  </h2>
-                  <p className="flex items-center gap-1 text-[11px] text-[#4B647D] truncate">
-                    <ShieldCheck className="h-3 w-3 shrink-0 text-[#0D9488]" aria-hidden="true" />
-                    <span className="truncate">Sesuai materi {selectedRombel.name}</span>
-                  </p>
-                </div>
-              </div>
-
+            {!isCoPilotOpen ? (
               <button
                 type="button"
-                onClick={onResetChat}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 transition-colors cursor-pointer"
+                aria-expanded={false}
+                onClick={() => setIsCoPilotOpen(true)}
+                className="flex w-full min-h-[56px] items-center justify-between gap-3 bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-4 py-3 text-left transition-colors hover:from-[#E0F2FE] hover:to-[#CCFBF1]/45 cursor-pointer"
               >
-                <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                <span>Reset</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={APP_LOGO_SRC}
+                    alt="Logo Co-Pilot Kelas Saku"
+                    referrerPolicy="no-referrer"
+                    className="h-9 w-9 shrink-0 rounded-xl border border-[#BAE6FD] object-contain bg-white p-0.5 shadow-xs"
+                  />
+                  <span className="font-display text-sm sm:text-base font-bold text-[#0F2942] truncate">
+                    Tanya Co-Pilot
+                  </span>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B4D8E]">
+                  <span>Buka</span>
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
               </button>
-            </div>
+            ) : (
+              <>
+                {/* Chat Header */}
+                <div className="flex items-center justify-between gap-2 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-3.5 py-3 sm:px-4">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={APP_LOGO_SRC}
+                      alt="Logo Co-Pilot Kelas Saku"
+                      referrerPolicy="no-referrer"
+                      className="h-8 w-8 shrink-0 rounded-lg border border-[#BAE6FD] object-contain bg-white p-0.5"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="font-display text-sm font-bold text-[#0F2942] truncate">
+                        Tanya Co-Pilot
+                      </h2>
+                      <p className="flex items-center gap-1 text-[11px] text-[#4B647D] truncate">
+                        <ShieldCheck className="h-3 w-3 shrink-0 text-[#0D9488]" aria-hidden="true" />
+                        <span className="truncate">Sesuai materi {selectedRombel.name}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onResetChat}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      <span>Reset</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={true}
+                      onClick={() => setIsCoPilotOpen(false)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4B647D] hover:text-[#0F2942] transition-colors cursor-pointer"
+                    >
+                      <span>Tutup</span>
+                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
 
             {/* Messages Feed */}
             <div className="flex-1 overflow-y-auto p-3 sm:p-3.5 space-y-3 bg-[#F8FBFE]">
@@ -1145,36 +1317,45 @@ export function StudentModeView({
               onSubmit={handleFormSubmit}
               className="border-t border-[#D8E6F3] bg-white p-2.5 sm:p-3"
             >
-              <div className="flex items-end gap-2">
-                <textarea
-                  rows={2}
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void submitStudentTurn();
-                    }
-                  }}
-                  placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
-                  className="min-w-0 flex-1 resize-none rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
-                />
+                <div className="flex items-end gap-2">
+                  <textarea
+                    rows={2}
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void submitStudentTurn();
+                      }
+                    }}
+                    placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
+                    className="min-w-0 flex-1 resize-none rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+                  />
 
-                <button
-                  type="submit"
-                  disabled={isSending || !inputText.trim()}
-                  aria-label="Kirim pesan"
-                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  <span>Kirim</span>
-                </button>
-              </div>
-            </form>
+                  <button
+                    type="submit"
+                    disabled={isSending || !inputText.trim()}
+                    aria-label="Kirim pesan"
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    <span>Kirim</span>
+                  </button>
+                </div>
+              </form>
+              </>
+            )}
           </section>
 
-          {/* Right Column (Luas & Nyaman Dibaca): Penampilan [MATERI_GURU] */}
-          <aside id="materi-siswa" className="order-1 min-w-0 lg:order-2 lg:col-span-8 flex flex-col">
+          {/* Materi Pelajaran Siswa + Tombol Selesai Membaca */}
+          <aside
+            id="materi-siswa"
+            className={
+              isCoPilotOpen
+                ? 'order-1 min-w-0 lg:order-2 lg:col-span-8 flex flex-col'
+                : 'order-1 min-w-0 lg:col-span-12 flex flex-col'
+            }
+          >
             <section className="flex flex-1 flex-col rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -1207,31 +1388,16 @@ export function StudentModeView({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                {hasFinishedReading && classAssignments.length > 0 && (
                   <button
                     type="button"
-                    onClick={() =>
-                      document
-                        .getElementById('tanya-copilot')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }
-                    className="inline-flex lg:hidden min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
+                    onClick={() => setInClassView('kuis')}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#CCFBF1] transition-colors cursor-pointer"
                   >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Tanya Co-Pilot</span>
+                    <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Kerjakan Kuis ({classAssignments.length})</span>
                   </button>
-
-                  {classAssignments.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setInClassView('kuis')}
-                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#CCFBF1] transition-colors cursor-pointer"
-                    >
-                      <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Kerjakan Kuis ({classAssignments.length})</span>
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
 
               <h3 className="mt-4 font-display text-base sm:text-lg font-bold text-[#0D9488] break-words">
@@ -1265,6 +1431,62 @@ export function StudentModeView({
                   <span className="font-semibold text-[#0F2942]">{materi.attachment.name}</span>
                 </p>
               )}
+
+              {/* Fitur Selesai Membaca: Siswa wajib klik sebelum lanjut mengerjakan kuis */}
+              <div
+                id="selesai-membaca-box"
+                className={`mt-4 flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                  hasFinishedReading
+                    ? 'border-[#99F6E4] bg-[#F0FDFA]'
+                    : 'border-[#BAE6FD] bg-[#EFF6FF]/70'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-[#0F2942]">
+                    {hasFinishedReading
+                      ? 'Bacaan materi telah diselesaikan!'
+                      : 'Sudah selesai membaca materi di atas?'}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-[#4B647D]">
+                    {hasFinishedReading
+                      ? classAssignments.length > 0
+                        ? 'Kuis kelas sudah terbuka. Klik tombol di samping untuk mulai mengerjakan.'
+                        : 'Kamu sudah menyelesaikan bacaan materi ini.'
+                      : 'Klik tombol Selesai Membaca terlebih dahulu agar menu Kerjakan Kuis dapat dibuka.'}
+                  </p>
+                </div>
+
+                {!hasFinishedReading ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHasFinishedReading(true);
+                      setQuizLockedNotice(null);
+                    }}
+                    className="inline-flex min-h-[46px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0F766E] transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Selesai Membaca</span>
+                  </button>
+                ) : classAssignments.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuizLockedNotice(null);
+                      setInClassView('kuis');
+                    }}
+                    className="inline-flex min-h-[46px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#163E73] transition-colors cursor-pointer"
+                  >
+                    <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Lanjut Kerjakan Kuis ({classAssignments.length})</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#99F6E4] bg-white px-4 py-2 text-xs font-bold text-[#0F766E] shrink-0">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Selesai Dibaca</span>
+                  </span>
+                )}
+              </div>
             </section>
           </aside>
         </div>

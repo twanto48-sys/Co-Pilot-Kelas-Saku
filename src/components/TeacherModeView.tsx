@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Calendar,
   Check,
@@ -100,7 +102,8 @@ export function TeacherModeView({
   onRefreshRombels,
   onSelectedRombelChange,
 }: TeacherModeViewProps) {
-  const [activeTab, setActiveTab] = useState<GuruStudioTab>('rombel');
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<GuruStudioTab>('materi');
 
   const assignedClassName =
     teacherRecord?.schoolClass?.trim() || activeTeacherClass?.trim() || '';
@@ -533,16 +536,39 @@ export function TeacherModeView({
   };
 
   const handleSyncMaterialToRombel = async (rombel: Rombel) => {
-    if (!canManageRombel(rombel)) return;
+    if (!canManageRombel(rombel) || rombelBusy) return;
     if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
       setRombelError('Isi materi SD minimal 10 karakter sebelum diterapkan ke kelas.');
       return;
     }
+
+    const norm = (v?: string) => (v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const isSameMaterialInHistory = rombel.materials.some(
+      (m) =>
+        norm(m.title) === norm(materi.title) &&
+        norm(m.content) === norm(materi.content) &&
+        norm(m.subject) === norm(materi.subject) &&
+        norm(m.gradeLevel) === norm(materi.gradeLevel)
+    );
+    const isAlreadyActiveSummary =
+      norm(rombel.materialTitle) === norm(materi.title) &&
+      norm(rombel.materialContent) === norm(materi.content) &&
+      norm(rombel.subject) === norm(materi.subject) &&
+      norm(rombel.gradeLevel) === norm(materi.gradeLevel);
+
+    if (isSameMaterialInHistory && isAlreadyActiveSummary) {
+      setRombelError(null);
+      setRombelNotice(
+        `Materi "${materi.title}" sudah aktif di kelas ${rombel.name} (sudah tercatat di Riwayat Materi Kelas, tidak diduplikasi).`
+      );
+      return;
+    }
+
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
     try {
-      await updateRombelMaterial(rombel.id, {
+      const { addedNewEntry } = await updateRombelMaterial(rombel.id, {
         gradeLevel: materi.gradeLevel,
         subject: materi.subject,
         materialTitle: materi.title,
@@ -551,11 +577,17 @@ export function TeacherModeView({
         authorName: activeTeacherName || 'Guru SD',
       });
       await onRefreshRombels();
-      setRombelNotice(
-        rombel.isPublished
-          ? `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name} dan langsung diperbarui di Mode Siswa.`
-          : `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name}. Daftarkan nama siswa resmi lalu klik "Terbitkan ke Kelas".`
-      );
+      if (!addedNewEntry) {
+        setRombelNotice(
+          `Materi "${materi.title}" sudah tersedia di Riwayat Materi Kelas ${rombel.name} dan tetap dijadikan materi aktif tanpa duplikasi.`
+        );
+      } else {
+        setRombelNotice(
+          rombel.isPublished
+            ? `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name} dan langsung diperbarui di Mode Siswa.`
+            : `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name}. Daftarkan nama siswa resmi lalu klik "Terbitkan ke Kelas".`
+        );
+      }
     } catch {
       setRombelError('Gagal memperbarui materi untuk rombel ini.');
     } finally {
@@ -570,7 +602,7 @@ export function TeacherModeView({
     if (!canManageRombel(rombel)) return;
     if (nextPublished && rombel.materials.length === 0) {
       setRombelError(
-        'Kelas ini belum memiliki materi aktif. Terapkan materi dari editor kiri terlebih dahulu sebelum menerbitkan ke Mode Siswa.'
+        'Kelas ini belum memiliki materi aktif. Terapkan materi dari Sumber Materi terlebih dahulu sebelum menerbitkan ke Mode Siswa.'
       );
       return;
     }
@@ -734,9 +766,30 @@ export function TeacherModeView({
       content: mat.content,
       attachment: null,
     });
+    setStepError(null);
+    setActiveTab('materi');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     setRombelNotice(
-      `Materi "${mat.title}" dimuat ke editor sebelah kiri.`
+      `Materi "${mat.title}" dimuat ke Sumber Materi Guru SD.`
     );
+  };
+
+  const handleSelectMenu = (nextTab: GuruStudioTab) => {
+    setStepError(null);
+    setActiveTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGoToCreateClassStep = () => {
+    if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
+      setStepError(
+        'Lengkapi Topik Pembahasan dan Isi Materi minimal 10 karakter terlebih dahulu (atau pilih Referensi Contoh Materi Cepat), lalu klik Selanjutnya.'
+      );
+      return;
+    }
+    setStepError(null);
+    setActiveTab('rombel');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleStartEditRombel = (rombel: Rombel) => {
@@ -792,36 +845,225 @@ export function TeacherModeView({
     }
   };
 
-  return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
-      {/* Left Column: [MATERI_GURU] & Document Upload */}
-      <aside className="min-w-0 space-y-4 lg:col-span-5">
-        <section className="rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-5 space-y-4">
-          {activeTeacherName && (
-            <div className="rounded-xl border border-[#BAE6FD] bg-[#E0F2FE]/45 px-3.5 py-2.5 text-xs text-[#0F2942]">
-              <span className="font-bold text-[#1B4D8E]">
-                {isInisiator ? 'Akun Inisiator:' : 'Akun Guru SD:'}
-              </span>{' '}
-              {activeTeacherName} ·{' '}
-              {isInisiator
-                ? 'Mengelola seluruh sekolah, rombel & akses guru'
-                : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
-            </div>
-          )}
+  const studioTheme =
+    activeTab === 'rombel'
+      ? {
+          border: 'border-[#5EEAD4]',
+          header: 'bg-gradient-to-r from-[#0F766E] to-[#0D9488]',
+          bodyTint: 'bg-[#F0FDFA]/45',
+          summaryAccent: 'text-[#0F766E]',
+          title: '2. Buat Kelas, Rombel & Siswa',
+          subtitle: 'Buat kelas baru, daftarkan nama siswa, & terbitkan materi ke Mode Siswa',
+        }
+      : activeTab === 'kuis'
+      ? {
+          border: 'border-[#A5B4FC]',
+          header: 'bg-gradient-to-r from-[#3730A3] to-[#4F46E5]',
+          bodyTint: 'bg-[#EEF2FF]/45',
+          summaryAccent: 'text-[#4338CA]',
+          title: '3. Buat Kuis & Rekap Nilai',
+          subtitle: 'Buat kuis otomatis gratis & cepat dari materi guru, kelola bank soal & nilai',
+        }
+      : {
+          border: 'border-[#FCD34D]',
+          header: 'bg-gradient-to-r from-[#B45309] to-[#D97706]',
+          bodyTint: 'bg-[#FFFBEB]/55',
+          summaryAccent: 'text-[#B45309]',
+          title: '4. Analisis Miskonsepsi Kelas',
+          subtitle: 'Pantau log pertanyaan siswa & rangkum pola kesalahan konsep dengan AI',
+        };
 
-          <div className="flex items-center gap-3">
-            <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#1B4D8E]">
-              <BookOpen className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="font-display text-base font-bold text-[#0F2942]">
-                Sumber [MATERI_GURU] SD
-              </h2>
-              <p className="text-xs text-[#4B647D]">
-                Materi kelas SD untuk acuan Mode Siswa &amp; bahan kuis guru
-              </p>
+  return (
+    <div className="mx-auto max-w-5xl min-w-0 space-y-3.5 sm:space-y-5">
+      {/* Bar Akun Guru & Menu Utama 4 Urutan (Ramah HP: Grid 2x2 di HP, 4 kolom di layar lebar) */}
+      <div className="space-y-2.5 sm:space-y-3">
+        {activeTeacherName && (
+          <div className="rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs text-[#0F2942] shadow-xs break-words">
+            <span className="font-bold text-[#1B4D8E]">
+              {isInisiator ? 'Akun Inisiator:' : 'Akun Guru SD:'}
+            </span>{' '}
+            {activeTeacherName} ·{' '}
+            {isInisiator
+              ? 'Mengelola seluruh sekolah, rombel & akses guru'
+              : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
+          </div>
+        )}
+
+        <nav
+          aria-label="Menu Utama Portal Guru SD"
+          className="rounded-2xl border border-[#CFE2F3] bg-white p-1.5 shadow-xs"
+        >
+          <div
+            role="tablist"
+            aria-label="Urutan Menu Portal Guru SD"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'materi'}
+              onClick={() => handleSelectMenu('materi')}
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                activeTab === 'materi'
+                  ? 'border-[#1B4D8E] bg-[#1B4D8E] text-white shadow-xs'
+                  : 'border-[#DCEAF8] bg-[#F8FBFF] text-[#1B4D8E] hover:bg-[#EFF6FF]'
+              }`}
+            >
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                  activeTab === 'materi'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#DBEAFE] text-[#1B4D8E]'
+                }`}
+              >
+                1
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Sumber Materi</span>
+                </span>
+                <span
+                  className={`block text-[10px] leading-tight truncate ${
+                    activeTab === 'materi' ? 'text-[#DBEAFE]' : 'text-[#4B647D]'
+                  }`}
+                >
+                  Isi materi ajar
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rombel'}
+              onClick={() => handleSelectMenu('rombel')}
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                activeTab === 'rombel'
+                  ? 'border-[#0F766E] bg-[#0F766E] text-white shadow-xs'
+                  : 'border-[#CCFBF1] bg-[#F0FDFA] text-[#0F766E] hover:bg-[#CCFBF1]/70'
+              }`}
+            >
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                  activeTab === 'rombel'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#CCFBF1] text-[#0F766E]'
+                }`}
+              >
+                2
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                  <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Buat Kelas</span>
+                </span>
+                <span
+                  className={`block text-[10px] leading-tight truncate ${
+                    activeTab === 'rombel' ? 'text-[#CCFBF1]' : 'text-[#0F766E]/80'
+                  }`}
+                >
+                  Rombel &amp; siswa
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'kuis'}
+              onClick={() => handleSelectMenu('kuis')}
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                activeTab === 'kuis'
+                  ? 'border-[#4338CA] bg-[#4338CA] text-white shadow-xs'
+                  : 'border-[#C7D2FE] bg-[#EEF2FF] text-[#4338CA] hover:bg-[#E0E7FF]'
+              }`}
+            >
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                  activeTab === 'kuis'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#E0E7FF] text-[#4338CA]'
+                }`}
+              >
+                3
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                  <ListChecks className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Buat Kuis</span>
+                </span>
+                <span
+                  className={`block text-[10px] leading-tight truncate ${
+                    activeTab === 'kuis' ? 'text-[#E0E7FF]' : 'text-[#4338CA]/80'
+                  }`}
+                >
+                  Soal &amp; nilai
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'miskonsepsi'}
+              onClick={() => handleSelectMenu('miskonsepsi')}
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                activeTab === 'miskonsepsi'
+                  ? 'border-[#B45309] bg-[#B45309] text-white shadow-xs'
+                  : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7]'
+              }`}
+            >
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                  activeTab === 'miskonsepsi'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FEF3C7] text-[#B45309]'
+                }`}
+              >
+                4
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Miskonsepsi</span>
+                </span>
+                <span
+                  className={`block text-[10px] leading-tight truncate ${
+                    activeTab === 'miskonsepsi' ? 'text-[#FEF3C7]' : 'text-[#B45309]/80'
+                  }`}
+                >
+                  Pola salah siswa
+                </span>
+              </span>
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      {/* Menu 1: Sumber [MATERI_GURU] SD (Tema Biru Cobalt) */}
+      {activeTab === 'materi' && (
+        <section
+          aria-label="Menu 1: Sumber Materi Guru SD"
+          className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#93C5FD] bg-white shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#1B4D8E] to-[#2563EB] px-4 py-3.5 text-white sm:px-6 sm:py-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
+                <BookOpen className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  Sumber [MATERI_GURU] SD
+                </h2>
+                <p className="text-xs text-[#DBEAFE]">
+                  Langkah 1 · Isi materi pembelajaran terlebih dahulu, lalu klik Selanjutnya
+                </p>
+              </div>
             </div>
           </div>
+
+          <div className="space-y-4 bg-[#F8FBFF]/75 p-4 sm:p-6">
 
           {/* Menu Pilihan Mata Pelajaran SD Kurikulum Merdeka */}
           <div className="space-y-3">
@@ -1018,12 +1260,27 @@ export function TeacherModeView({
             />
 
             <div>
-              <label
-                htmlFor="materi-content"
-                className="block text-xs font-medium text-[#4B647D]"
-              >
-                Materi yang Akan Dibahas [MATERI_GURU]
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="materi-content"
+                  className="block text-xs font-medium text-[#4B647D]"
+                >
+                  Materi yang Akan Dibahas [MATERI_GURU]
+                </label>
+                <button
+                  type="button"
+                  disabled={!materi.content.trim()}
+                  onClick={() => {
+                    onChangeMateri({ ...materi, id: 'custom', content: '' });
+                    setStepError(null);
+                  }}
+                  aria-label="Hapus isi Materi yang Akan Dibahas"
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#FECACA] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  <span>Hapus Materi</span>
+                </button>
+              </div>
               <textarea
                 id="materi-content"
                 rows={8}
@@ -1032,7 +1289,7 @@ export function TeacherModeView({
                   onChangeMateri({ ...materi, id: 'custom', content: e.target.value })
                 }
                 placeholder="Tuliskan penjelasan materi, tujuan pembelajaran, atau poin-poin pembahasan hari ini secara mandiri..."
-                className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
               />
             </div>
 
@@ -1166,118 +1423,163 @@ export function TeacherModeView({
             })()}
           </div>
 
-          {(onSavePersonalDraft || onPublishMateri) && (
-            <div className="space-y-2">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {onSavePersonalDraft && (
-                  <button
-                    type="button"
-                    disabled={isPublishingMateri}
-                    onClick={onSavePersonalDraft}
-                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer transition-colors"
-                  >
-                    <span>Simpan Draf Pribadi</span>
-                  </button>
-                )}
-
-                {onPublishMateri && (
-                  <button
-                    type="button"
-                    disabled={isPublishingMateri}
-                    onClick={onPublishMateri}
-                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#0D9488] bg-[#F0FDFA] px-3 py-2 text-xs font-semibold text-[#0F766E] hover:bg-[#CCFBF1] disabled:opacity-50 cursor-pointer transition-colors"
-                  >
-                    {isPublishingMateri ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        <span>Menyimpan...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Simpan</span>
-                      </>
-                    )}
-                  </button>
-                )}
+          <div className="space-y-3 border-t border-[#DBEAFE] pt-4">
+            {stepError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium text-[#92400E]"
+              >
+                {stepError}
               </div>
-              {publishNotice && (
-                <p className="text-xs font-medium text-[#0D9488]">{publishNotice}</p>
+            )}
+
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              {(onSavePersonalDraft || onPublishMateri) && (
+                <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+                  {onSavePersonalDraft && (
+                    <button
+                      type="button"
+                      disabled={isPublishingMateri}
+                      onClick={onSavePersonalDraft}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#EFF6FF] disabled:opacity-50 cursor-pointer transition-colors"
+                    >
+                      <span>Simpan Draf Pribadi</span>
+                    </button>
+                  )}
+
+                  {onPublishMateri && (
+                    <button
+                      type="button"
+                      disabled={isPublishingMateri}
+                      onClick={onPublishMateri}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#93C5FD] bg-[#EFF6FF] px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#DBEAFE] disabled:opacity-50 cursor-pointer transition-colors"
+                    >
+                      {isPublishingMateri ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          <span>Menyimpan...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Simpan</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleGoToCreateClassStep}
+                className="flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0F766E] cursor-pointer transition-colors"
+              >
+                <span>Selanjutnya: Buat Kelas</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+
+            {publishNotice && (
+              <p className="text-xs font-medium text-[#0D9488]">{publishNotice}</p>
+            )}
+          </div>
+          </div>
+        </section>
+      )}
+
+      {/* Menu 2, 3, & 4: Buat Kelas (Teal), Miskonsepsi (Amber), Buat Kuis (Indigo) */}
+      {activeTab !== 'materi' && (
+        <section
+          aria-label={studioTheme.title}
+          className={`min-w-0 overflow-hidden rounded-2xl border bg-white shadow-xs flex flex-col ${studioTheme.border}`}
+        >
+          {/* Header Berwarna Sesuai Menu Aktif */}
+          <div className={`px-4 py-3.5 text-white sm:px-5 sm:py-4 ${studioTheme.header}`}>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  {studioTheme.title}
+                </h2>
+                <p className="text-xs text-white/90">{studioTheme.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelectMenu('materi')}
+                className="inline-flex min-h-[40px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/25 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Kembali ke Sumber Materi</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Ringkasan Materi Aktif + Navigasi Cepat Antar Langkah untuk HP */}
+          <div className="flex flex-col gap-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#475569]">
+                Materi Aktif
+              </p>
+              <p className="text-xs sm:text-sm font-bold text-[#0F2942] break-words sm:truncate">
+                {materi.title || 'Belum ada judul'} ·{' '}
+                <span className={studioTheme.summaryAccent}>
+                  {materi.subject} · {materi.gradeLevel}
+                </span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  handleSelectMenu(
+                    activeTab === 'rombel'
+                      ? 'materi'
+                      : activeTab === 'kuis'
+                      ? 'rombel'
+                      : 'kuis'
+                  )
+                }
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {activeTab === 'rombel'
+                    ? '1. Materi'
+                    : activeTab === 'kuis'
+                    ? '2. Buat Kelas'
+                    : '3. Buat Kuis'}
+                </span>
+              </button>
+
+              {activeTab !== 'miskonsepsi' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSelectMenu(
+                      activeTab === 'rombel' ? 'kuis' : 'miskonsepsi'
+                    )
+                  }
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white cursor-pointer ${
+                    activeTab === 'rombel'
+                      ? 'bg-[#4338CA] hover:bg-[#3730A3]'
+                      : 'bg-[#B45309] hover:bg-[#92400E]'
+                  }`}
+                >
+                  <span>
+                    {activeTab === 'rombel' ? '3. Buat Kuis' : '4. Miskonsepsi'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </button>
               )}
             </div>
-          )}
-        </section>
-      </aside>
-
-      {/* Right Column: Mode Guru Pedagogy Studio */}
-      <section className="min-w-0 rounded-2xl border border-[#CFE2F3] bg-white lg:col-span-7 flex flex-col">
-        {/* Studio Header & Tabs */}
-        <div className="flex flex-col gap-3 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] p-4 sm:p-5 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#0F2942]">
-              Studio Pedagogi Guru
-            </h2>
-            <p className="text-xs text-[#4B647D]">
-              Kelola kelas, analisis miskonsepsi, &amp; buat kuis
-            </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Fitur Mode Guru"
-            className="grid w-full grid-cols-3 gap-1 rounded-xl border border-[#CFE2F3] bg-white p-1 sm:inline-flex sm:w-auto"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'rombel'}
-              onClick={() => setActiveTab('rombel')}
-              className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'rombel'
-                  ? 'bg-[#1B4D8E] text-white'
-                  : 'text-[#4B647D] hover:text-[#0F2942]'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate sm:hidden">Kelas</span>
-              <span className="hidden sm:inline whitespace-nowrap">Kelas &amp; Siswa</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'miskonsepsi'}
-              onClick={() => setActiveTab('miskonsepsi')}
-              className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'miskonsepsi'
-                  ? 'bg-[#1B4D8E] text-white'
-                  : 'text-[#4B647D] hover:text-[#0F2942]'
-              }`}
-            >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate sm:hidden">Miskonsepsi</span>
-              <span className="hidden sm:inline whitespace-nowrap">Analisis Miskonsepsi</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'kuis'}
-              onClick={() => setActiveTab('kuis')}
-              className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'kuis'
-                  ? 'bg-[#1B4D8E] text-white'
-                  : 'text-[#4B647D] hover:text-[#0F2942]'
-              }`}
-            >
-              <ListChecks className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate sm:hidden">Buat Kuis</span>
-              <span className="hidden sm:inline whitespace-nowrap">Pembuat Kuis Bertahap</span>
-            </button>
-          </div>
-        </div>
+          <div className={studioTheme.bodyTint}>
 
-        {/* Tab 0: Pengelola Kelas (Rombel) & Daftar Siswa */}
+        {/* Menu 2: Buat Kelas (Rombel) & Daftar Siswa */}
         {activeTab === 'rombel' && (
-          <div className="p-4 sm:p-5 space-y-5">
+          <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5">
             <div className="flex items-start gap-3 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-4">
               <UserCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#0D9488]" aria-hidden="true" />
               <div className="text-xs text-[#0F2942]">
@@ -1316,7 +1618,7 @@ export function TeacherModeView({
                   Tambah Kelas / Rombel SD Baru
                 </h3>
                 <p className="text-xs text-[#4B647D]">
-                  Rombel baru otomatis menggunakan [MATERI_GURU] dari panel kiri ({materi.title}).
+                  Rombel baru otomatis menggunakan [MATERI_GURU] aktif ({materi.title}).
                 </p>
               </div>
 
@@ -1411,12 +1713,12 @@ export function TeacherModeView({
                 <button
                   type="submit"
                   disabled={rombelBusy || !activeUserUid}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
+                  className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#0D9488] disabled:opacity-50 cursor-pointer transition-colors"
                 >
                   {rombelBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Plus className="h-4 w-4" aria-hidden="true" />
                   )}
                   <span>Buat Kelas</span>
                 </button>
@@ -1680,7 +1982,7 @@ export function TeacherModeView({
                                     <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                     <span className="sm:hidden">Terapkan Materi</span>
                                     <span className="hidden sm:inline">
-                                      Terapkan Materi Kiri ke Kelas Ini
+                                      Terapkan Materi Aktif ke Kelas Ini
                                     </span>
                                   </button>
                                 </div>
@@ -2054,7 +2356,7 @@ export function TeacherModeView({
                                   </p>
                                   <p className="text-[11px] text-[#4B647D] break-words">
                                     {rombel.materials.length === 0
-                                      ? 'Terapkan minimal 1 materi dari panel kiri untuk menerbitkan kelas ini.'
+                                      ? 'Terapkan minimal 1 materi dari Sumber Materi untuk menerbitkan kelas ini.'
                                       : rombel.students.length === 0
                                       ? 'Tambahkan minimal 1 nama siswa resmi di atas untuk menerbitkan kelas ini ke Mode Siswa.'
                                       : rombel.isPublished
@@ -2131,7 +2433,7 @@ export function TeacherModeView({
               );
 
           return (
-            <div className="p-5 space-y-5">
+            <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5">
               {/* Filter Kelas Guru: Menjamin siswa kelas lain tidak pernah tampil */}
               <div className="flex flex-col gap-3 rounded-xl border border-[#BAE6FD] bg-[#F0F7FC] p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-0.5">
@@ -2154,9 +2456,9 @@ export function TeacherModeView({
                 </div>
 
                 {visibleRombels.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center shrink-0">
                     {visibleRombels.length === 1 && activeAnalysisRombel ? (
-                      <span className="inline-flex items-center rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-bold text-[#0F2942]">
+                      <span className="inline-flex min-h-[40px] items-center rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-bold text-[#0F2942]">
                         {activeAnalysisRombel.name}
                       </span>
                     ) : (
@@ -2164,7 +2466,7 @@ export function TeacherModeView({
                         aria-label="Pilih kelas yang dianalisis"
                         value={activeAnalysisRombel?.id || ''}
                         onChange={(e) => setSelectedAnalysisRombelId(e.target.value)}
-                        className="rounded-lg border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                        className="w-full sm:w-auto min-h-[42px] rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#0F2942] focus:border-[#B45309] focus:outline-none"
                       >
                         {visibleRombels.map((r) => (
                           <option key={r.id} value={r.id}>
@@ -2178,7 +2480,7 @@ export function TeacherModeView({
                       type="button"
                       disabled={loadingRombelLogs || !activeAnalysisRombel}
                       onClick={() => void fetchAnalysisRombelLogs(activeAnalysisRombel)}
-                      className="rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[42px] w-full sm:w-auto rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 disabled:opacity-50 cursor-pointer"
                     >
                       {loadingRombelLogs ? 'Memuat...' : 'Muat Ulang Log'}
                     </button>
@@ -2577,7 +2879,9 @@ export function TeacherModeView({
             visibleRombels={visibleRombels}
           />
         )}
-      </section>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -936,14 +936,37 @@ export async function updateRombelMaterial(
     ownerUid?: string;
     authorName?: string;
   }
-): Promise<void> {
+): Promise<{ addedNewEntry: boolean }> {
   const path = `rombels/${rombelId}`;
+  const norm = (v?: string) => (v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const cleanTitle = payload.materialTitle.trim().slice(0, 140);
+  const cleanContent = payload.materialContent.trim().slice(0, 8000);
+  const cleanSubject = payload.subject.trim().slice(0, 60);
+  const cleanGrade = payload.gradeLevel.trim().slice(0, 40);
+
   try {
+    const matPath = `rombels/${rombelId}/materials`;
+    const existingSnap = await getDocs(query(collection(db, matPath), limit(40)));
+    const alreadyExists = existingSnap.docs.some((d) => {
+      const m = d.data() as {
+        title?: string;
+        content?: string;
+        subject?: string;
+        gradeLevel?: string;
+      };
+      return (
+        norm(m.title) === norm(cleanTitle) &&
+        norm(m.content) === norm(cleanContent) &&
+        norm(m.subject) === norm(cleanSubject) &&
+        norm(m.gradeLevel) === norm(cleanGrade)
+      );
+    });
+
     const updateBody: Record<string, unknown> = {
-      gradeLevel: payload.gradeLevel.trim().slice(0, 40),
-      subject: payload.subject.trim().slice(0, 60),
-      materialTitle: payload.materialTitle.trim().slice(0, 140),
-      materialContent: payload.materialContent.trim().slice(0, 8000),
+      gradeLevel: cleanGrade,
+      subject: cleanSubject,
+      materialTitle: cleanTitle,
+      materialContent: cleanContent,
       updatedAt: serverTimestamp(),
     };
     if (payload.name) {
@@ -953,6 +976,10 @@ export async function updateRombelMaterial(
       updateBody.schoolName = payload.schoolName.trim().slice(0, 100);
     }
     await updateDoc(doc(db, 'rombels', rombelId), updateBody);
+
+    if (alreadyExists) {
+      return { addedNewEntry: false };
+    }
 
     const entryOwnerUid = payload.ownerUid || auth.currentUser?.uid;
     if (entryOwnerUid) {
@@ -964,12 +991,14 @@ export async function updateRombelMaterial(
           auth.currentUser?.displayName ||
           auth.currentUser?.email ||
           'Guru SD',
-        title: payload.materialTitle,
-        subject: payload.subject,
-        gradeLevel: payload.gradeLevel,
-        content: payload.materialContent,
+        title: cleanTitle,
+        subject: cleanSubject,
+        gradeLevel: cleanGrade,
+        content: cleanContent,
       });
+      return { addedNewEntry: true };
     }
+    return { addedNewEntry: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
