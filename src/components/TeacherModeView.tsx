@@ -50,9 +50,10 @@ import {
   EMPTY_ROMBEL_MATERIAL_CONTENT,
   EMPTY_ROMBEL_MATERIAL_TITLE,
   formatMaterialDateTime,
+  getMaterialLifecycleStage,
   getTeacherRoleLabel,
   isAllClassesSubjectRole,
-  isMaterialOlderThanThreeDays,
+  isMaterialPermanentlyExpired,
   listRombelStudentLogs,
   listSavedMisconceptionAnalyses,
   removeRombelStudent,
@@ -2414,7 +2415,12 @@ export function TeacherModeView({
                               </p>
                             )}
 
-                            {/* Riwayat Materi Kelas (Materi Hari Ini & Materi Terdahulu > 3 Hari) */}
+                            {/* Riwayat Materi Kelas (0–2 Hari Ini, 2–4 Terdahulu, >4 Terhapus Permanen) */}
+                            {(() => {
+                              const visibleHistoryMaterials = rombel.materials.filter(
+                                (mat) => !isMaterialPermanentlyExpired(mat.createdAtMs)
+                              );
+                              return (
                             <div className="rounded-xl border border-[#DCEAF6] bg-white p-3.5 space-y-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
@@ -2423,24 +2429,24 @@ export function TeacherModeView({
                                     aria-hidden="true"
                                   />
                                   <h5 className="text-xs font-bold text-[#0F2942]">
-                                    Riwayat Materi Kelas ({rombel.materials.length})
+                                    Riwayat Materi Kelas ({visibleHistoryMaterials.length})
                                   </h5>
                                 </div>
                                 <span className="text-[11px] text-[#4B647D]">
-                                  &le; 3 hari Hari Ini · &gt; 3 hari Terdahulu
+                                  0–2 hari Hari Ini · 2–4 hari Terdahulu · &gt; 4 hari Terhapus
                                 </span>
                               </div>
 
-                              {rombel.materials.length === 0 ? (
+                              {visibleHistoryMaterials.length === 0 ? (
                                 <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-3 text-center text-xs text-[#4B647D]">
-                                  Belum ada riwayat materi di kelas ini. Klik &quot;Terapkan Materi&quot; untuk menambahkan materi baru.
+                                  Belum ada riwayat materi aktif di kelas ini. Klik &quot;Terapkan Materi&quot; untuk menambahkan materi baru.
                                 </p>
                               ) : (
                                 <ul className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
-                                  {rombel.materials.map((mat) => {
-                                    const isOld = isMaterialOlderThanThreeDays(
-                                      mat.createdAtMs
-                                    );
+                                  {visibleHistoryMaterials.map((mat) => {
+                                    const isOld =
+                                      getMaterialLifecycleStage(mat.createdAtMs) ===
+                                      'terdahulu';
                                     const isConfirmingMatDelete =
                                       confirmDeleteMaterialId === mat.id;
                                     return (
@@ -2538,6 +2544,8 @@ export function TeacherModeView({
                                 </ul>
                               )}
                             </div>
+                              );
+                            })()}
 
                             {canManage && (
                               <form

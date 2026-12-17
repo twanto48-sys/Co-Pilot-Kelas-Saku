@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import {
   formatMaterialDateTime,
-  isMaterialOlderThanThreeDays,
+  getMaterialLifecycleStage,
+  isMaterialPermanentlyExpired,
   listActiveExamAssignments,
 } from '../services/accessService';
 import {
@@ -162,7 +163,9 @@ export function StudentModeView({
       (r) => r.id === selectedGateChoice.rombelId
     );
     const matchedMat = matchedRombel?.materials.find(
-      (m) => m.id === selectedGateChoice.materialId
+      (m) =>
+        m.id === selectedGateChoice.materialId &&
+        !isMaterialPermanentlyExpired(m.createdAtMs)
     );
     if (!matchedRombel || !matchedMat) {
       setSelectedGateChoice(null);
@@ -364,6 +367,7 @@ export function StudentModeView({
     confirmedStudentName &&
       selectedRombel &&
       selectedMaterial &&
+      !isMaterialPermanentlyExpired(selectedMaterial.createdAtMs) &&
       selectedSessionBucket === currentBucket
   );
 
@@ -381,7 +385,7 @@ export function StudentModeView({
       for (const rombel of rombels) {
         if (!rombel.isPublished) continue;
         for (const mat of rombel.materials) {
-          if (!isMaterialOlderThanThreeDays(mat.createdAtMs, nowMs)) {
+          if (getMaterialLifecycleStage(mat.createdAtMs, nowMs) === 'hari_ini') {
             bucketEntries.push({ rombel, material: mat });
           }
         }
@@ -390,7 +394,7 @@ export function StudentModeView({
       for (const rombel of rombels) {
         if (!rombel.isPublished) continue;
         for (const mat of rombel.materials) {
-          if (isMaterialOlderThanThreeDays(mat.createdAtMs, nowMs)) {
+          if (getMaterialLifecycleStage(mat.createdAtMs, nowMs) === 'terdahulu') {
             bucketEntries.push({ rombel, material: mat });
           }
         }
@@ -597,8 +601,8 @@ export function StudentModeView({
                   : activeSchoolObj
                   ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
                   : currentBucket === 'terdahulu'
-                  ? 'Materi Terdahulu (> 3 Hari) · Pilih Sekolah'
-                  : 'Materi Hari Ini · Pilih Sekolah'}
+                  ? 'Materi Terdahulu (Hari ke-3 s.d. ke-4) · Pilih Sekolah'
+                  : 'Materi Hari Ini (2 Hari) · Pilih Sekolah'}
               </h2>
               <p className="mt-0.5 text-xs text-[#4B647D] break-words">
                 {selectedGateEntry
@@ -610,8 +614,8 @@ export function StudentModeView({
                   : activeSchoolObj
                   ? 'Klik pilihan kelasmu terlebih dahulu untuk melihat daftar rombel.'
                   : currentBucket === 'terdahulu'
-                  ? 'Klik nama sekolahmu untuk melihat pilihan kelas arsip materi (> 3 hari).'
-                  : 'Klik nama sekolahmu untuk melihat pilihan kelas yang tersedia.'}
+                  ? 'Materi tersimpan di sini selama 2 hari setelah menu Hari Ini, lalu terhapus permanen.'
+                  : 'Klik nama sekolahmu untuk melihat materi terbaru (tampil selama 2 hari sebelum masuk Terdahulu).'}
               </p>
             </div>
           </div>
@@ -691,8 +695,8 @@ export function StudentModeView({
                 <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-5 text-center space-y-2.5">
                   <p className="text-xs sm:text-sm text-[#4B647D]">
                     {currentBucket === 'terdahulu'
-                      ? 'Belum ada materi yang telah berlalu 3 hari. Materi terbaru saat ini masih tersedia di menu Materi Hari Ini.'
-                      : 'Belum ada materi kelas terbaru dalam 3 hari terakhir. Materi sebelumnya otomatis masuk ke menu Materi Terdahulu.'}
+                      ? 'Belum ada materi di menu Terdahulu. Materi di Materi Hari Ini (2 hari) otomatis pindah ke sini selama 2 hari sebelum terhapus permanen.'
+                      : 'Belum ada materi terbaru dalam 2 hari terakhir. Materi yang melewati 2 hari otomatis pindah ke Materi Terdahulu.'}
                   </p>
                   <button
                     type="button"

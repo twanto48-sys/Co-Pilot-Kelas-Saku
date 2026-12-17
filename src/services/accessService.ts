@@ -32,14 +32,44 @@ import type {
   TeacherRole,
 } from '../types/kelasSaku';
 
-export const MATERIAL_ACTIVE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+export const MATERIAL_HARI_INI_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+export const MATERIAL_TERDAHULU_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+export const MATERIAL_TOTAL_RETENTION_MS =
+  MATERIAL_HARI_INI_WINDOW_MS + MATERIAL_TERDAHULU_WINDOW_MS;
+export const MATERIAL_ACTIVE_WINDOW_MS = MATERIAL_HARI_INI_WINDOW_MS;
+
+export type MaterialLifecycleStage = 'hari_ini' | 'terdahulu' | 'expired';
+
+export function getMaterialLifecycleStage(
+  createdAtMs: number,
+  nowMs = Date.now()
+): MaterialLifecycleStage {
+  if (!createdAtMs) return 'hari_ini';
+  const ageMs = nowMs - createdAtMs;
+  if (ageMs > MATERIAL_TOTAL_RETENTION_MS) return 'expired';
+  if (ageMs > MATERIAL_HARI_INI_WINDOW_MS) return 'terdahulu';
+  return 'hari_ini';
+}
+
+export function isMaterialInTerdahulu(
+  createdAtMs: number,
+  nowMs = Date.now()
+): boolean {
+  return getMaterialLifecycleStage(createdAtMs, nowMs) === 'terdahulu';
+}
+
+export function isMaterialPermanentlyExpired(
+  createdAtMs: number,
+  nowMs = Date.now()
+): boolean {
+  return getMaterialLifecycleStage(createdAtMs, nowMs) === 'expired';
+}
 
 export function isMaterialOlderThanThreeDays(
   createdAtMs: number,
   nowMs = Date.now()
 ): boolean {
-  if (!createdAtMs) return false;
-  return nowMs - createdAtMs > MATERIAL_ACTIVE_WINDOW_MS;
+  return isMaterialInTerdahulu(createdAtMs, nowMs);
 }
 
 export function formatMaterialDate(ms: number): string {
@@ -611,6 +641,80 @@ export async function deleteMisconceptionAnalysis(
   }
 }
 
+interface PendingExpiredMaterialCleanup {
+  rombelId: string;
+  ownerUid: string;
+  name: string;
+  schoolName: string;
+  expiredMaterialIds: string[];
+  shouldSyncSummary: boolean;
+  nextActiveMaterial: RombelMaterialEntry | null;
+}
+
+let pendingExpiredMaterialCleanups: PendingExpiredMaterialCleanup[] = [];
+
+export async function flushExpiredMaterialsCleanup(options: {
+  uid?: string | null;
+  isInisiator?: boolean;
+  role?: TeacherRole | null;
+  assignedSchoolName?: string;
+  assignedClassName?: string;
+}): Promise<number> {
+  const { uid, isInisiator, role, assignedSchoolName = '', assignedClassName = '' } =
+    options;
+  if (!uid || (!isInisiator && !role)) return 0;
+  if (pendingExpiredMaterialCleanups.length === 0) return 0;
+
+  const queue = [...pendingExpiredMaterialCleanups];
+  const remainingQueue: PendingExpiredMaterialCleanup[] = [];
+  const normalizeText = (v: string) => v.trim().toLowerCase();
+
+  let deletedCount = 0;
+
+  for (const item of queue) {
+    const canManage = Boolean(
+      isInisiator ||
+        item.ownerUid === uid ||
+        ((role === 'guru_pabp' || role === 'guru_pjok') &&
+          (!assignedSchoolName ||
+            !item.schoolName ||
+            normalizeText(item.schoolName) === normalizeText(assignedSchoolName))) ||
+        (role === 'guru' &&
+          normalizeText(item.name) === normalizeText(assignedClassName) &&
+          (!assignedSchoolName ||
+            !item.schoolName ||
+            normalizeText(item.schoolName) === normalizeText(assignedSchoolName)))
+    );
+
+    if (!canManage) {
+      remainingQueue.push(item);
+      continue;
+    }
+
+    try {
+      if (item.expiredMaterialIds.length > 0) {
+        const batch = writeBatch(db);
+        for (const matId of item.expiredMaterialIds) {
+          batch.delete(doc(db, 'rombels', item.rombelId, 'materials', matId));
+        }
+        await batch.commit();
+        deletedCount += item.expiredMaterialIds.length;
+      }
+      if (item.shouldSyncSummary) {
+        await syncRombelSummaryAfterMaterialDelete(
+          item.rombelId,
+          item.nextActiveMaterial
+        );
+      }
+    } catch {
+      // Abaikan jika gagal menghapus agar tidak mengganggu UI siswa/guru
+    }
+  }
+
+  pendingExpiredMaterialCleanups = remainingQueue;
+  return deletedCount;
+}
+
 export async function listRombelsWithStudents(): Promise<Rombel[]> {
   const rombelPath = 'rombels';
   try {
@@ -620,6 +724,8 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
       limit(30)
     );
     const snap = await getDocs(q);
+    const nowMs = Date.now();
+    const collectedCleanups: PendingExpiredMaterialCleanup[] = [];
 
     const rombels = await Promise.all(
       snap.docs.map(async (d) => {
@@ -640,7 +746,7 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
         const materialUpdatedAtMs =
           getTimestampMillis(data.updatedAt) ||
           getTimestampMillis(data.createdAt) ||
-          Date.now();
+          nowMs;
 
         const stuPath = `rombels/${d.id}/students`;
         const matPath = `rombels/${d.id}/materials`;
@@ -675,7 +781,7 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           };
         });
 
-        let materials: RombelMaterialEntry[] = matSnap
+        const rawMaterials: RombelMaterialEntry[] = matSnap
           ? matSnap.docs.map((m) => {
               const mData = m.data() as {
                 rombelId: string;
@@ -702,52 +808,89 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
             })
           : [];
 
-        if (materials.length === 0) {
-          if (
-            data.materialTitle &&
-            data.materialTitle !== EMPTY_ROMBEL_MATERIAL_TITLE
-          ) {
-            materials = [
-              {
-                id: `legacy-${d.id}`,
-                rombelId: d.id,
-                ownerUid: data.ownerUid,
-                authorName: data.teacherName || 'Guru SD',
-                title: data.materialTitle,
-                subject: data.subject,
-                gradeLevel: data.gradeLevel,
-                content: data.materialContent,
-                createdAtMs: materialUpdatedAtMs,
-                isLegacyFallback: true,
-              },
-            ];
+        const expiredMaterialIds: string[] = [];
+        let materials: RombelMaterialEntry[] = [];
+
+        if (rawMaterials.length > 0) {
+          for (const mat of rawMaterials) {
+            if (isMaterialPermanentlyExpired(mat.createdAtMs, nowMs)) {
+              expiredMaterialIds.push(mat.id);
+            } else {
+              materials.push(mat);
+            }
           }
-        } else {
           materials.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        } else if (
+          data.materialTitle &&
+          data.materialTitle !== EMPTY_ROMBEL_MATERIAL_TITLE &&
+          !isMaterialPermanentlyExpired(materialUpdatedAtMs, nowMs)
+        ) {
+          materials = [
+            {
+              id: `legacy-${d.id}`,
+              rombelId: d.id,
+              ownerUid: data.ownerUid,
+              authorName: data.teacherName || 'Guru SD',
+              title: data.materialTitle,
+              subject: data.subject,
+              gradeLevel: data.gradeLevel,
+              content: data.materialContent,
+              createdAtMs: materialUpdatedAtMs,
+              isLegacyFallback: true,
+            },
+          ];
         }
+
+        const hasEmptyParentSummary =
+          data.materialTitle === EMPTY_ROMBEL_MATERIAL_TITLE;
+        const legacyExpired =
+          rawMaterials.length === 0 &&
+          Boolean(data.materialTitle) &&
+          !hasEmptyParentSummary &&
+          isMaterialPermanentlyExpired(materialUpdatedAtMs, nowMs);
+
+        const nextActive = materials[0] || null;
+        const summaryNeedsSync =
+          legacyExpired ||
+          (expiredMaterialIds.length > 0 &&
+            (!nextActive ? !hasEmptyParentSummary : nextActive.title !== data.materialTitle));
+
+        if (expiredMaterialIds.length > 0 || summaryNeedsSync) {
+          collectedCleanups.push({
+            rombelId: d.id,
+            ownerUid: data.ownerUid,
+            name: data.name,
+            schoolName: (data.schoolName || '').trim(),
+            expiredMaterialIds,
+            shouldSyncSummary: summaryNeedsSync,
+            nextActiveMaterial: nextActive,
+          });
+        }
+
+        const hasActiveMaterial = materials.length > 0;
+        const isPublished =
+          hasActiveMaterial &&
+          (typeof data.isPublished === 'boolean' ? data.isPublished : true);
 
         return {
           id: d.id,
           name: data.name,
           schoolName: (data.schoolName || '').trim(),
-          gradeLevel: data.gradeLevel,
-          subject: data.subject,
+          gradeLevel: nextActive?.gradeLevel || data.gradeLevel,
+          subject: nextActive?.subject || data.subject,
           teacherName: data.teacherName,
           ownerUid: data.ownerUid,
-          materialTitle: materials[0]?.title || data.materialTitle,
-          materialContent: materials[0]?.content || data.materialContent,
-          materialUpdatedAtMs: Math.max(
-            materials[0]?.createdAtMs || 0,
-            materialUpdatedAtMs
-          ),
-          isPublished:
-            typeof data.isPublished === 'boolean' ? data.isPublished : true,
+          materialTitle: nextActive?.title || EMPTY_ROMBEL_MATERIAL_TITLE,
+          materialContent: nextActive?.content || EMPTY_ROMBEL_MATERIAL_CONTENT,
+          materialUpdatedAtMs: nextActive?.createdAtMs || materialUpdatedAtMs,
+          isPublished,
           materials,
           students,
         };
       })
     );
 
+    pendingExpiredMaterialCleanups = collectedCleanups;
     return rombels;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, rombelPath);

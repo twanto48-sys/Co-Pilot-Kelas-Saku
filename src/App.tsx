@@ -22,9 +22,11 @@ import { auth, testFirestoreConnection } from './firebase';
 import {
   addRombelStudentLog,
   ensureRombelForTeacherAccess,
+  flushExpiredMaterialsCleanup,
   formatMaterialDateTime,
   getTeacherRoleLabel,
   isAllClassesSubjectRole,
+  isMaterialPermanentlyExpired,
   listRombelsWithStudents,
   loadActiveSdMaterial,
   loadTeacherWorkspace,
@@ -117,12 +119,18 @@ export default function App() {
   const selectedRombel =
     firestoreRombels.find((r) => r.id === selectedRombelId) || null;
 
+  const activeSelectedRombelMaterials = selectedRombel
+    ? selectedRombel.materials.filter(
+        (m) => !isMaterialPermanentlyExpired(m.createdAtMs)
+      )
+    : [];
+
   const selectedMaterial: RombelMaterialEntry | null =
     selectedRombel && selectedMaterialId
-      ? selectedRombel.materials.find((m) => m.id === selectedMaterialId) ||
-        selectedRombel.materials[0] ||
+      ? activeSelectedRombelMaterials.find((m) => m.id === selectedMaterialId) ||
+        activeSelectedRombelMaterials[0] ||
         null
-      : selectedRombel?.materials[0] || null;
+      : activeSelectedRombelMaterials[0] || null;
 
   const refreshRombels = async () => {
     setIsLoadingRombels(true);
@@ -185,10 +193,18 @@ export default function App() {
           } catch {
             // Abaikan bila gagal menyinkronkan rombel otomatis saat login
           }
-          void refreshRombels();
+          await refreshRombels();
         } else if (firestoreRombels.length === 0) {
-          void refreshRombels();
+          await refreshRombels();
         }
+
+        void flushExpiredMaterialsCleanup({
+          uid: targetUser.uid,
+          isInisiator: roleInfo.isInisiator,
+          role: roleInfo.record?.role || (roleInfo.isInisiator ? 'inisiator' : null),
+          assignedSchoolName: roleInfo.record?.schoolName || '',
+          assignedClassName: roleInfo.record?.schoolClass || '',
+        });
       }
     } catch {
       setIsAuthorizedTeacher(false);
@@ -456,7 +472,7 @@ export default function App() {
                   </p>
                 ) : studentTab === 'terdahulu' ? (
                   <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Arsip materi kelas yang telah melewati 3 hari beserta tanggal pembuatannya.
+                    Arsip materi kelas selama 2 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus permanen.
                   </p>
                 ) : (
                   <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
