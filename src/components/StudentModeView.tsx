@@ -610,7 +610,7 @@ export function StudentModeView({
                     ? 'Materi Terdahulu (Hari ke-3 s.d. ke-4) · Pilih Sekolah'
                     : 'Materi Hari Ini (2 Hari) · Pilih Sekolah'}
                 </h2>
-                <p className="mt-0.5 text-xs sm:text-sm leading-relaxed text-[#334155] break-words">
+                <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-[#475569] break-words">
                   {selectedGateEntry
                     ? 'Ketik nama lengkapmu sesuai daftar siswa rombel ini untuk konfirmasi.'
                     : activeSchoolObj && activeGradeGroup && activeRombelGroup
@@ -621,7 +621,7 @@ export function StudentModeView({
                     ? 'Klik pilihan kelasmu terlebih dahulu untuk melihat daftar rombel.'
                     : currentBucket === 'terdahulu'
                     ? 'Materi tersimpan di sini selama 2 hari setelah menu Hari Ini, lalu terhapus permanen.'
-                    : 'Klik nama sekolahmu untuk melihat materi terbaru (tampil selama 2 hari sebelum masuk Terdahulu).'}
+                    : 'Klik nama sekolahmu untuk melihat materi terbaru (tampil selama 2 hari sebelum masuk ke Materi Terdahulu).'}
                 </p>
               </div>
             </div>

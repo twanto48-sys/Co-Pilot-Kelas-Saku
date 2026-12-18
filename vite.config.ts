@@ -23,11 +23,21 @@ export default defineConfig(() => {
   const pkg = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
   ) as { version?: string };
+  const buildDate = new Date();
+  const buildId = String(buildDate.getTime());
+  const appVersion = pkg.version || '2.0';
+  const appUpdatedAt = formatBuildUpdatedAtWib(buildDate);
+  const versionManifestPayload = JSON.stringify({
+    version: appVersion,
+    buildId,
+    updatedAt: appUpdatedAt,
+  });
 
   return {
     define: {
-      __APP_UPDATED_AT__: JSON.stringify(formatBuildUpdatedAtWib(new Date())),
-      __APP_VERSION__: JSON.stringify(pkg.version || '1.0.0'),
+      __APP_UPDATED_AT__: JSON.stringify(appUpdatedAt),
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILD_ID__: JSON.stringify(buildId),
     },
     plugins: [
       react(),
@@ -72,10 +82,22 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpeg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpeg,jpg,woff,woff2}'],
+          globIgnores: [
+            '**/version.json',
+            'assets/aistudio/image_*.png',
+            'src/assets/images/*',
+          ],
+          navigateFallbackDenylist: [/^\/api\//, /^\/version\.json$/],
           runtimeCaching: [
+            {
+              urlPattern: /\/version\.json(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -111,6 +133,29 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'emit-version-manifest',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url?.split('?')[0] === '/version.json') {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+              res.end(versionManifestPayload);
+              return;
+            }
+            next();
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(path.join(distDir, 'version.json'), versionManifestPayload, 'utf-8');
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

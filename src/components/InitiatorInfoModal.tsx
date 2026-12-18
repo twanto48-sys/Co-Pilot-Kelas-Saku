@@ -23,53 +23,13 @@ import {
 import type { InitiatorProfileInfo } from '../types/kelasSaku';
 import { APP_LOGO_SRC } from './PWAInstallButton';
 
+import { compressImageFile } from '../utils/imageCompression';
+
 interface InitiatorInfoModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: User | null;
   isInisiator: boolean;
-}
-
-async function resizeImageFileToDataUrl(file: File): Promise<string> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Gagal membaca file foto.'));
-      image.src = objectUrl;
-    });
-
-    const targetSize = 320;
-    const canvas = document.createElement('canvas');
-    canvas.width = targetSize;
-    canvas.height = targetSize;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Browser tidak mendukung pemrosesan gambar.');
-    }
-
-    const minDim = Math.min(img.width, img.height);
-    const sx = Math.max(0, (img.width - minDim) / 2);
-    const sy = Math.max(0, (img.height - minDim) / 2);
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, targetSize, targetSize);
-    ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
-
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-    if (dataUrl.length > 110000) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-    }
-    if (dataUrl.length > 118000) {
-      throw new Error(
-        'Ukuran foto terlalu besar setelah dikompresi. Pilih foto lain yang lebih ringan.'
-      );
-    }
-    return dataUrl;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
 }
 
 export function InitiatorInfoModal({
@@ -138,8 +98,13 @@ export function InitiatorInfoModal({
 
     setErrorMsg(null);
     try {
-      const compressed = await resizeImageFileToDataUrl(file);
-      setDraft((prev) => ({ ...prev, photoDataUrl: compressed }));
+      const compressed = await compressImageFile(file, {
+        maxDimension: 320,
+        cropSquare: true,
+        maxDataUrlLength: 112_000,
+        strictLimit: true,
+      });
+      setDraft((prev) => ({ ...prev, photoDataUrl: compressed.dataUrl }));
       setPhotoBroken(false);
     } catch (err) {
       setErrorMsg(
@@ -185,7 +150,7 @@ export function InitiatorInfoModal({
   const appVersion =
     typeof __APP_VERSION__ === 'string' && __APP_VERSION__
       ? __APP_VERSION__
-      : '1.0.0';
+      : '2.0';
   const appUpdatedAt =
     typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__
       ? __APP_UPDATED_AT__

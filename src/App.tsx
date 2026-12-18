@@ -760,34 +760,41 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer ringkas dengan tanggal pembaruan dan Versi Aplikasi */}
+      {/* Footer ringkas dengan tanggal pembaruan, Versi 2.0, dan nama Inisiator */}
       <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-1.5 px-4 text-xs text-[#4B647D] sm:flex-row sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
-            {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
-              <>
-                <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
-                  Diperbarui {__APP_UPDATED_AT__}
-                </span>
-                <span className="text-[#94A3B8]" aria-hidden="true">
-                  ·
-                </span>
-              </>
-            )}
-            <span className="font-medium text-[#0F2942]">Co-Pilot Kelas Saku</span>
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 space-y-1.5">
+          <div className="flex flex-col items-center justify-between gap-1.5 text-xs text-[#4B647D] sm:flex-row">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
+              {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
+                <>
+                  <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
+                    Diperbarui {__APP_UPDATED_AT__}
+                  </span>
+                  <span className="text-[#94A3B8]" aria-hidden="true">
+                    ·
+                  </span>
+                </>
+              )}
+              <span className="font-medium text-[#0F2942]">Co-Pilot Kelas Saku</span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-[#64748B] sm:justify-end">
+              <span>
+                {portalView === 'siswa' ? 'Belajar Mandiri SD' : 'Portal Guru SD'}
+              </span>
+              <span className="text-[#94A3B8]" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-medium text-[#1B4D8E] tabular-nums">
+                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0'}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-[#64748B] sm:justify-end">
-            <span>
-              {portalView === 'siswa' ? 'Belajar Mandiri SD' : 'Portal Guru SD'}
-            </span>
-            <span className="text-[#94A3B8]" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-medium text-[#1B4D8E] tabular-nums">
-              Versi Aplikasi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0'}
-            </span>
-          </div>
+          <p className="text-center text-[11px] tracking-wide text-[#64748B]">
+            Inisiator:{' '}
+            <span className="font-semibold text-[#334155]">TRISWANTO, S.I.P.</span>
+          </p>
         </div>
       </footer>
 

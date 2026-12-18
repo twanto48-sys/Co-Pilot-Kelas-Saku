@@ -9,6 +9,8 @@ import type {
   StudentExamSubmitResult,
 } from '../types/kelasSaku';
 
+import { compressImageFile } from '../utils/imageCompression';
+
 export class KelasSakuApiError extends Error {
   code: string;
 
@@ -20,12 +22,39 @@ export class KelasSakuApiError extends Error {
 }
 
 export async function readFileAsAttachment(file: File): Promise<MediaAttachment> {
-  const maxBytes = 8 * 1024 * 1024; // 8 MB
+  const isImage = file.type.startsWith('image/');
+  const maxBytes = isImage ? 15 * 1024 * 1024 : 8 * 1024 * 1024;
   if (file.size > maxBytes) {
     throw new KelasSakuApiError(
-      'Ukuran file terlalu besar (maksimal 8 MB). Silakan pilih file yang lebih ringkas.',
+      isImage
+        ? 'Ukuran gambar terlalu besar (maksimal 15 MB). Silakan pilih gambar lain.'
+        : 'Ukuran file terlalu besar (maksimal 8 MB). Silakan pilih file yang lebih ringkas.',
       'FILE_TOO_LARGE'
     );
+  }
+
+  if (isImage) {
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 1280,
+        maxDataUrlLength: 320_000,
+      });
+      const safeName =
+        compressed.mimeType === 'image/jpeg' && !/\.jpe?g$/i.test(file.name)
+          ? `${file.name.replace(/\.[^.]+$/, '') || 'gambar'}.jpg`
+          : file.name;
+      return {
+        name: safeName,
+        mimeType: compressed.mimeType,
+        data: compressed.base64Data,
+        previewUrl: compressed.dataUrl,
+      };
+    } catch (err) {
+      throw new KelasSakuApiError(
+        err instanceof Error ? err.message : 'Gagal mengompresi gambar yang dipilih.',
+        'IMAGE_COMPRESS_ERROR'
+      );
+    }
   }
 
   return new Promise((resolve, reject) => {
@@ -42,7 +71,7 @@ export async function readFileAsAttachment(file: File): Promise<MediaAttachment>
         name: file.name,
         mimeType: file.type || 'application/octet-stream',
         data: base64Data,
-        previewUrl: file.type.startsWith('image/') ? result : undefined,
+        previewUrl: undefined,
       });
     };
     reader.onerror = () => {
