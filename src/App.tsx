@@ -3,13 +3,14 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
-  BookOpen,
   Info,
   Loader2,
   Lock,
   LogIn,
   Settings,
+  Sparkles,
 } from 'lucide-react';
+import studentHeroSd from './assets/images/student_hero_sd_1797617448900.jpg';
 import { HeaderBar } from './components/HeaderBar';
 import { StudentModeView } from './components/StudentModeView';
 
@@ -497,48 +498,71 @@ export default function App() {
         {/* MODE SISWA TERISOLASI: Hanya menampilkan materi & pendamping belajar siswa */}
         {portalView === 'siswa' ? (
           <>
-            <section className="flex flex-col gap-2 sm:gap-3 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#E0F2FE]/80 via-white to-[#FEF3C7]/70 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
-              <div className="min-w-0">
-                <h1 className="font-display text-lg font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
-                  Ruang Belajar Siswa SD
-                </h1>
-                {confirmedStudentName &&
+            <div
+              className={`mx-auto w-full ${
+                confirmedStudentName &&
                 selectedRombel &&
                 selectedMaterial &&
-                studentTab === selectedSessionBucket ? (
-                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D] break-words">
-                    {selectedSessionBucket === 'terdahulu'
-                      ? 'Materi Terdahulu'
-                      : 'Materi Hari Ini'}{' '}
-                    {selectedRombel.name}:{' '}
-                    <span className="font-semibold text-[#1B4D8E]">
-                      {selectedMaterial.title}
-                    </span>
-                    {' · '}
-                    <span>
-                      {selectedMaterial.subject} ({selectedMaterial.gradeLevel}) ·{' '}
-                      Terbit{' '}
-                      {formatMaterialDateTime(
-                        selectedMaterial.createdAtMs || selectedRombel.materialUpdatedAtMs
-                      )}
-                    </span>
-                  </p>
-                ) : studentTab === 'terdahulu' ? (
-                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Arsip materi kelas selama 2 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus permanen.
-                  </p>
-                ) : (
-                  <p className="mt-1 text-xs sm:text-sm text-[#4B647D]">
-                    Pilih kelasmu untuk mempelajari materi terbaru dan mengerjakan kuis dari gurumu.
-                  </p>
-                )}
-              </div>
+                studentTab === selectedSessionBucket
+                  ? 'max-w-[1280px]'
+                  : 'max-w-3xl'
+              } rounded-[24px] bg-[linear-gradient(125deg,#38BDF8_0%,#60A5FA_45%,#FCD34D_100%)] p-[2px] shadow-[0_8px_24px_-12px_rgba(37,99,235,0.28)]`}
+            >
+              <section className="relative overflow-hidden rounded-[22px] bg-[linear-gradient(95deg,#D5ECFF_0%,#EDF7FF_50%,#FFF1B8_100%)]">
+                {/* Generated student illustration smoothly blended on the right */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 flex w-[148px] sm:w-[270px] items-end justify-end overflow-hidden"
+                >
+                  <img
+                    src={studentHeroSd}
+                    alt=""
+                    className="h-full w-auto max-w-none translate-x-3 sm:translate-x-2 object-cover object-[72%_20%]"
+                  />
+                  <div className="absolute inset-y-0 left-0 w-16 sm:w-28 bg-gradient-to-r from-[#EBF6FF] via-[#F4FAFF]/70 to-transparent" />
+                </div>
 
-              <div className="hidden sm:inline-flex items-center gap-2 text-xs font-semibold text-[#0D9488] shrink-0">
-                <BookOpen className="h-4 w-4 text-[#1B4D8E]" aria-hidden="true" />
-                <span>Belajar Langkah demi Langkah</span>
-              </div>
-            </section>
+                <div className="relative z-10 flex min-h-[112px] sm:min-h-[136px] flex-col justify-center px-4 py-4 pr-[124px] sm:px-7 sm:py-5 sm:pr-[245px]">
+                  <h1 className="flex items-center gap-2 font-display text-lg font-extrabold tracking-tight text-[#0F2942] sm:text-[28px] sm:leading-tight text-balance">
+                    <Sparkles
+                      className="h-5 w-5 sm:h-6 sm:w-6 shrink-0 text-[#F59E0B]"
+                      aria-hidden="true"
+                    />
+                    <span>Ruang Belajar Siswa SD</span>
+                  </h1>
+                  {confirmedStudentName &&
+                  selectedRombel &&
+                  selectedMaterial &&
+                  studentTab === selectedSessionBucket ? (
+                    <p className="mt-1.5 text-xs sm:text-sm font-medium text-[#334155] break-words">
+                      {selectedSessionBucket === 'terdahulu'
+                        ? 'Materi Terdahulu'
+                        : 'Materi Hari Ini'}{' '}
+                      {selectedRombel.name}:{' '}
+                      <span className="font-semibold text-[#1D4ED8]">
+                        {selectedMaterial.title}
+                      </span>
+                      {' · '}
+                      <span>
+                        {selectedMaterial.subject} ({selectedMaterial.gradeLevel}) ·{' '}
+                        Terbit{' '}
+                        {formatMaterialDateTime(
+                          selectedMaterial.createdAtMs || selectedRombel.materialUpdatedAtMs
+                        )}
+                      </span>
+                    </p>
+                  ) : studentTab === 'terdahulu' ? (
+                    <p className="mt-1.5 max-w-md text-xs sm:text-sm font-medium leading-relaxed text-[#334155]">
+                      Arsip materi kelas selama 2 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus permanen.
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 max-w-md text-xs sm:text-sm font-medium leading-relaxed text-[#334155]">
+                      Pilih kelasmu untuk mempelajari materi terbaru dan mengerjakan kuis dari gurumu.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </div>
 
             <div id="materi-terdahulu">
               <StudentModeView

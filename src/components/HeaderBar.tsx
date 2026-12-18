@@ -51,9 +51,13 @@ export function HeaderBar({
               referrerPolicy="no-referrer"
               className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-xl border border-[#CFE2F3] object-contain bg-[#F0F7FC] p-0.5"
             />
-            <span className="font-display text-sm sm:text-lg font-extrabold tracking-tight truncate">
-              <span className="text-[#1B4D8E]">Co-Pilot </span>
-              <span className="text-[#0D9488]">Kelas Saku</span>
+            <span className="flex flex-col font-display leading-[1.08] tracking-tight">
+              <span className="text-[13px] sm:text-[15px] font-extrabold text-[#1B4D8E]">
+                Co-Pilot
+              </span>
+              <span className="text-[13px] sm:text-[15px] font-extrabold text-[#0D9488]">
+                Kelas Saku
+              </span>
             </span>
           </a>
 
@@ -130,9 +134,13 @@ export function HeaderBar({
             referrerPolicy="no-referrer"
             className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 rounded-xl border border-[#CFE2F3] object-contain bg-[#F0F7FC] p-0.5"
           />
-          <span className="truncate">
-            <span className="text-[#1B4D8E]">Co-Pilot </span>
-            <span className="text-[#0D9488]">Kelas Saku</span>
+          <span className="flex flex-col font-display leading-[1.08] tracking-tight">
+            <span className="text-[13px] sm:text-[15px] font-extrabold text-[#1B4D8E]">
+              Co-Pilot
+            </span>
+            <span className="text-[13px] sm:text-[15px] font-extrabold text-[#0D9488]">
+              Kelas Saku
+            </span>
           </span>
         </a>
 
