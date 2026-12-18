@@ -1059,22 +1059,20 @@ export function StudentModeView({
     <div className="min-w-0 space-y-4">
       {studentTabSwitcher}
       {/* Bar Identitas Siswa Terkonfirmasi */}
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/70 via-[#F0FDFA] to-[#FEF3C7]/55 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="flex flex-col gap-2 rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/70 via-[#F0FDFA] to-[#FEF3C7]/55 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3">
         <div className="flex min-w-0 items-center gap-2.5 text-xs sm:text-sm text-[#0F2942]">
           <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white border border-[#BCE3E0] text-[#0D9488]">
             <UserCheck className="h-4 w-4" aria-hidden="true" />
           </div>
-          <span className="min-w-0 break-words">
-            Siswa: <strong className="text-[#1B4D8E]">{confirmedStudentName}</strong> ·{' '}
-            <span className="font-semibold text-[#0F2942]">
-              {selectedRombel.name}
-              {selectedRombel.schoolName ? ` (${selectedRombel.schoolName})` : ''}
-            </span>{' '}
-            ({selectedMaterial.subject}) ·{' '}
-            <span className="text-[#4B647D]">
-              Guru: {selectedMaterial.authorName || selectedRombel.teacherName}
-            </span>
-          </span>
+          <div className="min-w-0">
+            <p className="font-bold text-[#1B4D8E] truncate">
+              {confirmedStudentName} · <span className="text-[#0F2942]">{selectedRombel.name}</span>
+            </p>
+            <p className="text-[11px] sm:text-xs text-[#4B647D] truncate">
+              {selectedMaterial.subject}
+              {selectedRombel.schoolName ? ` · ${selectedRombel.schoolName}` : ''}
+            </p>
+          </div>
         </div>
 
         <button
@@ -1391,15 +1389,15 @@ export function StudentModeView({
                 )}
               </div>
 
-              <h3 className="mt-4 font-display text-base sm:text-lg font-bold text-[#0D9488] break-words">
+              <h3 className="mt-3.5 font-display text-base sm:text-lg font-bold text-[#0D9488] break-words">
                 {materi.title}
               </h3>
 
-              <div className="mt-3 flex-1 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] p-3.5 sm:p-5 text-sm sm:text-[15px] leading-relaxed text-[#1E3A5F]">
+              <div className="mt-2.5 flex-1 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] p-3.5 sm:p-5 text-[14px] sm:text-[15px] leading-relaxed text-[#1E3A5F]">
                 <div
                   className={
                     showFullMateri
-                      ? 'max-h-[540px] overflow-y-auto pr-1.5 whitespace-pre-line break-words'
+                      ? 'max-h-[60vh] sm:max-h-[540px] overflow-y-auto pr-1 whitespace-pre-line break-words'
                       : 'line-clamp-8 whitespace-pre-line break-words'
                   }
                 >
@@ -1409,7 +1407,7 @@ export function StudentModeView({
                   <button
                     type="button"
                     onClick={() => setShowFullMateri((prev) => !prev)}
-                    className="mt-3 text-xs font-semibold text-[#1B4D8E] hover:text-[#0D9488] hover:underline cursor-pointer"
+                    className="mt-3 inline-flex min-h-[36px] items-center text-xs font-semibold text-[#1B4D8E] hover:text-[#0D9488] hover:underline cursor-pointer"
                   >
                     {showFullMateri ? 'Ringkas tampilan materi' : 'Tampilkan materi penuh'}
                   </button>

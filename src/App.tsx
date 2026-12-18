@@ -31,7 +31,7 @@ const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
 import { PRESET_MATERI_GURU } from './data/kelasSakuPresets';
-import { auth, testFirestoreConnection } from './firebase';
+import { auth, ensureFirestoreOnline, testFirestoreConnection } from './firebase';
 import {
   addRombelStudentLog,
   ensureRombelForTeacherAccess,
@@ -258,13 +258,32 @@ export default function App() {
         // Gunakan materi SD bawaan jika belum ada dokumen tersimpan
       });
 
+    const handleOnline = () => {
+      void ensureFirestoreOnline().then(() => {
+        void refreshRombels();
+        loadActiveSdMaterial()
+          .then((saved) => {
+            if (saved) setMateri(saved);
+          })
+          .catch(() => {});
+        if (auth.currentUser) {
+          void syncRoleAndWorkspace(auth.currentUser);
+        }
+      });
+    };
+
+    window.addEventListener('online', handleOnline);
+
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       await syncRoleAndWorkspace(nextUser);
       setAuthReady(true);
     });
 
-    return unsubscribe;
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      unsubscribe();
+    };
   }, []);
 
   // Pintasan keyboard tersembunyi (Ctrl+Shift+G) & sinkron hash #guru untuk Portal Guru
@@ -683,14 +702,6 @@ export default function App() {
               </section>
             ) : (
               <>
-                <div className="rounded-xl border border-[#BAE6FD] bg-[#E0F2FE]/55 px-4 py-3 text-xs text-[#0F2942]">
-                  <strong className="text-[#1B4D8E]">Info Mode Siswa:</strong> Saat berada di Mode Siswa, ruang kerja
-                  Mode Guru, Pengaturan, dan Aturan AI tetap disembunyikan. Untuk membuka
-                  kembali halaman ini dari Mode Siswa, klik tombol{' '}
-                  <strong>Portal Guru SD</strong> di bilah atas atau tekan{' '}
-                  <span className="font-mono font-semibold text-[#1B4D8E]">Ctrl+Shift+G</span>.
-                </div>
-
                 <Suspense
                   fallback={
                     <div className="flex items-center justify-center rounded-2xl border border-[#D8E6F3] bg-white p-10">

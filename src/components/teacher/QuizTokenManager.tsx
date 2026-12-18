@@ -56,7 +56,7 @@ interface QuizTokenManagerProps {
   visibleRombels: Rombel[];
 }
 
-type QuizSubTab = 'editor' | 'assignments';
+type QuizSubTab = 'editor' | 'assignments' | 'grades';
 
 function createEmptyManualQuestion(number: number): SavedQuizQuestion {
   return {
@@ -171,6 +171,7 @@ export function QuizTokenManager({
   // Track quiz Bank Soal yang sudah diedit/disimpan ulang setelah diterbitkan
   const [dirtyQuizIds, setDirtyQuizIds] = useState<string[]>([]);
   const [deletingQuizId, setDeletingQuizId] = useState<string | null>(null);
+  const [deletingAssignmentId, setDeletingAssignmentId] = useState<string | null>(null);
 
   // Feedback alerts
   const [quizError, setQuizError] = useState<string | null>(null);
@@ -509,7 +510,7 @@ export function QuizTokenManager({
       }
       setQuizNotice(
         isAlreadyPublished
-          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Buka tab Terbitkan & Rekap untuk menerbitkan pembaruan ke kelas tanpa menduplikasi kuis.`
+          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Buka tab Kuis untuk menerbitkan pembaruan ke kelas tanpa menduplikasi kuis.`
           : `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}).`
       );
     } catch (err) {
@@ -846,9 +847,10 @@ export function QuizTokenManager({
   };
 
   const handleDeleteAssignment = async (item: ExamAssignmentRecord) => {
+    if (deletingAssignmentId) return;
     const idToken = await getIdTokenOrError();
     if (!idToken) return;
-    setAssignBusy(true);
+    setDeletingAssignmentId(item.assignmentId);
     setAssignError(null);
     setAssignNotice(null);
     try {
@@ -862,7 +864,7 @@ export function QuizTokenManager({
         err instanceof KelasSakuApiError ? err.message : 'Gagal menghapus kuis kelas.'
       );
     } finally {
-      setAssignBusy(false);
+      setDeletingAssignmentId(null);
     }
   };
 
@@ -920,35 +922,48 @@ export function QuizTokenManager({
 
   return (
     <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5">
-      {/* Sub-Navigasi Pembuat Kuis, Bank Soal & Terbitkan ke Kelas */}
+      {/* Sub-Navigasi Pembuat Kuis, Kuis Kelas & Nilai Kuis */}
       <div className="flex flex-col gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-1.5 sm:p-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto">
+        <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('editor')}
-            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
               subTab === 'editor'
                 ? 'bg-[#4338CA] text-white'
                 : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
             }`}
           >
             <FilePlus2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate sm:hidden">Bank Soal ({savedQuizzes.length})</span>
+            <span className="truncate sm:hidden">Bank ({savedQuizzes.length})</span>
             <span className="hidden sm:inline">Susun &amp; Bank Soal ({savedQuizzes.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('assignments')}
-            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
               subTab === 'assignments'
                 ? 'bg-[#0D9488] text-white'
                 : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
             }`}
           >
             <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate sm:hidden">Kuis &amp; Nilai ({assignments.length})</span>
-            <span className="hidden sm:inline">Kuis Kelas &amp; Rekap Nilai ({assignments.length})</span>
+            <span className="truncate">Kuis ({assignments.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('grades')}
+            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+              subTab === 'grades'
+                ? 'bg-[#1B4D8E] text-white'
+                : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate sm:hidden">Nilai ({submissions.length})</span>
+            <span className="hidden sm:inline">Nilai Kuis ({submissions.length})</span>
           </button>
         </div>
 
@@ -960,7 +975,7 @@ export function QuizTokenManager({
         )}
       </div>
 
-      {subTab === 'editor' ? (
+      {subTab === 'editor' && (
         <div className="space-y-5">
           {/* Generator AI dari [MATERI_GURU] + Tombol Soal Manual */}
           <div className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4 space-y-3">
@@ -1510,7 +1525,9 @@ export function QuizTokenManager({
             )}
           </div>
         </div>
-      ) : (
+      )}
+
+      {subTab === 'assignments' && (
         <div className="space-y-5">
           {/* Form Penerbitan Kuis ke Kelas (Tanpa Kode Token) */}
           <form
@@ -1708,13 +1725,19 @@ export function QuizTokenManager({
               </p>
             ) : (
               <div className="space-y-3">
-                {assignments.map((item) => (
+                {assignments.map((item) => {
+                  const matchedSourceQuiz =
+                    savedQuizzes.find((q) => q.id === item.quizId) || null;
+                  const sourceQuizMissing = !isLoadingBank && !matchedSourceQuiz;
+                  return (
                   <div
                     key={item.assignmentId}
                     className={`rounded-xl border p-4 space-y-3 ${
-                      item.active
-                        ? 'border-[#BCE3E0] bg-[#F0FDFA]/55'
-                        : 'border-[#D8E6F3] bg-[#F8FBFE]'
+                      sourceQuizMissing
+                        ? 'border-[#FECACA] bg-[#FEF2F2]/45'
+                        : item.active
+                          ? 'border-[#BCE3E0] bg-[#F0FDFA]/55'
+                          : 'border-[#D8E6F3] bg-[#F8FBFE]'
                     }`}
                   >
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1735,13 +1758,16 @@ export function QuizTokenManager({
                           <span className="rounded-md bg-white border border-[#CFE2F3] px-2 py-0.5 text-[11px] font-semibold text-[#4B647D]">
                             {item.singleAttempt ? '1x Pengerjaan' : 'Bisa Diulang'}
                           </span>
-                          {isQuizContentModifiedSincePublish(
-                            savedQuizzes.find((q) => q.id === item.quizId) || null,
-                            item
-                          ) && (
-                            <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]">
-                              Ada Perubahan
+                          {sourceQuizMissing ? (
+                            <span className="rounded-md bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-semibold text-[#991B1B]">
+                              Bank Soal Dihapus
                             </span>
+                          ) : (
+                            isQuizContentModifiedSincePublish(matchedSourceQuiz, item) && (
+                              <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]">
+                                Ada Perubahan
+                              </span>
+                            )
                           )}
                         </div>
 
@@ -1752,14 +1778,19 @@ export function QuizTokenManager({
                           {item.subject} · {item.gradeLevel} · {item.questionCount} soal · Skor
                           Maks {item.totalMaxScore}
                         </p>
+                        {sourceQuizMissing && (
+                          <p className="mt-1 text-[11px] font-medium text-[#991B1B]">
+                            Bank soal asal sudah dihapus. Klik tombol Hapus untuk mengosongkan kuis ini dari kelas.
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          disabled={assignBusy}
+                          disabled={assignBusy || deletingAssignmentId === item.assignmentId}
                           onClick={() => handleToggleAssignmentActive(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#E0F2FE]/50 disabled:opacity-50 cursor-pointer"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#E0F2FE]/50 disabled:opacity-50 cursor-pointer"
                         >
                           <Power className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
                           <span>{item.active ? 'Nonaktifkan' : 'Aktifkan'}</span>
@@ -1767,9 +1798,9 @@ export function QuizTokenManager({
 
                         <button
                           type="button"
-                          disabled={assignBusy}
+                          disabled={assignBusy || deletingAssignmentId === item.assignmentId}
                           onClick={() => handleToggleSingleAttempt(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#0F2942] disabled:opacity-50 cursor-pointer"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#0F2942] disabled:opacity-50 cursor-pointer"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{item.singleAttempt ? 'Mode 1x' : 'Multi'}</span>
@@ -1777,10 +1808,18 @@ export function QuizTokenManager({
 
                         <button
                           type="button"
-                          disabled={assignBusy}
+                          disabled={
+                            assignBusy ||
+                            sourceQuizMissing ||
+                            deletingAssignmentId === item.assignmentId
+                          }
                           onClick={() => handleSyncAssignmentFromQuiz(item)}
-                          title="Sinkronkan perubahan soal/bobot terbaru dari Bank Soal"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#1B4D8E] disabled:opacity-50 cursor-pointer"
+                          title={
+                            sourceQuizMissing
+                              ? 'Bank soal asal sudah dihapus dari Bank Soal'
+                              : 'Sinkronkan perubahan soal/bobot terbaru dari Bank Soal'
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#1B4D8E] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                           <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Sinkron</span>
@@ -1788,29 +1827,65 @@ export function QuizTokenManager({
 
                         <button
                           type="button"
-                          disabled={assignBusy}
-                          onClick={() => handleDeleteAssignment(item)}
+                          disabled={deletingAssignmentId === item.assignmentId}
+                          onClick={() => void handleDeleteAssignment(item)}
                           aria-label={`Hapus ${item.quizTitle} untuk ${item.rombelName}`}
-                          className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
+                          title={
+                            sourceQuizMissing
+                              ? 'Hapus kuis ini dari kelas karena bank soal asal sudah dihapus'
+                              : 'Hapus kuis ini dari kelas'
+                          }
+                          className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${
+                            sourceQuizMissing
+                              ? 'border-[#F87171] bg-[#FEE2E2] font-bold text-[#B91C1C] hover:bg-[#FECACA]'
+                              : 'border-[#CFE2F3] bg-white font-medium text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626]'
+                          }`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          {deletingAssignmentId === item.assignmentId ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{deletingAssignmentId === item.assignmentId ? 'Menghapus...' : 'Hapus'}</span>
                         </button>
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {subTab === 'grades' && (
+        <div className="space-y-4">
+          {assignError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
+            >
+              {assignError}
+            </div>
+          )}
 
           {/* Rekap Nilai Siswa */}
-          <div className="space-y-3 border-t border-[#D8E6F3] pt-4">
+          <div className="space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
                 <Award className="h-4 w-4 text-[#0D9488]" aria-hidden="true" />
                 <h3 className="font-display text-sm font-bold text-[#0F2942]">
                   Rekap Nilai Siswa ({filteredSubmissions.length})
                 </h3>
+                <button
+                  type="button"
+                  onClick={() => void loadTeacherExamData()}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Muat Ulang</span>
+                </button>
               </div>
 
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">

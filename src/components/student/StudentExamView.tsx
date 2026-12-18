@@ -259,12 +259,12 @@ export function StudentExamView({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               {onBackToMateri && (
                 <button
                   type="button"
                   onClick={onBackToMateri}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] transition-colors cursor-pointer"
+                  className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA] transition-colors cursor-pointer"
                 >
                   <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Kembali ke Materi</span>
@@ -273,7 +273,7 @@ export function StudentExamView({
               <button
                 type="button"
                 onClick={handleResetToGate}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-4 py-2 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Daftar Kuis {lockedRombel.name}</span>
@@ -428,7 +428,7 @@ export function StudentExamView({
             return (
               <article
                 key={q.id}
-                className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-3.5 shadow-xs"
+                className="rounded-2xl border border-[#CFE2F3] bg-white p-3.5 sm:p-5 space-y-3 shadow-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -439,23 +439,23 @@ export function StudentExamView({
                       {q.type} · {q.difficulty}
                     </span>
                   </div>
-                  <span className="rounded-lg border border-[#D8E6F3] bg-[#F8FBFE] px-2.5 py-0.5 text-xs font-semibold text-[#0D9488] tabular-nums">
-                    Bobot: {q.scoreWeight} poin
+                  <span className="rounded-lg border border-[#D8E6F3] bg-[#F8FBFE] px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold text-[#0D9488] tabular-nums">
+                    {q.scoreWeight} poin
                   </span>
                 </div>
 
-                <p className="text-sm sm:text-base font-medium leading-relaxed text-[#0F2942] whitespace-pre-line">
+                <p className="text-[14px] sm:text-base font-medium leading-relaxed text-[#0F2942] whitespace-pre-line break-words">
                   {q.question}
                 </p>
 
                 {isPg ? (
-                  <div className="grid grid-cols-1 gap-2.5 pt-1">
+                  <div className="grid grid-cols-1 gap-2 pt-0.5">
                     {q.options.map((opt, optIdx) => {
                       const isSelected = currentAnswer === opt;
                       return (
                         <label
                           key={`${q.id}-opt-${optIdx}`}
-                          className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                          className={`flex min-h-[50px] items-center gap-3 rounded-xl border px-3 py-2.5 text-[13px] sm:text-sm transition-colors cursor-pointer ${
                             isSelected
                               ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F2942] font-semibold'
                               : 'border-[#D8E6F3] bg-[#F8FBFE] text-[#1E3A5F] hover:border-[#0284C7]/60 hover:bg-white'
@@ -522,11 +522,11 @@ export function StudentExamView({
                 Masih ada <strong>{unansweredCount} soal</strong> yang belum
                 kamu isi. Tetap kumpulkan jawaban sekarang?
               </p>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center shrink-0">
                 <button
                   type="button"
                   onClick={() => setConfirmIncomplete(false)}
-                  className="min-h-[38px] rounded-xl border border-[#FDE68A] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#78350F] hover:bg-[#FEF3C7]/40 cursor-pointer"
+                  className="min-h-[42px] rounded-xl border border-[#FDE68A] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#78350F] hover:bg-[#FEF3C7]/40 cursor-pointer"
                 >
                   Periksa Lagi
                 </button>
@@ -534,9 +534,9 @@ export function StudentExamView({
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => void handleSubmitExam(true)}
-                  className="min-h-[38px] rounded-xl bg-[#B45309] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#92400E] cursor-pointer"
+                  className="min-h-[42px] rounded-xl bg-[#B45309] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#92400E] cursor-pointer"
                 >
-                  Ya, Kumpulkan Sekarang
+                  Ya, Kumpulkan
                 </button>
               </div>
             </div>
@@ -551,7 +551,7 @@ export function StudentExamView({
               type="button"
               disabled={isSubmitting}
               onClick={() => void handleSubmitExam(false)}
-              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#0F766E] disabled:opacity-60 transition-colors cursor-pointer"
+              className="inline-flex min-h-[48px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#0F766E] disabled:opacity-60 transition-colors cursor-pointer"
             >
               {isSubmitting ? (
                 <>

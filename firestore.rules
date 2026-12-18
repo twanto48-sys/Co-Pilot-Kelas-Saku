@@ -188,6 +188,48 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidTeacherSavedMaterial(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'title',
+          'subject',
+          'gradeLevel',
+          'content',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid == request.auth.uid &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.title is string &&
+        data.title.size() >= 2 &&
+        data.title.size() <= 140 &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 60 &&
+        data.gradeLevel is string &&
+        data.gradeLevel.size() >= 2 &&
+        data.gradeLevel.size() <= 40 &&
+        data.content is string &&
+        data.content.size() >= 10 &&
+        data.content.size() <= 8000 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidStudentLog(data) {
       return data.keys().hasAll([
           'ownerUid',
@@ -883,6 +925,49 @@ service cloud.firestore {
         request.auth.uid == uid &&
         isAuthorizedTeacher();
 
+      match /materials/{materialId} {
+        allow get: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(materialId) &&
+          request.auth.uid == uid &&
+          isAuthorizedTeacher();
+        allow list: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          request.auth.uid == uid &&
+          resource.data.ownerUid == request.auth.uid &&
+          isAuthorizedTeacher();
+        allow create: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(materialId) &&
+          request.auth.uid == uid &&
+          isValidTeacherSavedMaterial(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAuthorizedTeacher();
+        allow update: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(materialId) &&
+          request.auth.uid == uid &&
+          isValidTeacherSavedMaterial(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'subject',
+            'gradeLevel',
+            'content',
+            'isActive',
+            'updatedAt'
+          ]) &&
+          isAuthorizedTeacher();
+        allow delete: if isVerifiedAuth() &&
+          isValidId(uid) &&
+          isValidId(materialId) &&
+          request.auth.uid == uid &&
+          isAuthorizedTeacher();
+      }
+
       match /studentLogs/{logId} {
         allow get: if isVerifiedAuth() &&
           isValidId(uid) &&
@@ -1076,7 +1161,7 @@ service cloud.firestore {
       allow get: if isVerifiedAuth() &&
         isValidId(quizId) &&
         isAuthorizedTeacher() &&
-        (isInisiator() || (resource != null && existing().ownerUid == request.auth.uid));
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
       allow list: if isVerifiedAuth() &&
         isAuthorizedTeacher() &&
         (isInisiator() || resource.data.ownerUid == request.auth.uid);
@@ -1147,8 +1232,8 @@ service cloud.firestore {
         isAuthorizedTeacher();
       allow delete: if isVerifiedAuth() &&
         isValidId(assignmentId) &&
-        (existing().ownerUid == request.auth.uid || isInisiator()) &&
-        isAuthorizedTeacher();
+        isAuthorizedTeacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
     }
 
     // Brankas Soal & Kunci Jawaban (ID HMAC-SHA256 64-hex yang tidak dapat di-list)
@@ -1181,8 +1266,8 @@ service cloud.firestore {
         isAuthorizedTeacher();
       allow delete: if isVerifiedAuth() &&
         isValidVaultId(vaultId) &&
-        (existing().ownerUid == request.auth.uid || isInisiator()) &&
-        isAuthorizedTeacher();
+        isAuthorizedTeacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
     }
 
     // Kunci Anti-Duplikasi 1x Pengerjaan (tanpa PII, ID HMAC-SHA256 64-hex)
@@ -1222,8 +1307,8 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerifiedAuth() &&
         isValidId(submissionId) &&
-        (existing().ownerUid == request.auth.uid || isInisiator()) &&
-        isAuthorizedTeacher();
+        isAuthorizedTeacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
     }
 
     // Informasi Aplikasi & Biodata Inisiator (hanya dapat diubah oleh akun Inisiator)

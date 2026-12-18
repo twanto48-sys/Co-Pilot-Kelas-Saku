@@ -14,7 +14,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { auth, db, googleProvider } from '../firebase';
+import {
+  auth,
+  db,
+  ensureFirestoreOnline,
+  googleProvider,
+  isFirestoreOfflineError,
+} from '../firebase';
 import type {
   ExamAssignmentRecord,
   ExamSubmissionRecord,
@@ -30,6 +36,7 @@ import type {
   StudentErrorLog,
   TeacherAccessRecord,
   TeacherRole,
+  TeacherSavedMaterial,
 } from '../types/kelasSaku';
 
 export const MATERIAL_HARI_INI_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
@@ -154,6 +161,19 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function retryOnOffline<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (!isFirestoreOfflineError(error)) {
+      throw error;
+    }
+    await ensureFirestoreOnline();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    return await operation();
+  }
+}
+
 export async function signInWithGoogle(selectAccount = false): Promise<User> {
   const provider = selectAccount
     ? (() => {
@@ -195,7 +215,9 @@ export async function resolveUserRole(user: User | null): Promise<{
 
   const path = `teacherAccess/${normalizedEmail}`;
   try {
-    const snap = await getDoc(doc(db, 'teacherAccess', normalizedEmail));
+    const snap = await retryOnOffline(() =>
+      getDoc(doc(db, 'teacherAccess', normalizedEmail))
+    );
     if (snap.exists()) {
       const data = snap.data() as Omit<TeacherAccessRecord, 'id'>;
       const record: TeacherAccessRecord = { id: snap.id, ...data };
@@ -223,6 +245,10 @@ export async function resolveUserRole(user: User | null): Promise<{
   } catch (error) {
     if (isBootstrapped) {
       return { isAuthorizedTeacher: true, isInisiator: true, record: null };
+    }
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Koneksi Firestore sedang offline saat memeriksa akses guru.');
+      throw error;
     }
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -360,7 +386,9 @@ export async function removeTeacherAccess(emailId: string): Promise<void> {
 export async function loadActiveSdMaterial(): Promise<MateriGuru | null> {
   const path = `classMaterials/${ACTIVE_MATERIAL_DOC_ID}`;
   try {
-    const snap = await getDoc(doc(db, 'classMaterials', ACTIVE_MATERIAL_DOC_ID));
+    const snap = await retryOnOffline(() =>
+      getDoc(doc(db, 'classMaterials', ACTIVE_MATERIAL_DOC_ID))
+    );
     if (!snap.exists()) return null;
     const data = snap.data() as {
       title: string;
@@ -376,6 +404,10 @@ export async function loadActiveSdMaterial(): Promise<MateriGuru | null> {
       content: data.content,
     };
   } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Koneksi Firestore sedang offline saat memuat materi aktif.');
+      return null;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -470,6 +502,171 @@ export async function saveTeacherWorkspaceMateri(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function normalizeMaterialCompare(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export async function listTeacherSavedMaterials(
+  uid: string
+): Promise<TeacherSavedMaterial[]> {
+  const path = `teacherWorkspaces/${uid}/materials`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerUid', '==', uid),
+      orderBy('updatedAt', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data() as Omit<TeacherSavedMaterial, 'id'>;
+      return {
+        id: d.id,
+        ownerUid: data.ownerUid,
+        title: data.title,
+        subject: data.subject,
+        gradeLevel: data.gradeLevel,
+        content: data.content,
+        isActive: data.isActive === true,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      };
+    });
+  } catch (error) {
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Koneksi Firestore sedang offline saat memuat daftar materi tersimpan.');
+      return [];
+    }
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveTeacherSavedMaterial(
+  uid: string,
+  materi: MateriGuru,
+  options: {
+    existingId?: string;
+    activate?: boolean;
+    allExisting?: TeacherSavedMaterial[];
+  } = {}
+): Promise<{ saved: TeacherSavedMaterial; deduplicated: boolean }> {
+  const cleanTitle = materi.title.trim().slice(0, 140);
+  const cleanSubject = materi.subject.trim().slice(0, 60);
+  const cleanGrade = materi.gradeLevel.trim().slice(0, 40);
+  const cleanContent = materi.content.trim().slice(0, 8000);
+  const existingList = options.allExisting || [];
+  const shouldActivate = options.activate === true;
+
+  // Cegah duplikat: jika ada materi tersimpan identik, perbarui dokumen yang sama
+  const explicitMatch = options.existingId
+    ? existingList.find((m) => m.id === options.existingId) || null
+    : null;
+  const exactDuplicate =
+    explicitMatch ||
+    existingList.find(
+      (m) =>
+        normalizeMaterialCompare(m.title) === normalizeMaterialCompare(cleanTitle) &&
+        normalizeMaterialCompare(m.subject) === normalizeMaterialCompare(cleanSubject) &&
+        normalizeMaterialCompare(m.gradeLevel) === normalizeMaterialCompare(cleanGrade) &&
+        normalizeMaterialCompare(m.content) === normalizeMaterialCompare(cleanContent)
+    ) ||
+    null;
+
+  const targetId = exactDuplicate?.id || `mat-${Date.now()}`;
+  const path = `teacherWorkspaces/${uid}/materials/${targetId}`;
+  const nextActive = shouldActivate ? true : exactDuplicate?.isActive === true;
+
+  try {
+    const batch = writeBatch(db);
+    if (shouldActivate) {
+      for (const item of existingList) {
+        if (item.id !== targetId && item.isActive) {
+          batch.update(doc(db, 'teacherWorkspaces', uid, 'materials', item.id), {
+            isActive: false,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    const targetRef = doc(db, 'teacherWorkspaces', uid, 'materials', targetId);
+    if (exactDuplicate) {
+      batch.update(targetRef, {
+        title: cleanTitle,
+        subject: cleanSubject,
+        gradeLevel: cleanGrade,
+        content: cleanContent,
+        isActive: nextActive,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(targetRef, {
+        ownerUid: uid,
+        title: cleanTitle,
+        subject: cleanSubject,
+        gradeLevel: cleanGrade,
+        content: cleanContent,
+        isActive: nextActive,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    return {
+      saved: {
+        id: targetId,
+        ownerUid: uid,
+        title: cleanTitle,
+        subject: cleanSubject,
+        gradeLevel: cleanGrade,
+        content: cleanContent,
+        isActive: nextActive,
+        updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+      },
+      deduplicated: Boolean(exactDuplicate && !explicitMatch),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function activateTeacherSavedMaterial(
+  uid: string,
+  materialId: string,
+  allExisting: TeacherSavedMaterial[]
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/materials/${materialId}`;
+  try {
+    const batch = writeBatch(db);
+    for (const item of allExisting) {
+      const nextState = item.id === materialId;
+      if (item.isActive !== nextState) {
+        batch.update(doc(db, 'teacherWorkspaces', uid, 'materials', item.id), {
+          isActive: nextState,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTeacherSavedMaterial(
+  uid: string,
+  materialId: string
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/materials/${materialId}`;
+  try {
+    await deleteDoc(doc(db, 'teacherWorkspaces', uid, 'materials', materialId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

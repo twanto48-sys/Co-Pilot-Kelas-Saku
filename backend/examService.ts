@@ -352,7 +352,7 @@ async function firestoreGetDoc(
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`FIRESTORE_GET_FAILED:${res.status}:${errText}`);
+    throw new Error(`FIRESTORE_GET_FAILED:${res.status}:${relativePath}:${errText}`);
   }
 
   const json = (await res.json()) as FirestoreDocResponse;
@@ -708,15 +708,32 @@ export async function handleCreateExamAssignment(
   }
 
   try {
-    const [quizDoc, rombelDoc] = await Promise.all([
-      firestoreGetDoc(`quizzes/${encodeURIComponent(cleanQuizId)}`, teacher.idToken),
-      firestoreGetDoc(`rombels/${encodeURIComponent(cleanRombelId)}`, teacher.idToken),
-    ]);
+    let quizDoc: { id: string; data: Record<string, unknown> } | null = null;
+    let rombelDoc: { id: string; data: Record<string, unknown> } | null = null;
+    try {
+      [quizDoc, rombelDoc] = await Promise.all([
+        firestoreGetDoc(`quizzes/${encodeURIComponent(cleanQuizId)}`, teacher.idToken),
+        firestoreGetDoc(`rombels/${encodeURIComponent(cleanRombelId)}`, teacher.idToken),
+      ]);
+    } catch (readErr) {
+      const msg = readErr instanceof Error ? readErr.message : '';
+      if (msg.startsWith('FIRESTORE_GET_FAILED:403:')) {
+        return {
+          status: 403,
+          body: {
+            code: 'QUIZ_SOURCE_UNAVAILABLE',
+            error:
+              'Bank soal ini sudah dihapus atau tidak dapat diakses oleh akun Anda. Pilih Bank Soal lain atau muat ulang halaman.',
+          },
+        };
+      }
+      throw readErr;
+    }
 
     if (!quizDoc) {
       return {
         status: 404,
-        body: { code: 'QUIZ_NOT_FOUND', error: 'Bank soal tidak ditemukan.' },
+        body: { code: 'QUIZ_NOT_FOUND', error: 'Bank soal tidak ditemukan atau sudah dihapus.' },
       };
     }
     if (!rombelDoc) {
@@ -1076,20 +1093,54 @@ export async function handleUpdateExamAssignment(
     let nextGrade = String(existingDoc.data.gradeLevel || 'Kelas SD');
 
     if (syncFromQuiz) {
-      const quizDoc = await firestoreGetDoc(
-        `quizzes/${encodeURIComponent(quizId)}`,
-        teacher.idToken
-      );
-      if (quizDoc) {
-        const sanitized = sanitizeQuestions(quizDoc.data.questions);
-        nextPublicQuestions = sanitized.publicQuestions;
-        nextVaultAnswers = sanitized.vaultAnswers;
-        nextQuestionCount = sanitized.publicQuestions.length;
-        nextTotalMaxScore = sanitized.totalMaxScore;
-        nextQuizTitle = String(quizDoc.data.title || nextQuizTitle);
-        nextSubject = String(quizDoc.data.subject || nextSubject);
-        nextGrade = String(quizDoc.data.gradeLevel || nextGrade);
+      if (!quizId) {
+        return {
+          status: 404,
+          body: {
+            code: 'QUIZ_SOURCE_UNAVAILABLE',
+            error:
+              'Bank soal asal kuis ini tidak ditemukan. Hapus jadwal kuis ini atau terbitkan ulang dari Bank Soal yang tersedia.',
+          },
+        };
       }
+      let quizDoc: { id: string; data: Record<string, unknown> } | null = null;
+      try {
+        quizDoc = await firestoreGetDoc(
+          `quizzes/${encodeURIComponent(quizId)}`,
+          teacher.idToken
+        );
+      } catch (readErr) {
+        const msg = readErr instanceof Error ? readErr.message : '';
+        if (msg.startsWith('FIRESTORE_GET_FAILED:403:')) {
+          return {
+            status: 403,
+            body: {
+              code: 'QUIZ_SOURCE_UNAVAILABLE',
+              error:
+                'Bank soal asal kuis ini sudah dihapus atau dimiliki oleh guru lain. Anda tetap dapat menonaktifkan atau menghapus jadwal kuis kelas ini.',
+            },
+          };
+        }
+        throw readErr;
+      }
+      if (!quizDoc) {
+        return {
+          status: 404,
+          body: {
+            code: 'QUIZ_SOURCE_UNAVAILABLE',
+            error:
+              'Bank soal asal kuis ini sudah dihapus. Anda tetap dapat menonaktifkan atau menghapus jadwal kuis kelas ini.',
+          },
+        };
+      }
+      const sanitized = sanitizeQuestions(quizDoc.data.questions);
+      nextPublicQuestions = sanitized.publicQuestions;
+      nextVaultAnswers = sanitized.vaultAnswers;
+      nextQuestionCount = sanitized.publicQuestions.length;
+      nextTotalMaxScore = sanitized.totalMaxScore;
+      nextQuizTitle = String(quizDoc.data.title || nextQuizTitle);
+      nextSubject = String(quizDoc.data.subject || nextSubject);
+      nextGrade = String(quizDoc.data.gradeLevel || nextGrade);
     }
 
     const assignmentUpdatePayload: Record<string, unknown> = {
@@ -1205,15 +1256,6 @@ export async function handleDeleteExamAssignment(
   env: ExamEnv
 ): Promise<ExamApiResult> {
   const secret = resolveSigningSecret(env);
-  if (!secret) {
-    return {
-      status: 503,
-      body: {
-        code: 'API_NOT_CONFIGURED',
-        error: 'Konfigurasi keamanan server belum tersedia.',
-      },
-    };
-  }
 
   let teacher: VerifiedTeacher;
   try {
@@ -1255,21 +1297,54 @@ export async function handleDeleteExamAssignment(
       };
     }
 
-    const vaultId = await deriveVaultId(secret, assignmentId);
-    const commitRes = await firestoreCommit(
-      [
-        { delete: firestoreDocPath(`examAssignments/${assignmentId}`) },
-        { delete: firestoreDocPath(`examAnswerVaults/${vaultId}`) },
-      ],
-      teacher.idToken
-    );
+    const writes: Array<Record<string, unknown>> = [
+      { delete: firestoreDocPath(`examAssignments/${assignmentId}`) },
+    ];
+
+    if (secret) {
+      const vaultId = await deriveVaultId(secret, assignmentId);
+      try {
+        const vaultDoc = await firestoreGetDoc(
+          `examAnswerVaults/${encodeURIComponent(vaultId)}`,
+          teacher.idToken
+        );
+        if (
+          vaultDoc &&
+          (teacher.isInisiator || vaultDoc.data.ownerUid === teacher.uid)
+        ) {
+          writes.push({ delete: firestoreDocPath(`examAnswerVaults/${vaultId}`) });
+        }
+      } catch (vaultErr) {
+        console.warn('Skipping vault lookup during assignment delete:', vaultErr);
+      }
+    }
+
+    let commitRes = await firestoreCommit(writes, teacher.idToken);
+
+    // Fallback: jika penghapusan gabungan gagal karena dokumen vault berubah/tidak ada, hapus assignment-nya saja
+    if (!commitRes.ok && writes.length > 1) {
+      console.error(
+        'handleDeleteExamAssignment combined commit failed:',
+        commitRes.status,
+        commitRes.text
+      );
+      commitRes = await firestoreCommit([writes[0]], teacher.idToken);
+    }
 
     if (!commitRes.ok) {
+      console.error(
+        'handleDeleteExamAssignment commit failed:',
+        commitRes.status,
+        commitRes.text
+      );
+      const isForbidden = commitRes.status === 403;
       return {
-        status: 500,
+        status: isForbidden ? 403 : 500,
         body: {
-          code: 'ASSIGNMENT_DELETE_FAILED',
-          error: 'Gagal menghapus kuis kelas.',
+          code: isForbidden ? 'FORBIDDEN_ASSIGNMENT' : 'ASSIGNMENT_DELETE_FAILED',
+          error: isForbidden
+            ? 'Tidak memiliki izin menghapus kuis kelas ini. Pastikan akun Guru SD Anda aktif.'
+            : 'Gagal menghapus kuis kelas.',
         },
       };
     }

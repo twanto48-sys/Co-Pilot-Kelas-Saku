@@ -72,6 +72,18 @@ export interface MateriGuru {
   attachment?: MediaAttachment | null;
 }
 
+export interface TeacherSavedMaterial {
+  id: string;
+  ownerUid: string;
+  title: string;
+  subject: string;
+  gradeLevel: string;
+  content: string;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface StudentChatMessage {
   id: string;
   role: 'user' | 'model';
