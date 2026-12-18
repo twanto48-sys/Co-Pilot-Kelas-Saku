@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
@@ -11,12 +11,25 @@ import {
   Settings,
 } from 'lucide-react';
 import { HeaderBar } from './components/HeaderBar';
-import { InitiatorInfoModal } from './components/InitiatorInfoModal';
-import { LoginModal } from './components/LoginModal';
-import { RulesModal } from './components/RulesModal';
-import { SettingsModal } from './components/SettingsModal';
 import { StudentModeView } from './components/StudentModeView';
-import { TeacherModeView } from './components/TeacherModeView';
+
+const TeacherModeView = lazy(() =>
+  import('./components/TeacherModeView').then((m) => ({ default: m.TeacherModeView }))
+);
+const InitiatorInfoModal = lazy(() =>
+  import('./components/InitiatorInfoModal').then((m) => ({
+    default: m.InitiatorInfoModal,
+  }))
+);
+const LoginModal = lazy(() =>
+  import('./components/LoginModal').then((m) => ({ default: m.LoginModal }))
+);
+const RulesModal = lazy(() =>
+  import('./components/RulesModal').then((m) => ({ default: m.RulesModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 import { PRESET_MATERI_GURU } from './data/kelasSakuPresets';
 import { auth, testFirestoreConnection } from './firebase';
 import {
@@ -115,6 +128,26 @@ export default function App() {
 
   const materiRef = useRef(materi);
   materiRef.current = materi;
+  const publishNoticeTimerRef = useRef<number | null>(null);
+
+  const showTimedPublishNotice = (message: string, durationMs = 3500) => {
+    if (publishNoticeTimerRef.current !== null) {
+      window.clearTimeout(publishNoticeTimerRef.current);
+    }
+    setPublishNotice(message);
+    publishNoticeTimerRef.current = window.setTimeout(() => {
+      setPublishNotice(null);
+      publishNoticeTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (publishNoticeTimerRef.current !== null) {
+        window.clearTimeout(publishNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const selectedRombel =
     firestoreRombels.find((r) => r.id === selectedRombelId) || null;
@@ -369,16 +402,16 @@ export default function App() {
   const handleSavePersonalDraft = async () => {
     if (!user || !isAuthorizedTeacher) return;
     if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
-      setPublishNotice('Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) terlebih dahulu.');
-      setTimeout(() => setPublishNotice(null), 3500);
+      showTimedPublishNotice(
+        'Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) terlebih dahulu.'
+      );
       return;
     }
     setIsPublishingMateri(true);
     setPublishNotice(null);
     try {
       await saveTeacherWorkspaceMateri(user.uid, materi);
-      setPublishNotice('Draf materi SD tersimpan di ruang kerja pribadi Anda.');
-      setTimeout(() => setPublishNotice(null), 3500);
+      showTimedPublishNotice('Draf materi SD tersimpan di ruang kerja pribadi Anda.');
     } catch {
       setPublishNotice('Gagal menyimpan draf pribadi. Periksa panjang teks materi.');
     } finally {
@@ -389,8 +422,9 @@ export default function App() {
   const handlePublishMateri = async () => {
     if (!user || !isAuthorizedTeacher) return;
     if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
-      setPublishNotice('Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) sebelum disimpan.');
-      setTimeout(() => setPublishNotice(null), 3500);
+      showTimedPublishNotice(
+        'Isi judul topik (minimal 2 huruf) dan materi (minimal 10 huruf) sebelum disimpan.'
+      );
       return;
     }
     setIsPublishingMateri(true);
@@ -401,10 +435,10 @@ export default function App() {
         publishActiveSdMaterial(materi, user),
       ]);
 
-      setPublishNotice(
-        'Materi [MATERI_GURU] tersimpan. Buat/pilih kelas di sebelah kanan, klik "Terapkan Materi Kiri ke Kelas Ini", lalu terbitkan setelah daftar siswa resmi ditambahkan.'
+      showTimedPublishNotice(
+        'Materi [MATERI_GURU] tersimpan. Buat/pilih kelas di menu Buat Kelas, klik "Terapkan Materi", lalu terbitkan setelah daftar siswa resmi ditambahkan.',
+        4500
       );
-      setTimeout(() => setPublishNotice(null), 4500);
     } catch {
       setPublishNotice('Gagal menyimpan materi ke database. Periksa kembali isi materi.');
     } finally {
@@ -657,23 +691,34 @@ export default function App() {
                   <span className="font-mono font-semibold text-[#1B4D8E]">Ctrl+Shift+G</span>.
                 </div>
 
-                <TeacherModeView
-                  materi={materi}
-                  onChangeMateri={setMateri}
-                  onPublishMateri={handlePublishMateri}
-                  onSavePersonalDraft={handleSavePersonalDraft}
-                  isPublishingMateri={isPublishingMateri}
-                  publishNotice={publishNotice}
-                  activeTeacherName={activeTeacherName}
-                  activeTeacherClass={activeTeacherClass}
-                  activeUserUid={user?.uid}
-                  isInisiator={isInisiator}
-                  teacherRecord={teacherRecord}
-                  rombels={firestoreRombels}
-                  isLoadingRombels={isLoadingRombels}
-                  onRefreshRombels={refreshRombels}
-                  onUpdateRombelsLocal={setFirestoreRombels}
-                />
+                <Suspense
+                  fallback={
+                    <div className="flex items-center justify-center rounded-2xl border border-[#D8E6F3] bg-white p-10">
+                      <div className="flex items-center gap-2.5 text-sm text-[#4B647D]">
+                        <Loader2 className="h-5 w-5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
+                        <span>Memuat ruang kerja guru...</span>
+                      </div>
+                    </div>
+                  }
+                >
+                  <TeacherModeView
+                    materi={materi}
+                    onChangeMateri={setMateri}
+                    onPublishMateri={handlePublishMateri}
+                    onSavePersonalDraft={handleSavePersonalDraft}
+                    isPublishingMateri={isPublishingMateri}
+                    publishNotice={publishNotice}
+                    activeTeacherName={activeTeacherName}
+                    activeTeacherClass={activeTeacherClass}
+                    activeUserUid={user?.uid}
+                    isInisiator={isInisiator}
+                    teacherRecord={teacherRecord}
+                    rombels={firestoreRombels}
+                    isLoadingRombels={isLoadingRombels}
+                    onRefreshRombels={refreshRombels}
+                    onUpdateRombelsLocal={setFirestoreRombels}
+                  />
+                </Suspense>
               </>
             )}
           </>
@@ -713,41 +758,49 @@ export default function App() {
 
       {/* Modal khusus guru hanya dirender saat berada di Portal Guru */}
       {portalView === 'guru' && (
-        <>
-          <InitiatorInfoModal
-            isOpen={initiatorInfoOpen}
-            onClose={() => setInitiatorInfoOpen(false)}
-            user={user}
-            isInisiator={isInisiator}
-          />
+        <Suspense fallback={null}>
+          {initiatorInfoOpen && (
+            <InitiatorInfoModal
+              isOpen={initiatorInfoOpen}
+              onClose={() => setInitiatorInfoOpen(false)}
+              user={user}
+              isInisiator={isInisiator}
+            />
+          )}
 
-          <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />
+          {rulesOpen && (
+            <RulesModal isOpen={rulesOpen} onClose={() => setRulesOpen(false)} />
+          )}
 
-          <LoginModal
-            isOpen={loginOpen}
-            onClose={() => setLoginOpen(false)}
-            user={user}
-            authReady={authReady}
-            isAuthorizedTeacher={isAuthorizedTeacher}
-            isInisiator={isInisiator}
-            teacherRecord={teacherRecord}
-            onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
-            onStartTeacherWork={() => setPortalView('guru')}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+          {loginOpen && (
+            <LoginModal
+              isOpen={loginOpen}
+              onClose={() => setLoginOpen(false)}
+              user={user}
+              authReady={authReady}
+              isAuthorizedTeacher={isAuthorizedTeacher}
+              isInisiator={isInisiator}
+              teacherRecord={teacherRecord}
+              onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
+              onStartTeacherWork={() => setPortalView('guru')}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          )}
 
-          <SettingsModal
-            isOpen={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            user={user}
-            authReady={authReady}
-            isAuthorizedTeacher={isAuthorizedTeacher}
-            isInisiator={isInisiator}
-            defaultMateri={materi}
-            onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
-            onRombelsChanged={refreshRombels}
-          />
-        </>
+          {settingsOpen && (
+            <SettingsModal
+              isOpen={settingsOpen}
+              onClose={() => setSettingsOpen(false)}
+              user={user}
+              authReady={authReady}
+              isAuthorizedTeacher={isAuthorizedTeacher}
+              isInisiator={isInisiator}
+              defaultMateri={materi}
+              onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
+              onRombelsChanged={refreshRombels}
+            />
+          )}
+        </Suspense>
       )}
     </div>
   );

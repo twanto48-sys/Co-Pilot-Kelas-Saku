@@ -1076,7 +1076,7 @@ service cloud.firestore {
       allow get: if isVerifiedAuth() &&
         isValidId(quizId) &&
         isAuthorizedTeacher() &&
-        (isInisiator() || existing().ownerUid == request.auth.uid);
+        (isInisiator() || (resource != null && existing().ownerUid == request.auth.uid));
       allow list: if isVerifiedAuth() &&
         isAuthorizedTeacher() &&
         (isInisiator() || resource.data.ownerUid == request.auth.uid);
@@ -1106,8 +1106,8 @@ service cloud.firestore {
         isAuthorizedTeacher();
       allow delete: if isVerifiedAuth() &&
         isValidId(quizId) &&
-        (existing().ownerUid == request.auth.uid || isInisiator()) &&
-        isAuthorizedTeacher();
+        isAuthorizedTeacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
     }
 
     // Penerbitan Kuis per Kelas/Rombel (tanpa kode token, tanpa soal, tanpa kunci jawaban)

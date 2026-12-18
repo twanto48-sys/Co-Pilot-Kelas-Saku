@@ -740,10 +740,149 @@ export async function handleCreateExamAssignment(
       quizDoc.data.questions
     );
 
-    const assignmentId = generateAssignmentId();
-    const vaultId = await deriveVaultId(secret, assignmentId);
     const isActive = typeof active === 'boolean' ? active : true;
     const isSingleAttempt = Boolean(singleAttempt);
+
+    // Cek apakah kombinasi Bank Soal + Kelas/Rombel sudah pernah diterbitkan (cegah dobel kuis)
+    const existingAssignments = await firestoreListCollection(
+      'examAssignments',
+      teacher.idToken
+    );
+    const matchingExisting = existingAssignments.find(
+      (docItem) =>
+        String(docItem.data.rombelId || '') === cleanRombelId &&
+        String(docItem.data.quizId || '') === cleanQuizId &&
+        (teacher.isInisiator || String(docItem.data.ownerUid || '') === teacher.uid)
+    );
+
+    if (matchingExisting) {
+      const existingId = String(matchingExisting.data.assignmentId || matchingExisting.id);
+      const existingVaultId = await deriveVaultId(secret, existingId);
+      const updatedTitle = String(quizDoc.data.title || matchingExisting.data.quizTitle || 'Kuis Kelas');
+      const updatedSubject = String(
+        quizDoc.data.subject || rombelDoc.data.subject || 'Tematik SD'
+      );
+      const updatedGrade = String(
+        quizDoc.data.gradeLevel || rombelDoc.data.gradeLevel || 'Kelas SD'
+      );
+      const updatedRombelName = String(
+        rombelDoc.data.name || matchingExisting.data.rombelName || 'Kelas SD'
+      );
+
+      const assignmentPatch = {
+        rombelName: updatedRombelName,
+        quizTitle: updatedTitle,
+        subject: updatedSubject,
+        gradeLevel: updatedGrade,
+        active: isActive,
+        singleAttempt: isSingleAttempt,
+        questionCount: publicQuestions.length,
+        totalMaxScore,
+      };
+
+      const existingVaultDoc = await firestoreGetDoc(
+        `examAnswerVaults/${encodeURIComponent(existingVaultId)}`,
+        teacher.idToken
+      );
+
+      const updateWrites: Array<Record<string, unknown>> = [
+        {
+          update: {
+            name: firestoreDocPath(`examAssignments/${existingId}`),
+            fields: toFirestoreFields(assignmentPatch),
+          },
+          updateMask: {
+            fieldPaths: Object.keys(assignmentPatch),
+          },
+          currentDocument: { exists: true },
+          updateTransforms: [
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        },
+      ];
+
+      if (existingVaultDoc) {
+        const vaultPatch = {
+          publicQuestions,
+          answers: vaultAnswers,
+          totalMaxScore,
+        };
+        updateWrites.push({
+          update: {
+            name: firestoreDocPath(`examAnswerVaults/${existingVaultId}`),
+            fields: toFirestoreFields(vaultPatch),
+          },
+          updateMask: {
+            fieldPaths: Object.keys(vaultPatch),
+          },
+          currentDocument: { exists: true },
+          updateTransforms: [
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        });
+      } else {
+        const vaultCreate = {
+          ownerUid: String(matchingExisting.data.ownerUid || teacher.uid),
+          assignmentId: existingId,
+          quizId: cleanQuizId,
+          publicQuestions,
+          answers: vaultAnswers,
+          totalMaxScore,
+        };
+        updateWrites.push({
+          update: {
+            name: firestoreDocPath(`examAnswerVaults/${existingVaultId}`),
+            fields: toFirestoreFields(vaultCreate),
+          },
+          currentDocument: { exists: false },
+          updateTransforms: [
+            { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        });
+      }
+
+      const updateCommitRes = await firestoreCommit(updateWrites, teacher.idToken);
+      if (!updateCommitRes.ok) {
+        console.error(
+          'Update existing assignment commit failed:',
+          updateCommitRes.status,
+          updateCommitRes.text
+        );
+        return {
+          status: 500,
+          body: {
+            code: 'ASSIGNMENT_UPDATE_FAILED',
+            error: 'Gagal memperbarui kuis yang sudah terbit di Firestore.',
+          },
+        };
+      }
+
+      return {
+        status: 200,
+        body: {
+          updatedExisting: true,
+          assignment: {
+            id: existingId,
+            assignmentId: existingId,
+            ownerUid: String(matchingExisting.data.ownerUid || teacher.uid),
+            rombelId: cleanRombelId,
+            rombelName: updatedRombelName,
+            quizId: cleanQuizId,
+            quizTitle: updatedTitle,
+            subject: updatedSubject,
+            gradeLevel: updatedGrade,
+            active: isActive,
+            singleAttempt: isSingleAttempt,
+            questionCount: publicQuestions.length,
+            totalMaxScore,
+          },
+        },
+      };
+    }
+
+    const assignmentId = generateAssignmentId();
+    const vaultId = await deriveVaultId(secret, assignmentId);
 
     const assignmentFields = toFirestoreFields({
       assignmentId,
@@ -817,6 +956,7 @@ export async function handleCreateExamAssignment(
     return {
       status: 201,
       body: {
+        updatedExisting: false,
         assignment: {
           id: assignmentId,
           assignmentId,

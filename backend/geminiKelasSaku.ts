@@ -194,7 +194,7 @@ export function resolveApiKey(env: BackendEnv): string | null {
   return resolveApiKeyWithSource(env).apiKey;
 }
 
-function getAiClient(env: BackendEnv): GoogleGenAI | null {
+function getAiClient(env: BackendEnv, timeoutMs = 15000): GoogleGenAI | null {
   const apiKey = resolveApiKey(env);
   if (!apiKey) {
     return null;
@@ -202,6 +202,7 @@ function getAiClient(env: BackendEnv): GoogleGenAI | null {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: timeoutMs,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -309,14 +310,19 @@ async function generateWithFastFreeFlash<T>(
   runner: (model: string) => Promise<T>,
   env?: BackendEnv,
   strictFlashOnly = false,
-  customModels?: string[]
+  customModels?: string[],
+  timeBudgetMs = 24000
 ): Promise<T> {
   const models = customModels || getFastFlashModelCandidates(env, strictFlashOnly);
   let lastError: unknown;
-  const maxAttempts = 3;
+  const maxAttempts = 2;
+  const deadline = Date.now() + timeBudgetMs;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     for (let i = 0; i < models.length; i += 1) {
+      if (Date.now() > deadline && lastError) {
+        throw lastError;
+      }
       try {
         return await runner(models[i]);
       } catch (err) {
@@ -335,11 +341,12 @@ async function generateWithFastFreeFlash<T>(
 
     if (
       attempt < maxAttempts - 1 &&
+      Date.now() + 800 < deadline &&
       (isModelUnavailableError(lastError) ||
         isQuotaOrRateLimitError(lastError) ||
         isTransientInternalError(lastError))
     ) {
-      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      await new Promise((resolve) => setTimeout(resolve, 250));
     } else {
       break;
     }
@@ -383,7 +390,19 @@ function mapGeminiError(err: unknown): { status: number; code: string; error: st
       status: 503,
       code: 'MODEL_UNAVAILABLE',
       error:
-        'Layanan Gemini sedang mengalami lonjakan permintaan sementara. Silakan coba kirim ulang beberapa saat lagi.',
+        'Layanan Gemini sedang mengalami lonjakan permintaan sementara. Mohon tunggu sebentar lalu coba klik Buat Kuis lagi.',
+    };
+  }
+  if (
+    isTransientInternalError(err) ||
+    message.toLowerCase().includes('timeout') ||
+    message.toLowerCase().includes('aborted')
+  ) {
+    return {
+      status: 504,
+      code: 'REQUEST_TIMEOUT',
+      error:
+        'Layanan Gemini sedang sibuk dan membutuhkan waktu lebih lama dari biasanya. Mohon tunggu sebentar lalu coba lagi.',
     };
   }
   return {
@@ -657,8 +676,14 @@ export async function createStudentChatSseStream(
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let streamClosed = false;
       const sendEvent = (payload: Record<string, unknown>) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+        if (streamClosed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+        } catch {
+          streamClosed = true;
+        }
       };
 
       let lastError: unknown = null;
@@ -717,7 +742,8 @@ export async function createStudentChatSseStream(
             const canRetry =
               isModelNotFoundError(err) ||
               isModelUnavailableError(err) ||
-              isQuotaOrRateLimitError(err);
+              isQuotaOrRateLimitError(err) ||
+              isTransientInternalError(err);
             if (!canRetry) {
               break;
             }
@@ -727,7 +753,9 @@ export async function createStudentChatSseStream(
         if (
           !finishedCleanly &&
           attempt === 0 &&
-          (isModelUnavailableError(lastError) || isQuotaOrRateLimitError(lastError))
+          (isModelUnavailableError(lastError) ||
+            isQuotaOrRateLimitError(lastError) ||
+            isTransientInternalError(lastError))
         ) {
           await new Promise((resolve) => setTimeout(resolve, 250));
         } else if (!finishedCleanly) {
@@ -744,7 +772,14 @@ export async function createStudentChatSseStream(
         });
       }
 
-      controller.close();
+      try {
+        controller.close();
+      } catch {
+        // Stream sudah ditutup oleh klien
+      }
+    },
+    cancel() {
+      // Klien menutup atau membatalkan stream
     },
   });
 
@@ -963,17 +998,22 @@ export async function handleQuizGeneration(
 
   const resolvedTotal =
     typeof totalQuestions === 'number' &&
-    (totalQuestions === 3 || totalQuestions === 6 || totalQuestions === 10)
+    (totalQuestions === 3 ||
+      totalQuestions === 5 ||
+      totalQuestions === 10 ||
+      totalQuestions === 15)
       ? totalQuestions
       : typeof countPerDifficulty === 'number' && countPerDifficulty === 2
-      ? 6
+      ? 5
       : 3;
 
   const difficultyBreakdown =
-    resolvedTotal === 10
+    resolvedTotal === 15
+      ? { total: 15, easy: 5, medium: 5, hard: 5 }
+      : resolvedTotal === 10
       ? { total: 10, easy: 3, medium: 4, hard: 3 }
-      : resolvedTotal === 6
-      ? { total: 6, easy: 2, medium: 2, hard: 2 }
+      : resolvedTotal === 5
+      ? { total: 5, easy: 2, medium: 2, hard: 1 }
       : { total: 3, easy: 1, medium: 1, hard: 1 };
 
   if (!cleanMateri && !parsedAtt) {
@@ -986,7 +1026,7 @@ export async function handleQuizGeneration(
     };
   }
 
-  const ai = getAiClient(env);
+  const ai = getAiClient(env, resolvedTotal === 15 ? 16000 : 11000);
   if (!ai) {
     return {
       status: 503,
@@ -1006,7 +1046,7 @@ export async function handleQuizGeneration(
         cleanMateri || '(Lihat lampiran)',
         '',
         `Buat TEPAT ${difficultyBreakdown.total} soal (${difficultyBreakdown.easy} Mudah, ${difficultyBreakdown.medium} Sedang, ${difficultyBreakdown.hard} Tantangan) bertipe ${cleanType}.`,
-        'Aturan: Pilihan Ganda = tepat 4 opsi berawalan A., B., C., D.; Isian Singkat = options []. Pembahasan maksimal 15 kata.',
+        'Aturan: Pilihan Ganda = tepat 4 opsi berawalan A., B., C., D.; Isian Singkat = options []. Pembahasan maksimal 12 kata.',
       ].join('\n'),
     });
 
@@ -1021,17 +1061,24 @@ export async function handleQuizGeneration(
 
     const quizModels = getQuizModelCandidates(env);
     const maxOutputTokens =
-      resolvedTotal === 10 ? 3200 : resolvedTotal === 6 ? 2200 : 1400;
+      resolvedTotal === 15
+        ? 4400
+        : resolvedTotal === 10
+        ? 3200
+        : resolvedTotal === 5
+        ? 1900
+        : 1400;
     const response = await generateWithFastFreeFlash(
       (model) => {
         const thinkingConfig = getFastFlashThinkingConfig(model);
+        const isGemini4 = model.startsWith('gemini-4-');
         return ai.models.generateContent({
           model,
           contents: { parts },
           config: {
             systemInstruction: QUIZ_SYSTEM_INSTRUCTION,
             safetySettings: STRICT_SAFETY_SETTINGS,
-            temperature: 0.3,
+            ...(!isGemini4 ? { temperature: 0.3 } : {}),
             maxOutputTokens,
             ...(thinkingConfig ? { thinkingConfig } : {}),
             responseMimeType: 'application/json',
@@ -1096,7 +1143,8 @@ export async function handleQuizGeneration(
       },
       env,
       true,
-      quizModels
+      quizModels,
+      resolvedTotal === 15 ? 26000 : 18000
     );
 
     const finishReason = response.candidates?.[0]?.finishReason;
@@ -1126,9 +1174,50 @@ export async function handleQuizGeneration(
       };
     }
 
+    const validQuestions = parsed.questions
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => {
+        const rawType = item.type === 'Isian Singkat' ? 'Isian Singkat' : 'Pilihan Ganda';
+        const rawDiff =
+          item.difficulty === 'Mudah' ||
+          item.difficulty === 'Sedang' ||
+          item.difficulty === 'Tantangan'
+            ? item.difficulty
+            : 'Sedang';
+        const rawOptions = Array.isArray(item.options)
+          ? item.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0).slice(0, 4)
+          : [];
+        return {
+          number: idx + 1,
+          difficulty: rawDiff,
+          type: rawType,
+          question: typeof item.question === 'string' ? item.question.trim() : '',
+          options: rawType === 'Isian Singkat' ? [] : rawOptions,
+          answerKey: typeof item.answerKey === 'string' ? item.answerKey.trim() : '',
+          explanation: typeof item.explanation === 'string' ? item.explanation.trim() : '',
+        };
+      })
+      .filter((q) => q.question.length > 0);
+
+    if (validQuestions.length === 0) {
+      return {
+        status: 502,
+        body: {
+          code: 'INVALID_AI_RESPONSE',
+          error: 'Kuis belum berhasil dibuat oleh AI. Silakan coba klik Buat Kuis lagi.',
+        },
+      };
+    }
+
     return {
       status: 200,
-      body: parsed as Record<string, unknown>,
+      body: {
+        quizTitle:
+          typeof parsed.quizTitle === 'string' && parsed.quizTitle.trim()
+            ? parsed.quizTitle.trim()
+            : `Kuis ${cleanTitle}`,
+        questions: validQuestions,
+      },
     };
   } catch (err) {
     console.error('Error /api/guru/kuis:', err);

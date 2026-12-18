@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Award,
   Check,
@@ -101,6 +101,32 @@ function extractPgLetter(text: string): string {
   return m ? m[1].toUpperCase() : 'A';
 }
 
+function getTsMillis(val: unknown): number {
+  if (!val) return 0;
+  if (
+    typeof val === 'object' &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return Number((val as { toMillis: () => number }).toMillis()) || 0;
+  }
+  if (
+    typeof val === 'object' &&
+    'toDate' in val &&
+    typeof (val as { toDate?: unknown }).toDate === 'function'
+  ) {
+    return (val as { toDate: () => Date }).toDate().getTime() || 0;
+  }
+  if (typeof val === 'object' && 'seconds' in val) {
+    return Number((val as { seconds?: unknown }).seconds || 0) * 1000;
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
 export function QuizTokenManager({
   materi,
   activeUserUid,
@@ -114,6 +140,8 @@ export function QuizTokenManager({
   const [quizType, setQuizType] = useState<QuizQuestionType>('Pilihan Ganda');
   const [totalQuestions, setTotalQuestions] = useState<number>(3);
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [genElapsedSec, setGenElapsedSec] = useState(0);
+  const quizAbortRef = useRef<AbortController | null>(null);
 
   // Editable quiz draft / bank state
   const [editingQuizId, setEditingQuizId] = useState<string | undefined>(undefined);
@@ -139,6 +167,10 @@ export function QuizTokenManager({
   const [assignBusy, setAssignBusy] = useState(false);
   const [filterAssignmentRecap, setFilterAssignmentRecap] = useState<string>('ALL');
   const [copiedRecap, setCopiedRecap] = useState(false);
+
+  // Track quiz Bank Soal yang sudah diedit/disimpan ulang setelah diterbitkan
+  const [dirtyQuizIds, setDirtyQuizIds] = useState<string[]>([]);
+  const [deletingQuizId, setDeletingQuizId] = useState<string | null>(null);
 
   // Feedback alerts
   const [quizError, setQuizError] = useState<string | null>(null);
@@ -179,13 +211,104 @@ export function QuizTokenManager({
     }
   }, [visibleRombels, selectedRombelIdForAssign]);
 
+  const existingAssignmentForSelection =
+    selectedQuizIdForAssign && selectedRombelIdForAssign
+      ? assignments.find(
+          (a) =>
+            a.quizId === selectedQuizIdForAssign &&
+            a.rombelId === selectedRombelIdForAssign
+        ) || null
+      : null;
+
+  const selectedQuizForAssign =
+    savedQuizzes.find((q) => q.id === selectedQuizIdForAssign) || null;
+
+  // Sinkronkan pilihan checkbox saat berpindah kuis/rombel yang sudah terbit agar awalnya terkunci
+  useEffect(() => {
+    if (existingAssignmentForSelection) {
+      setSingleAttempt(existingAssignmentForSelection.singleAttempt);
+      setActiveOnCreate(existingAssignmentForSelection.active);
+    }
+  }, [
+    existingAssignmentForSelection?.assignmentId,
+    selectedQuizIdForAssign,
+    selectedRombelIdForAssign,
+  ]);
+
+  const isQuizContentModifiedSincePublish = (
+    quiz: SavedQuiz | null,
+    assignment: ExamAssignmentRecord | null
+  ): boolean => {
+    if (!quiz || !assignment) return false;
+    if (dirtyQuizIds.includes(quiz.id)) return true;
+    const quizUpdatedMs = getTsMillis(quiz.updatedAt);
+    const assignUpdatedMs = getTsMillis(assignment.updatedAt);
+    if (quizUpdatedMs > 0 && assignUpdatedMs > 0 && quizUpdatedMs > assignUpdatedMs + 2000) {
+      return true;
+    }
+    return (
+      quiz.title.trim() !== assignment.quizTitle.trim() ||
+      quiz.subject.trim() !== assignment.subject.trim() ||
+      quiz.gradeLevel.trim() !== assignment.gradeLevel.trim() ||
+      quiz.questions.length !== assignment.questionCount ||
+      quiz.totalMaxScore !== assignment.totalMaxScore
+    );
+  };
+
+  const hasUnpublishedQuizChanges = existingAssignmentForSelection
+    ? isQuizContentModifiedSincePublish(
+        selectedQuizForAssign,
+        existingAssignmentForSelection
+      ) ||
+      singleAttempt !== existingAssignmentForSelection.singleAttempt ||
+      activeOnCreate !== existingAssignmentForSelection.active
+    : false;
+
+  const isSelectedQuizLocked =
+    Boolean(existingAssignmentForSelection) && !hasUnpublishedQuizChanges;
+
   const totalDraftMaxScore = draftQuestions.reduce(
     (sum, q) => sum + (Number.isFinite(q.scoreWeight) ? q.scoreWeight : 0),
     0
   );
 
+  useEffect(() => {
+    if (!isGeneratingQuiz) {
+      setGenElapsedSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setGenElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isGeneratingQuiz]);
+
+  useEffect(() => {
+    return () => {
+      quizAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleCancelQuizGeneration = () => {
+    quizAbortRef.current?.abort();
+    quizAbortRef.current = null;
+  };
+
   const handleRunQuizGeneration = async () => {
+    if (isGeneratingQuiz) return;
+    if (materi.content.trim().length < 10 && !materi.attachment) {
+      setQuizError(
+        'Isi materi di menu 1. Sumber Materi minimal 10 karakter terlebih dahulu sebelum membuat kuis.'
+      );
+      return;
+    }
+
+    quizAbortRef.current?.abort();
+    const controller = new AbortController();
+    quizAbortRef.current = controller;
+
     setIsGeneratingQuiz(true);
+    setGenElapsedSec(0);
     setQuizError(null);
     setQuizNotice(null);
     setCopiedQuiz(false);
@@ -196,9 +319,17 @@ export function QuizTokenManager({
         materiAttachment: materi.attachment,
         questionType: quizType,
         totalQuestions,
+        signal: controller.signal,
       });
 
-      const defaultWeight = result.questions.length === 10 ? 10 : 20;
+      const defaultWeight =
+        result.questions.length === 15
+          ? 10
+          : result.questions.length === 10
+          ? 10
+          : result.questions.length === 5
+          ? 20
+          : 20;
       const mapped: SavedQuizQuestion[] = result.questions.map((q, idx) => ({
         id: q.id || `q-${Date.now()}-${idx + 1}`,
         number: idx + 1,
@@ -224,12 +355,19 @@ export function QuizTokenManager({
         'Soal AI berhasil dibuat! Anda dapat mengatur bobot skor atau menyimpannya ke Bank Soal.'
       );
     } catch (err) {
-      setQuizError(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal menghasilkan kuis terstruktur.'
-      );
+      if (err instanceof KelasSakuApiError && err.code === 'REQUEST_ABORTED') {
+        setQuizNotice('Pembuatan kuis dibatalkan.');
+      } else {
+        setQuizError(
+          err instanceof KelasSakuApiError
+            ? err.message
+            : 'Gagal menghasilkan kuis terstruktur.'
+        );
+      }
     } finally {
+      if (quizAbortRef.current === controller) {
+        quizAbortRef.current = null;
+      }
       setIsGeneratingQuiz(false);
     }
   };
@@ -363,8 +501,16 @@ export function QuizTokenManager({
       ]);
       setEditingQuizId(savedId);
       setSelectedQuizIdForAssign(savedId);
+      const isAlreadyPublished = assignments.some((a) => a.quizId === savedId);
+      if (isAlreadyPublished) {
+        setDirtyQuizIds((prev) =>
+          prev.includes(savedId) ? prev : [...prev, savedId]
+        );
+      }
       setQuizNotice(
-        `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}).`
+        isAlreadyPublished
+          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Buka tab Terbitkan & Rekap untuk menerbitkan pembaruan ke kelas tanpa menduplikasi kuis.`
+          : `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}).`
       );
     } catch (err) {
       setQuizError(
@@ -396,13 +542,25 @@ export function QuizTokenManager({
   };
 
   const handleDeleteSavedQuiz = async (quiz: SavedQuiz) => {
+    if (deletingQuizId) return;
+    const canDelete =
+      isInisiator || !quiz.ownerUid || quiz.ownerUid === activeUserUid;
+    if (!canDelete) {
+      setQuizError(
+        'Anda hanya dapat menghapus bank soal milik akun Anda sendiri.'
+      );
+      return;
+    }
+
     setQuizError(null);
     setQuizNotice(null);
+    setDeletingQuizId(quiz.id);
     try {
       await deleteQuizFromBank(quiz.id);
       if (editingQuizId === quiz.id) {
         setEditingQuizId(undefined);
       }
+      setDirtyQuizIds((prev) => prev.filter((id) => id !== quiz.id));
       setSavedQuizzes((prev) => {
         const remaining = prev.filter((item) => item.id !== quiz.id);
         if (selectedQuizIdForAssign === quiz.id) {
@@ -411,8 +569,18 @@ export function QuizTokenManager({
         return remaining;
       });
       setQuizNotice(`Bank soal "${quiz.title}" dihapus.`);
-    } catch {
-      setQuizError('Gagal menghapus bank soal.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('Missing or insufficient permissions')) {
+        setQuizError(
+          'Tidak memiliki izin menghapus bank soal ini. Pastikan akun Anda aktif sebagai Guru SD atau muat ulang halaman.'
+        );
+        void loadTeacherExamData();
+      } else {
+        setQuizError('Gagal menghapus bank soal.');
+      }
+    } finally {
+      setDeletingQuizId(null);
     }
   };
 
@@ -463,11 +631,65 @@ export function QuizTokenManager({
       return;
     }
 
+    // Jika sudah pernah diterbitkan dan tidak ada perubahan, cegah penerbitan ulang/dobel
+    if (existingAssignmentForSelection && !hasUnpublishedQuizChanges) {
+      setAssignNotice(
+        `Kuis "${existingAssignmentForSelection.quizTitle}" sudah diterbitkan di ${existingAssignmentForSelection.rombelName}. Edit soal di Bank Soal atau ubah pengaturannya jika ingin memperbarui.`
+      );
+      return;
+    }
+
     const idToken = await getIdTokenOrError();
     if (!idToken) return;
 
     setAssignBusy(true);
     try {
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      if (existingAssignmentForSelection) {
+        await updateExamAssignmentApi(
+          idToken,
+          existingAssignmentForSelection.assignmentId,
+          {
+            active: activeOnCreate,
+            singleAttempt,
+            syncFromQuiz: true,
+          }
+        );
+        const matchedQuiz = savedQuizzes.find((q) => q.id === selectedQuizIdForAssign);
+        setAssignments((prev) =>
+          prev.map((a) =>
+            a.assignmentId === existingAssignmentForSelection.assignmentId
+              ? {
+                  ...a,
+                  quizTitle: matchedQuiz?.title || a.quizTitle,
+                  subject: matchedQuiz?.subject || a.subject,
+                  gradeLevel: matchedQuiz?.gradeLevel || a.gradeLevel,
+                  questionCount: matchedQuiz?.questions.length ?? a.questionCount,
+                  totalMaxScore: matchedQuiz?.totalMaxScore ?? a.totalMaxScore,
+                  active: activeOnCreate,
+                  singleAttempt,
+                  updatedAt: { seconds: nowSec },
+                }
+              : a
+          )
+        );
+        // Hapus penanda dirty bila tidak ada lagi assignment lain untuk kuis ini yang belum diperbarui
+        const remainingOutOfSync = assignments.some(
+          (a) =>
+            a.quizId === selectedQuizIdForAssign &&
+            a.assignmentId !== existingAssignmentForSelection.assignmentId &&
+            isQuizContentModifiedSincePublish(matchedQuiz || null, a)
+        );
+        if (!remainingOutOfSync) {
+          setDirtyQuizIds((prev) => prev.filter((id) => id !== selectedQuizIdForAssign));
+        }
+        setAssignNotice(
+          `Pembaruan kuis "${matchedQuiz?.title || existingAssignmentForSelection.quizTitle}" berhasil diterapkan ke ${existingAssignmentForSelection.rombelName} (tidak terjadi dobel kuis di Mode Siswa).`
+        );
+        return;
+      }
+
       const res = await createExamAssignmentApi(idToken, {
         quizId: selectedQuizIdForAssign,
         rombelId: selectedRombelIdForAssign,
@@ -494,14 +716,17 @@ export function QuizTokenManager({
             : singleAttempt,
         questionCount: Number(rawAssign.questionCount || 0),
         totalMaxScore: Number(rawAssign.totalMaxScore || 0),
-        updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+        updatedAt: { seconds: nowSec },
       };
       setAssignments((prev) => [
         createdAssignment,
         ...prev.filter((a) => a.assignmentId !== createdAssignment.assignmentId),
       ]);
+      setDirtyQuizIds((prev) => prev.filter((id) => id !== selectedQuizIdForAssign));
       setAssignNotice(
-        `Kuis berhasil diterbitkan untuk ${rombelLabel} (validasi nama resmi otomatis aktif).`
+        res.updatedExisting
+          ? `Pembaruan kuis berhasil disinkronkan ke ${rombelLabel} (tidak terjadi dobel kuis di Mode Siswa).`
+          : `Kuis berhasil diterbitkan untuk ${rombelLabel} (validasi nama resmi otomatis aktif).`
       );
     } catch (err) {
       setAssignError(
@@ -587,6 +812,7 @@ export function QuizTokenManager({
         syncFromQuiz: true,
       });
       const matchedQuiz = savedQuizzes.find((q) => q.id === item.quizId);
+      const nowSec = Math.floor(Date.now() / 1000);
       if (matchedQuiz) {
         setAssignments((prev) =>
           prev.map((a) =>
@@ -598,13 +824,15 @@ export function QuizTokenManager({
                   gradeLevel: matchedQuiz.gradeLevel,
                   questionCount: matchedQuiz.questions.length,
                   totalMaxScore: matchedQuiz.totalMaxScore,
+                  updatedAt: { seconds: nowSec },
                 }
               : a
           )
         );
       }
+      setDirtyQuizIds((prev) => prev.filter((id) => id !== item.quizId));
       setAssignNotice(
-        `Soal & kunci jawaban "${matchedQuiz?.title || item.quizTitle}" untuk ${item.rombelName} disinkronkan ulang.`
+        `Soal & kunci jawaban "${matchedQuiz?.title || item.quizTitle}" untuk ${item.rombelName} diperbarui tanpa menduplikasi kuis.`
       );
     } catch (err) {
       setAssignError(
@@ -747,8 +975,9 @@ export function QuizTokenManager({
                 <select
                   id="quiz-type-select"
                   value={quizType}
+                  disabled={isGeneratingQuiz}
                   onChange={(e) => setQuizType(e.target.value as QuizQuestionType)}
-                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2.5 text-sm font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2.5 text-sm font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none disabled:opacity-60"
                 >
                   <option value="Pilihan Ganda">Pilihan Ganda</option>
                   <option value="Isian Singkat">Isian Singkat</option>
@@ -766,12 +995,14 @@ export function QuizTokenManager({
                 <select
                   id="quiz-count-select"
                   value={totalQuestions}
+                  disabled={isGeneratingQuiz}
                   onChange={(e) => setTotalQuestions(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2.5 text-sm font-semibold text-[#0F2942] tabular-nums focus:border-[#1B4D8E] focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2.5 text-sm font-semibold text-[#0F2942] tabular-nums focus:border-[#1B4D8E] focus:outline-none disabled:opacity-60"
                 >
                   <option value={3}>3 soal (1 Mudah · 1 Sedang · 1 Tantangan)</option>
-                  <option value={6}>6 soal (2 Mudah · 2 Sedang · 2 Tantangan)</option>
+                  <option value={5}>5 soal (2 Mudah · 2 Sedang · 1 Tantangan)</option>
                   <option value={10}>10 soal (3 Mudah · 4 Sedang · 3 Tantangan)</option>
+                  <option value={15}>15 soal (5 Mudah · 5 Sedang · 5 Tantangan)</option>
                 </select>
               </div>
             </div>
@@ -781,12 +1012,12 @@ export function QuizTokenManager({
                 type="button"
                 disabled={isGeneratingQuiz}
                 onClick={handleRunQuizGeneration}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-50 cursor-pointer transition-colors"
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B4D8E] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#163E73] disabled:opacity-70 cursor-pointer transition-colors"
               >
                 {isGeneratingQuiz ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>Menyusun Soal AI...</span>
+                    <span>Mohon tunggu...</span>
                   </>
                 ) : (
                   <>
@@ -798,13 +1029,47 @@ export function QuizTokenManager({
 
               <button
                 type="button"
+                disabled={isGeneratingQuiz}
                 onClick={handleStartManualQuiz}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0D9488] bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#F0FDFA] cursor-pointer transition-colors"
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0D9488] bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer transition-colors"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Susun Soal Manual Baru</span>
               </button>
             </div>
+
+            {isGeneratingQuiz && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-col gap-2.5 rounded-xl border border-[#BAE6FD] bg-[#EFF6FF] p-3.5 text-xs text-[#0F2942] sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Loader2
+                    className="h-4 w-4 shrink-0 mt-0.5 animate-spin text-[#1B4D8E]"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-bold text-[#1B4D8E]">
+                      Mohon tunggu, sedang menyusun kuis dari [MATERI_GURU]...
+                      <span className="ml-1.5 font-mono text-[11px] font-semibold text-[#0D9488] tabular-nums">
+                        ({genElapsedSec} dtk)
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-[#4B647D]">
+                      Jangan tutup halaman ini. Soal sedang dibuat otomatis menggunakan model Gemini cepat versi gratis.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelQuizGeneration}
+                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg border border-[#CFE2F3] bg-white px-3 py-1 text-xs font-semibold text-[#4B647D] hover:bg-[#F8FBFE] hover:text-[#DC2626] cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
           </div>
 
           {quizError && (
@@ -1142,7 +1407,16 @@ export function QuizTokenManager({
               </p>
             ) : (
               <div className="space-y-2.5">
-                {savedQuizzes.map((quiz) => (
+                {savedQuizzes.map((quiz) => {
+                  const publishedCount = assignments.filter(
+                    (a) => a.quizId === quiz.id
+                  ).length;
+                  const quizHasPendingEdits = assignments.some(
+                    (a) =>
+                      a.quizId === quiz.id &&
+                      isQuizContentModifiedSincePublish(quiz, a)
+                  );
+                  return (
                   <div
                     key={quiz.id}
                     className={`flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
@@ -1159,6 +1433,19 @@ export function QuizTokenManager({
                         <span className="rounded-md bg-white border border-[#CFE2F3] px-2 py-0.5 text-[11px] font-semibold text-[#1B4D8E]">
                           {quiz.sourceType === 'materi_ai' ? 'AI Materi' : 'Manual'}
                         </span>
+                        {publishedCount > 0 && (
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              quizHasPendingEdits
+                                ? 'bg-[#FEF3C7] text-[#92400E]'
+                                : 'bg-[#CCFBF1] text-[#0F766E]'
+                            }`}
+                          >
+                            {quizHasPendingEdits
+                              ? 'Perubahan belum terbit'
+                              : `Terbit di ${publishedCount} kelas`}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 text-xs text-[#4B647D] tabular-nums">
                         {quiz.subject} · {quiz.gradeLevel} · {quiz.questions.length} soal · Skor Maks{' '}
@@ -1182,23 +1469,43 @@ export function QuizTokenManager({
                           setSelectedQuizIdForAssign(quiz.id);
                           setSubTab('assignments');
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#0D9488] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] cursor-pointer"
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer ${
+                          publishedCount > 0 && !quizHasPendingEdits
+                            ? 'bg-[#64748B] hover:bg-[#475569]'
+                            : quizHasPendingEdits
+                            ? 'bg-[#4338CA] hover:bg-[#3730A3]'
+                            : 'bg-[#0D9488] hover:bg-[#0F766E]'
+                        }`}
                       >
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Terbitkan ke Kelas</span>
+                        <span>
+                          {publishedCount > 0
+                            ? quizHasPendingEdits
+                              ? 'Perbarui Kuis'
+                              : 'Lihat Terbit'
+                            : 'Terbitkan ke Kelas'}
+                        </span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSavedQuiz(quiz)}
-                        aria-label={`Hapus ${quiz.title}`}
-                        className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      {(isInisiator || !quiz.ownerUid || quiz.ownerUid === activeUserUid) && (
+                        <button
+                          type="button"
+                          disabled={deletingQuizId === quiz.id || isSavingQuiz}
+                          onClick={() => void handleDeleteSavedQuiz(quiz)}
+                          aria-label={`Hapus ${quiz.title}`}
+                          className="rounded-lg p-1.5 text-[#64748B] hover:bg-white hover:text-[#DC2626] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {deletingQuizId === quiz.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1302,18 +1609,63 @@ export function QuizTokenManager({
               </label>
             </div>
 
+            {existingAssignmentForSelection && (
+              <p
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  hasUnpublishedQuizChanges
+                    ? 'border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3]'
+                    : 'border-[#BCE3E0] bg-[#F0FDFA] text-[#0F766E]'
+                }`}
+              >
+                {hasUnpublishedQuizChanges ? (
+                  <>
+                    Terdeteksi perubahan pada kuis atau pengaturan untuk{' '}
+                    <strong>{existingAssignmentForSelection.rombelName}</strong>. Klik{' '}
+                    <strong>Terbitkan Pembaruan ke Kelas</strong> untuk memperbarui kuis yang sama
+                    tanpa membuat dobel kuis di Mode Siswa.
+                  </>
+                ) : (
+                  <>
+                    Kuis ini <strong>sudah diterbitkan 1 kali</strong> di{' '}
+                    <strong>{existingAssignmentForSelection.rombelName}</strong> dan tidak dapat
+                    diterbitkan ulang. Edit soal di Bank Soal atau ubah pengaturannya terlebih
+                    dahulu untuk menerbitkan pembaruan.
+                  </>
+                )}
+              </p>
+            )}
+
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={assignBusy || savedQuizzes.length === 0 || visibleRombels.length === 0}
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#4338CA] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#3730A3] disabled:opacity-50 cursor-pointer transition-colors"
+                disabled={
+                  assignBusy ||
+                  savedQuizzes.length === 0 ||
+                  visibleRombels.length === 0 ||
+                  isSelectedQuizLocked
+                }
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-white disabled:cursor-not-allowed transition-colors ${
+                  isSelectedQuizLocked
+                    ? 'bg-[#94A3B8] opacity-80'
+                    : hasUnpublishedQuizChanges
+                    ? 'bg-[#0D9488] hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer'
+                    : 'bg-[#4338CA] hover:bg-[#3730A3] disabled:opacity-50 cursor-pointer'
+                }`}
               >
                 {assignBusy ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : isSelectedQuizLocked ? (
+                  <Check className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <Send className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>Terbitkan Kuis ke Kelas</span>
+                <span>
+                  {isSelectedQuizLocked
+                    ? 'Sudah Diterbitkan'
+                    : hasUnpublishedQuizChanges
+                    ? 'Terbitkan Pembaruan ke Kelas'
+                    : 'Terbitkan Kuis ke Kelas'}
+                </span>
               </button>
             </div>
           </form>
@@ -1383,6 +1735,14 @@ export function QuizTokenManager({
                           <span className="rounded-md bg-white border border-[#CFE2F3] px-2 py-0.5 text-[11px] font-semibold text-[#4B647D]">
                             {item.singleAttempt ? '1x Pengerjaan' : 'Bisa Diulang'}
                           </span>
+                          {isQuizContentModifiedSincePublish(
+                            savedQuizzes.find((q) => q.id === item.quizId) || null,
+                            item
+                          ) && (
+                            <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]">
+                              Ada Perubahan
+                            </span>
+                          )}
                         </div>
 
                         <p className="mt-1.5 text-xs sm:text-sm font-bold text-[#0F2942]">

@@ -169,6 +169,51 @@ export function TeacherModeView({
   const [confirmDeleteRombelId, setConfirmDeleteRombelId] = useState<string | null>(null);
   const [confirmDeleteMaterialId, setConfirmDeleteMaterialId] = useState<string | null>(null);
 
+  const inferGradeLevelFromClassName = (raw: string): string | null => {
+    const clean = (raw || '').trim().toUpperCase();
+    if (!clean) return null;
+    if (/(?:^|\b)(?:KELAS\s+)?(6|VI)(?:\b|\s|[A-Z])/.test(clean)) {
+      return 'Kelas VI SD (Fase C)';
+    }
+    if (/(?:^|\b)(?:KELAS\s+)?(5|V)(?:\b|\s|[A-Z])/.test(clean)) {
+      return 'Kelas V SD (Fase C)';
+    }
+    if (/(?:^|\b)(?:KELAS\s+)?(4|IV)(?:\b|\s|[A-Z])/.test(clean)) {
+      return 'Kelas IV SD (Fase B)';
+    }
+    if (/(?:^|\b)(?:KELAS\s+)?(3|III)(?:\b|\s|[A-Z])/.test(clean)) {
+      return 'Kelas III SD (Fase B)';
+    }
+    if (/(?:^|\b)(?:KELAS\s+)?(2|II)(?:\b|\s|[A-Z])/.test(clean)) {
+      return 'Kelas II SD (Fase A)';
+    }
+    if (/(?:^|\b)(?:KELAS\s+)?(1|I)(?:\b|\s|[A-Z])/.test(clean)) {
+      return 'Kelas I SD (Fase A)';
+    }
+    return null;
+  };
+
+  const getShortClassFromGrade = (gradeLevel: string): string => {
+    const upper = (gradeLevel || '').toUpperCase();
+    if (upper.includes('VI')) return 'Kelas 6';
+    if (upper.includes('IV')) return 'Kelas 4';
+    if (upper.includes('V')) return 'Kelas 5';
+    if (upper.includes('III')) return 'Kelas 3';
+    if (upper.includes('II')) return 'Kelas 2';
+    if (upper.includes('I SD')) return 'Kelas 1';
+    return '';
+  };
+
+  const getAutoRombelNameForAccount = (gradeLevel: string): string => {
+    if (isInisiator) return '';
+    if (isSubjectAllClassesTeacher) {
+      return getShortClassFromGrade(gradeLevel) || 'Kelas 1';
+    }
+    return assignedClassName;
+  };
+
+  const [newRombelNameEditedManually, setNewRombelNameEditedManually] = useState(false);
+
   // Edit Rombel state
   const [editingRombelId, setEditingRombelId] = useState<string | null>(null);
   const [editRombelSchool, setEditRombelSchool] = useState('');
@@ -176,6 +221,19 @@ export function TeacherModeView({
   const [editRombelGrade, setEditRombelGrade] = useState('');
   const [editRombelSubject, setEditRombelSubject] = useState('');
   const [editRombelTeacher, setEditRombelTeacher] = useState('');
+
+  // Melacak materi asal dari Riwayat Materi Kelas saat diedit ("Pakai ke Editor") agar tidak dobel
+  const [editingSourceMaterial, setEditingSourceMaterial] = useState<{
+    rombelId: string;
+    materialId: string;
+    title: string;
+    subject: string;
+    gradeLevel: string;
+    content: string;
+  } | null>(null);
+
+  // Melacak kelas yang sudah terbit namun memiliki perubahan belum diterbitkan ulang
+  const [editedPublishedRombelIds, setEditedPublishedRombelIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (assignedSchoolName && !newRombelSchool.trim()) {
@@ -189,6 +247,31 @@ export function TeacherModeView({
       setQuickRefSubject(roleDefaultSubject);
     }
   }, [roleDefaultSubject]);
+
+  // Isi otomatis Nama Kelas / Rombel & Tingkat SD menyesuaikan jenis akun yang login dari Inisiator
+  useEffect(() => {
+    if (isInisiator) return;
+    if (!isSubjectAllClassesTeacher && assignedClassName) {
+      const inferredGrade = inferGradeLevelFromClassName(assignedClassName);
+      if (inferredGrade) {
+        setNewRombelGrade(inferredGrade);
+      }
+      if (!newRombelNameEditedManually || !newRombelName.trim()) {
+        setNewRombelName(assignedClassName);
+      }
+    } else if (isSubjectAllClassesTeacher && !newRombelNameEditedManually) {
+      const autoLabel = getShortClassFromGrade(newRombelGrade);
+      if (autoLabel) {
+        setNewRombelName(autoLabel);
+      }
+    }
+  }, [
+    isInisiator,
+    isSubjectAllClassesTeacher,
+    assignedClassName,
+    newRombelGrade,
+    newRombelNameEditedManually,
+  ]);
 
   useEffect(() => {
     if (visibleRombels.length === 0) {
@@ -249,11 +332,27 @@ export function TeacherModeView({
   const subjectMenuRef = useRef<HTMLDivElement>(null);
 
   // Referensi contoh materi cepat (Fase A-C -> Kelas -> Semua Mapel SD)
+  const [showQuickRef, setShowQuickRef] = useState(false);
+  const [lastAppliedMateri, setLastAppliedMateri] = useState<MateriGuru | null>(null);
   const [quickRefPhase, setQuickRefPhase] = useState<KurikulumMerdekaPhaseId>('C');
   const [quickRefGrade, setQuickRefGrade] = useState<string>(
     PHASE_GRADES_MAP.C[0].gradeLevel
   );
   const [quickRefSubject, setQuickRefSubject] = useState<string>('Matematika');
+
+  const resetTeacherMateriEditor = () => {
+    setLastAppliedMateri({ ...materi });
+    setEditingSourceMaterial(null);
+    onChangeMateri({
+      id: 'custom',
+      title: '',
+      subject: materi.subject,
+      gradeLevel: materi.gradeLevel,
+      content: '',
+      attachment: null,
+    });
+    setStepError(null);
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -600,11 +699,13 @@ export function TeacherModeView({
           },
         ],
       };
-      setNewRombelName('');
+      setNewRombelNameEditedManually(false);
+      setNewRombelName(getAutoRombelNameForAccount(cleanGrade));
       await commitLocalRombelUpdate((prev) => [...prev, createdRombel]);
       setSelectedRombelId(createdId);
       setExpandedRombelId(createdId);
-      setRombelNotice(`Kelas "${cleanName}" berhasil dibuat. Tambahkan nama siswa di dalam kelas ini lalu terbitkan.`);
+      resetTeacherMateriEditor();
+      setRombelNotice(`Kelas "${cleanName}" berhasil dibuat & materi diterapkan. Kolom materi di Sumber Materi sudah dikosongkan kembali. Tambahkan nama siswa lalu terbitkan.`);
     } catch {
       setRombelError('Gagal membuat kelas/rombel baru. Periksa panjang teks dan coba lagi.');
     } finally {
@@ -641,11 +742,21 @@ export function TeacherModeView({
       return;
     }
 
+    const cleanTitleSnapshot = materi.title.trim();
+    const replaceMaterialId =
+      editingSourceMaterial && editingSourceMaterial.rombelId === rombel.id
+        ? editingSourceMaterial.materialId
+        : undefined;
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
     try {
-      const { addedNewEntry, newMaterialId } = await updateRombelMaterial(rombel.id, {
+      const {
+        addedNewEntry,
+        replacedExisting,
+        replacedMaterialId,
+        newMaterialId,
+      } = await updateRombelMaterial(rombel.id, {
         gradeLevel: materi.gradeLevel,
         subject: materi.subject,
         materialTitle: materi.title,
@@ -653,27 +764,32 @@ export function TeacherModeView({
         ownerUid: activeUserUid || undefined,
         authorName: activeTeacherName || 'Guru SD',
         knownMaterials: rombel.materials,
+        replaceMaterialId,
+        isInisiator,
       });
       const nowMs = Date.now();
       await commitLocalRombelUpdate((prev) =>
         prev.map((r) => {
           if (r.id !== rombel.id) return r;
           const baseMaterials = r.materials.filter((m) => !m.isLegacyFallback);
-          const nextMaterials = addedNewEntry
+          const nextEntry = {
+            id: newMaterialId || `mat-${nowMs}`,
+            rombelId: r.id,
+            ownerUid: activeUserUid || r.ownerUid,
+            authorName: activeTeacherName || 'Guru SD',
+            title: materi.title.trim(),
+            subject: materi.subject.trim(),
+            gradeLevel: materi.gradeLevel.trim(),
+            content: materi.content.trim(),
+            createdAtMs: nowMs,
+          };
+          const nextMaterials = replacedExisting
             ? [
-                {
-                  id: newMaterialId || `mat-${nowMs}`,
-                  rombelId: r.id,
-                  ownerUid: activeUserUid || r.ownerUid,
-                  authorName: activeTeacherName || 'Guru SD',
-                  title: materi.title.trim(),
-                  subject: materi.subject.trim(),
-                  gradeLevel: materi.gradeLevel.trim(),
-                  content: materi.content.trim(),
-                  createdAtMs: nowMs,
-                },
-                ...baseMaterials,
+                nextEntry,
+                ...baseMaterials.filter((m) => m.id !== replacedMaterialId),
               ]
+            : addedNewEntry
+            ? [nextEntry, ...baseMaterials]
             : r.materials;
           return {
             ...r,
@@ -686,15 +802,27 @@ export function TeacherModeView({
           };
         })
       );
-      if (!addedNewEntry) {
+      if (rombel.isPublished && (addedNewEntry || replacedExisting)) {
+        setEditedPublishedRombelIds((prev) =>
+          prev.includes(rombel.id) ? prev : [...prev, rombel.id]
+        );
+      }
+      resetTeacherMateriEditor();
+      if (replacedExisting) {
         setRombelNotice(
-          `Materi "${materi.title}" sudah tersedia di Riwayat Materi Kelas ${rombel.name} dan tetap dijadikan materi aktif tanpa duplikasi.`
+          rombel.isPublished
+            ? `Materi "${cleanTitleSnapshot}" diperbarui di kelas ${rombel.name} (tanpa dobel materi di Mode Siswa). Klik "Terbitkan Pembaruan ke Kelas" untuk mengonfirmasi penerbitan ulang.`
+            : `Materi "${cleanTitleSnapshot}" diperbarui di kelas ${rombel.name} tanpa menduplikasi entri. Kolom materi sudah dikosongkan kembali.`
+        );
+      } else if (!addedNewEntry) {
+        setRombelNotice(
+          `Materi "${cleanTitleSnapshot}" sudah tersedia di Riwayat Materi Kelas ${rombel.name} (tidak diduplikasi). Kolom materi sudah dikosongkan kembali.`
         );
       } else {
         setRombelNotice(
           rombel.isPublished
-            ? `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name} dan langsung diperbarui di Mode Siswa.`
-            : `Materi "${materi.title}" berhasil diterapkan ke kelas ${rombel.name}. Daftarkan nama siswa resmi lalu klik "Terbitkan ke Kelas".`
+            ? `Materi "${cleanTitleSnapshot}" berhasil diterapkan ke kelas ${rombel.name}. Klik "Terbitkan Pembaruan ke Kelas" untuk mengonfirmasi di Mode Siswa. Kolom materi sudah dikosongkan kembali.`
+            : `Materi "${cleanTitleSnapshot}" berhasil diterapkan ke kelas ${rombel.name}. Kolom materi sudah dikosongkan kembali. Daftarkan nama siswa resmi lalu klik "Terbitkan ke Kelas".`
         );
       }
     } catch {
@@ -727,32 +855,44 @@ export function TeacherModeView({
             ownerUid: activeUserUid || undefined,
             authorName: activeTeacherName || 'Guru SD',
             knownMaterials: rombel.materials,
+            replaceMaterialId:
+              editingSourceMaterial && editingSourceMaterial.rombelId === rombel.id
+                ? editingSourceMaterial.materialId
+                : undefined,
+            isInisiator,
           });
           return { rombelId: rombel.id, ...res };
         })
       );
 
       const resultById = new Map(results.map((res) => [res.rombelId, res]));
+      const changedPublishedIds: string[] = [];
       await commitLocalRombelUpdate((prev) =>
         prev.map((r) => {
           const res = resultById.get(r.id);
           if (!res) return r;
           const baseMaterials = r.materials.filter((m) => !m.isLegacyFallback);
-          const nextMaterials = res.addedNewEntry
+          const nextEntry = {
+            id: res.newMaterialId || `mat-${nowMs}-${r.id}`,
+            rombelId: r.id,
+            ownerUid: activeUserUid || r.ownerUid,
+            authorName: activeTeacherName || 'Guru SD',
+            title: materi.title.trim(),
+            subject: materi.subject.trim(),
+            gradeLevel: materi.gradeLevel.trim(),
+            content: materi.content.trim(),
+            createdAtMs: nowMs,
+          };
+          if (r.isPublished && (res.addedNewEntry || res.replacedExisting)) {
+            changedPublishedIds.push(r.id);
+          }
+          const nextMaterials = res.replacedExisting
             ? [
-                {
-                  id: res.newMaterialId || `mat-${nowMs}-${r.id}`,
-                  rombelId: r.id,
-                  ownerUid: activeUserUid || r.ownerUid,
-                  authorName: activeTeacherName || 'Guru SD',
-                  title: materi.title.trim(),
-                  subject: materi.subject.trim(),
-                  gradeLevel: materi.gradeLevel.trim(),
-                  content: materi.content.trim(),
-                  createdAtMs: nowMs,
-                },
-                ...baseMaterials,
+                nextEntry,
+                ...baseMaterials.filter((m) => m.id !== res.replacedMaterialId),
               ]
+            : res.addedNewEntry
+            ? [nextEntry, ...baseMaterials]
             : r.materials;
           return {
             ...r,
@@ -766,8 +906,18 @@ export function TeacherModeView({
         })
       );
 
+      if (changedPublishedIds.length > 0) {
+        setEditedPublishedRombelIds((prev) => {
+          const merged = new Set(prev);
+          changedPublishedIds.forEach((id) => merged.add(id));
+          return Array.from(merged);
+        });
+      }
+
+      const appliedTitle = materi.title.trim();
+      resetTeacherMateriEditor();
       setRombelNotice(
-        `Materi "${materi.title}" berhasil diterapkan serentak ke ${targets.length} kelas (${targets.map((t) => t.name).join(', ')}).`
+        `Materi "${appliedTitle}" berhasil diterapkan serentak ke ${targets.length} kelas (${targets.map((t) => t.name).join(', ')}) tanpa duplikasi materi. Kolom materi sudah dikosongkan kembali.`
       );
     } catch {
       setRombelError('Gagal menerapkan materi ke sebagian kelas. Coba ulangi.');
@@ -793,6 +943,13 @@ export function TeacherModeView({
       );
       return;
     }
+    const isRepublishUpdate = nextPublished && rombel.isPublished && editedPublishedRombelIds.includes(rombel.id);
+    if (nextPublished && rombel.isPublished && !isRepublishUpdate) {
+      setRombelNotice(
+        `Kelas "${rombel.name}" sudah diterbitkan di Mode Siswa. Edit kelas atau materi terlebih dahulu jika ingin menerbitkan pembaruan.`
+      );
+      return;
+    }
     setRombelBusy(true);
     setRombelError(null);
     setRombelNotice(null);
@@ -803,9 +960,12 @@ export function TeacherModeView({
           r.id === rombel.id ? { ...r, isPublished: nextPublished } : r
         )
       );
+      setEditedPublishedRombelIds((prev) => prev.filter((id) => id !== rombel.id));
       setRombelNotice(
         nextPublished
-          ? `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa (tanpa harus menunggu pembuatan kuis).`
+          ? isRepublishUpdate
+            ? `Pembaruan kelas & materi "${rombel.name}" berhasil diterbitkan ulang ke Mode Siswa (tanpa dobel materi).`
+            : `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa (tanpa harus menunggu pembuatan kuis).`
           : `Kelas "${rombel.name}" ditarik menjadi draf dan disembunyikan dari Mode Siswa.`
       );
     } catch {
@@ -985,7 +1145,18 @@ export function TeacherModeView({
     }
   };
 
-  const handleUseRombelMaterialInEditor = (mat: RombelMaterialEntry) => {
+  const handleUseRombelMaterialInEditor = (
+    rombel: Rombel,
+    mat: RombelMaterialEntry
+  ) => {
+    setEditingSourceMaterial({
+      rombelId: rombel.id,
+      materialId: mat.id,
+      title: mat.title,
+      subject: mat.subject,
+      gradeLevel: mat.gradeLevel,
+      content: mat.content,
+    });
     onChangeMateri({
       id: mat.id,
       title: mat.title,
@@ -998,7 +1169,7 @@ export function TeacherModeView({
     setActiveTab('materi');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setRombelNotice(
-      `Materi "${mat.title}" dimuat ke Sumber Materi Guru SD.`
+      `Materi "${mat.title}" dari ${rombel.name} dimuat ke Sumber Materi Guru SD. Setelah diedit, terapkan kembali ke ${rombel.name} untuk memperbarui tanpa dobel materi.`
     );
   };
 
@@ -1079,7 +1250,22 @@ export function TeacherModeView({
             : r
         )
       );
-      setRombelNotice(`Data kelas "${cleanName}" berhasil diperbarui.`);
+      const hasDetailChanged =
+        cleanName !== rombel.name ||
+        cleanSchool !== (rombel.schoolName || '') ||
+        cleanGrade !== rombel.gradeLevel ||
+        cleanSubject !== rombel.subject ||
+        cleanTeacher !== rombel.teacherName;
+      if (rombel.isPublished && hasDetailChanged) {
+        setEditedPublishedRombelIds((prev) =>
+          prev.includes(rombel.id) ? prev : [...prev, rombel.id]
+        );
+      }
+      setRombelNotice(
+        rombel.isPublished && hasDetailChanged
+          ? `Data kelas "${cleanName}" diperbarui. Klik "Terbitkan Pembaruan ke Kelas" untuk mengonfirmasi pembaruan di Mode Siswa.`
+          : `Data kelas "${cleanName}" berhasil diperbarui.`
+      );
     } catch {
       setRombelError('Gagal memperbarui data kelas/rombel.');
     } finally {
@@ -1527,7 +1713,7 @@ export function TeacherModeView({
               </div>
               <textarea
                 id="materi-content"
-                rows={8}
+                rows={10}
                 value={materi.content}
                 onChange={(e) =>
                   onChangeMateri({ ...materi, id: 'custom', content: e.target.value })
@@ -1537,7 +1723,7 @@ export function TeacherModeView({
               />
             </div>
 
-            {/* Referensi contoh materi cepat (Fase -> Kelas -> Mata Pelajaran SD) */}
+            {/* Referensi contoh materi cepat (Hanya terbuka saat diklik agar ruang menulis lebih luas) */}
             {(() => {
               const phaseGradeOptions = PHASE_GRADES_MAP[quickRefPhase];
               const resolvedQuickGrade = phaseGradeOptions.some(
@@ -1553,115 +1739,134 @@ export function TeacherModeView({
               const isPresetActive = materi.id === selectedQuickPreset.id;
 
               return (
-                <div className="rounded-xl border border-[#DCEAF6] bg-white/85 p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-[#1B4D8E]">
-                      Referensi contoh materi cepat (opsional):
+                <div className="overflow-hidden rounded-xl border border-[#DCEAF6] bg-white/90">
+                  <button
+                    type="button"
+                    aria-expanded={showQuickRef}
+                    onClick={() => setShowQuickRef((prev) => !prev)}
+                    className="flex w-full min-h-[42px] items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-[#EFF6FF]/70 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" aria-hidden="true" />
+                      <span className="text-[11px] sm:text-xs font-bold text-[#1B4D8E] truncate">
+                        Referensi contoh materi cepat (opsional)
+                      </span>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#4B647D]">
+                      <span>{showQuickRef ? 'Tutup' : 'Pilih Contoh'}</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 text-[#1B4D8E] transition-transform ${
+                          showQuickRef ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
                     </span>
-                    <span className="text-[11px] text-[#4B647D]">
-                      Pilih fase, kelas, &amp; mapel
-                    </span>
-                  </div>
+                  </button>
 
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="quick-ref-phase"
-                        className="block text-[11px] font-medium text-[#4B647D] mb-1"
-                      >
-                        1. Pilih Fase
-                      </label>
-                      <select
-                        id="quick-ref-phase"
-                        value={quickRefPhase}
-                        onChange={(e) => {
-                          const nextPhase = e.target
-                            .value as KurikulumMerdekaPhaseId;
-                          setQuickRefPhase(nextPhase);
-                          setQuickRefGrade(
-                            PHASE_GRADES_MAP[nextPhase][0].gradeLevel
-                          );
-                        }}
-                        className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                      >
-                        {KURIKULUM_MERDEKA_SD_PHASES.map((phase) => (
-                          <option key={phase.id} value={phase.id}>
-                            {phase.label}
-                          </option>
-                        ))}
-                      </select>
+                  {showQuickRef && (
+                    <div className="border-t border-[#DCEAF6] bg-white p-3 space-y-2.5">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="quick-ref-phase"
+                            className="block text-[11px] font-medium text-[#4B647D] mb-1"
+                          >
+                            1. Pilih Fase
+                          </label>
+                          <select
+                            id="quick-ref-phase"
+                            value={quickRefPhase}
+                            onChange={(e) => {
+                              const nextPhase = e.target
+                                .value as KurikulumMerdekaPhaseId;
+                              setQuickRefPhase(nextPhase);
+                              setQuickRefGrade(
+                                PHASE_GRADES_MAP[nextPhase][0].gradeLevel
+                              );
+                            }}
+                            className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                          >
+                            {KURIKULUM_MERDEKA_SD_PHASES.map((phase) => (
+                              <option key={phase.id} value={phase.id}>
+                                {phase.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="quick-ref-grade"
+                            className="block text-[11px] font-medium text-[#4B647D] mb-1"
+                          >
+                            2. Pilih Kelas
+                          </label>
+                          <select
+                            id="quick-ref-grade"
+                            value={resolvedQuickGrade}
+                            onChange={(e) => setQuickRefGrade(e.target.value)}
+                            className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                          >
+                            {phaseGradeOptions.map((g) => (
+                              <option key={g.gradeLevel} value={g.gradeLevel}>
+                                {g.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="quick-ref-subject"
+                          className="block text-[11px] font-medium text-[#4B647D] mb-1"
+                        >
+                          3. Mata Pelajaran
+                        </label>
+                        <select
+                          id="quick-ref-subject"
+                          value={quickRefSubject}
+                          onChange={(e) => setQuickRefSubject(e.target.value)}
+                          className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
+                        >
+                          {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
+                            <option key={subj.name} value={subj.name}>
+                              {subj.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex flex-col gap-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#0F2942] truncate">
+                            {selectedQuickPreset.title}
+                          </p>
+                          <p className="text-[11px] text-[#4B647D] truncate">
+                            {selectedQuickPreset.subject} · {selectedQuickPreset.gradeLevel}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChangeMateri({ ...selectedQuickPreset, attachment: null });
+                            setNewRombelSubject(selectedQuickPreset.subject);
+                            setNewRombelGrade(selectedQuickPreset.gradeLevel);
+                            setCustomSubjectMode(false);
+                            setShowQuickRef(false);
+                          }}
+                          className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                            isPresetActive
+                              ? 'bg-[#0D9488] text-white'
+                              : 'bg-[#1B4D8E] text-white hover:bg-[#163F75]'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{isPresetActive ? 'Sedang Dipakai' : 'Pakai Contoh'}</span>
+                        </button>
+                      </div>
                     </div>
-
-                    <div>
-                      <label
-                        htmlFor="quick-ref-grade"
-                        className="block text-[11px] font-medium text-[#4B647D] mb-1"
-                      >
-                        2. Pilih Kelas
-                      </label>
-                      <select
-                        id="quick-ref-grade"
-                        value={resolvedQuickGrade}
-                        onChange={(e) => setQuickRefGrade(e.target.value)}
-                        className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                      >
-                        {phaseGradeOptions.map((g) => (
-                          <option key={g.gradeLevel} value={g.gradeLevel}>
-                            {g.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="quick-ref-subject"
-                      className="block text-[11px] font-medium text-[#4B647D] mb-1"
-                    >
-                      3. Mata Pelajaran
-                    </label>
-                    <select
-                      id="quick-ref-subject"
-                      value={quickRefSubject}
-                      onChange={(e) => setQuickRefSubject(e.target.value)}
-                      className="w-full min-h-[38px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-2.5 py-1.5 text-xs font-medium text-[#0F2942] focus:border-[#1B4D8E] focus:bg-white focus:outline-none"
-                    >
-                      {KURIKULUM_MERDEKA_SD_SUBJECTS.map((subj) => (
-                        <option key={subj.name} value={subj.name}>
-                          {subj.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-col gap-2 rounded-xl border border-[#E5EFF8] bg-[#F8FBFE] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#0F2942] truncate">
-                        {selectedQuickPreset.title}
-                      </p>
-                      <p className="text-[11px] text-[#4B647D] truncate">
-                        {selectedQuickPreset.subject} · {selectedQuickPreset.gradeLevel}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChangeMateri({ ...selectedQuickPreset, attachment: null });
-                        setNewRombelSubject(selectedQuickPreset.subject);
-                        setNewRombelGrade(selectedQuickPreset.gradeLevel);
-                        setCustomSubjectMode(false);
-                      }}
-                      className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                        isPresetActive
-                          ? 'bg-[#0D9488] text-white'
-                          : 'bg-[#1B4D8E] text-white hover:bg-[#163F75]'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{isPresetActive ? 'Sedang Dipakai' : 'Pakai Contoh'}</span>
-                    </button>
-                  </div>
+                  )}
                 </div>
               );
             })()}
@@ -1907,10 +2112,22 @@ export function TeacherModeView({
                     type="text"
                     required
                     value={newRombelName}
-                    onChange={(e) => setNewRombelName(e.target.value)}
+                    onChange={(e) => {
+                      setNewRombelNameEditedManually(true);
+                      setNewRombelName(e.target.value);
+                    }}
                     placeholder="Contoh: 1 A atau Kelas V A"
                     className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                   />
+                  <p className="mt-1 text-[10px] leading-snug text-[#4B647D]">
+                    {isInisiator
+                      ? 'Akun Inisiator: bebas menentukan nama kelas/rombel.'
+                      : isSubjectAllClassesTeacher
+                      ? `Terisi otomatis sesuai Tingkat SD (${teacherRecord?.role === 'guru_pabp' ? 'Guru PABP' : 'Guru PJOK'} mengampu Kelas 1–6).`
+                      : assignedClassName
+                      ? `Terisi otomatis dari pendaftaran Inisiator (${assignedClassName}).`
+                      : 'Isi nama kelas/rombel sesuai kelas yang diampu.'}
+                  </p>
                 </div>
                 <div>
                   <label
@@ -2486,7 +2703,7 @@ export function TeacherModeView({
                                           <button
                                             type="button"
                                             onClick={() =>
-                                              handleUseRombelMaterialInEditor(mat)
+                                              handleUseRombelMaterialInEditor(rombel, mat)
                                             }
                                             className="min-h-[32px] rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer"
                                           >
@@ -2634,7 +2851,13 @@ export function TeacherModeView({
                             </div>
 
                             {/* Terbitkan Materi & Kelas ke Mode Siswa tanpa harus menunggu kuis */}
-                            {canManage && (
+                            {canManage && (() => {
+                              const isPublishedWithEdits =
+                                rombel.isPublished &&
+                                editedPublishedRombelIds.includes(rombel.id);
+                              const isPublishedAndLocked =
+                                rombel.isPublished && !isPublishedWithEdits;
+                              return (
                               <div className="flex flex-col gap-3 rounded-xl border border-[#BCE3E0] bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="min-w-0 space-y-0.5">
                                   <p className="text-xs font-bold text-[#0F2942]">
@@ -2645,8 +2868,10 @@ export function TeacherModeView({
                                       ? 'Terapkan minimal 1 materi dari Sumber Materi untuk menerbitkan kelas ini.'
                                       : rombel.students.length === 0
                                       ? 'Tambahkan minimal 1 nama siswa resmi di atas untuk menerbitkan kelas ini ke Mode Siswa.'
-                                      : rombel.isPublished
-                                      ? `Kelas ${rombel.name} sudah tampil di Mode Siswa bersama materi "${rombel.materialTitle}".`
+                                      : isPublishedWithEdits
+                                      ? `Ada perubahan elemen kelas atau materi pada ${rombel.name}. Klik "Terbitkan Pembaruan ke Kelas" untuk memperbarui tampilan siswa tanpa dobel materi.`
+                                      : isPublishedAndLocked
+                                      ? `Kelas ${rombel.name} dan materi "${rombel.materialTitle}" sudah diterbitkan 1 kali di Mode Siswa. Edit kelas atau materi terlebih dahulu bila ingin menerbitkan pembaruan.`
                                       : `Daftar siswa resmi siap (${rombel.students.length} siswa). Langsung terbitkan materi "${rombel.materialTitle}" ke kelas tanpa harus membuat kuis.`}
                                   </p>
                                 </div>
@@ -2669,27 +2894,37 @@ export function TeacherModeView({
                                     disabled={
                                       rombelBusy ||
                                       rombel.students.length === 0 ||
-                                      rombel.materials.length === 0
+                                      rombel.materials.length === 0 ||
+                                      isPublishedAndLocked
                                     }
                                     onClick={() =>
                                       void handleTogglePublishRombel(rombel, true)
                                     }
-                                    className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer transition-colors ${
-                                      rombel.isPublished
-                                        ? 'bg-[#1B4D8E] hover:bg-[#163E73]'
-                                        : 'bg-[#0D9488] hover:bg-[#0F766E]'
+                                    className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed transition-colors ${
+                                      isPublishedAndLocked
+                                        ? 'bg-[#94A3B8] opacity-80'
+                                        : isPublishedWithEdits
+                                        ? 'bg-[#1B4D8E] hover:bg-[#163E73] disabled:opacity-50 cursor-pointer'
+                                        : 'bg-[#0D9488] hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer'
                                     }`}
                                   >
-                                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                    {isPublishedAndLocked ? (
+                                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                    ) : (
+                                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                    )}
                                     <span>
-                                      {rombel.isPublished
-                                        ? 'Sudah Terbit di Kelas'
+                                      {isPublishedAndLocked
+                                        ? 'Sudah Diterbitkan'
+                                        : isPublishedWithEdits
+                                        ? 'Terbitkan Pembaruan ke Kelas'
                                         : 'Terbitkan ke Kelas'}
                                     </span>
                                   </button>
                                 </div>
                               </div>
-                            )}
+                              );
+                            })()}
                           </div>
                         )}
                       </article>
@@ -3158,7 +3393,11 @@ export function TeacherModeView({
         {/* Tab 2: Pembuat Kuis Bertahap, Bank Soal & Kuis Kelas */}
         {activeTab === 'kuis' && (
           <QuizTokenManager
-            materi={materi}
+            materi={
+              materi.content.trim().length >= 10 || materi.attachment
+                ? materi
+                : lastAppliedMateri || materi
+            }
             activeUserUid={activeUserUid}
             activeTeacherName={activeTeacherName}
             isInisiator={isInisiator}

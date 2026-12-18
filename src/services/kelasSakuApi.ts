@@ -237,30 +237,67 @@ export async function generateStructuredQuiz(payload: {
   materiAttachment?: MediaAttachment | null;
   questionType: QuizQuestionType;
   totalQuestions: number;
+  signal?: AbortSignal;
 }): Promise<QuizGenerationResult> {
-  const response = await fetch('/api/guru/kuis', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      materiGuru: payload.materiGuru,
-      materiTitle: payload.materiTitle,
-      materiAttachment: payload.materiAttachment
-        ? {
-            mimeType: payload.materiAttachment.mimeType,
-            data: payload.materiAttachment.data,
-          }
-        : undefined,
-      questionType: payload.questionType,
-      totalQuestions: payload.totalQuestions,
-    }),
-  });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 32000);
 
-  const data = await parseApiJson(
-    response,
-    'Gagal menyusun kuis bertahap.'
-  );
+  const forwardAbort = () => controller.abort();
+  payload.signal?.addEventListener('abort', forwardAbort, { once: true });
 
-  return data as unknown as QuizGenerationResult;
+  try {
+    const response = await fetch('/api/guru/kuis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        materiGuru: payload.materiGuru,
+        materiTitle: payload.materiTitle,
+        materiAttachment: payload.materiAttachment
+          ? {
+              mimeType: payload.materiAttachment.mimeType,
+              data: payload.materiAttachment.data,
+            }
+          : undefined,
+        questionType: payload.questionType,
+        totalQuestions: payload.totalQuestions,
+      }),
+    });
+
+    const data = await parseApiJson(
+      response,
+      'Gagal menyusun kuis bertahap.'
+    );
+
+    return data as unknown as QuizGenerationResult;
+  } catch (err) {
+    if (err instanceof KelasSakuApiError) {
+      throw err;
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      if (timedOut) {
+        throw new KelasSakuApiError(
+          'Pembuatan kuis melebihi batas waktu karena layanan AI sedang sibuk. Silakan coba klik Buat Kuis lagi.',
+          'REQUEST_TIMEOUT'
+        );
+      }
+      throw new KelasSakuApiError(
+        'Pembuatan kuis dibatalkan.',
+        'REQUEST_ABORTED'
+      );
+    }
+    throw new KelasSakuApiError(
+      'Koneksi terganggu saat membuat kuis. Periksa internet lalu coba lagi.',
+      'NETWORK_ERROR'
+    );
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    payload.signal?.removeEventListener('abort', forwardAbort);
+  }
 }
 
 export async function createExamAssignmentApi(
@@ -271,7 +308,7 @@ export async function createExamAssignmentApi(
     singleAttempt: boolean;
     active: boolean;
   }
-): Promise<{ assignment: Record<string, unknown> }> {
+): Promise<{ assignment: Record<string, unknown>; updatedExisting?: boolean }> {
   const response = await fetch('/api/guru/assignments', {
     method: 'POST',
     headers: {
@@ -282,7 +319,7 @@ export async function createExamAssignmentApi(
   });
 
   const data = await parseApiJson(response, 'Gagal menerbitkan kuis ke kelas.');
-  return data as { assignment: Record<string, unknown> };
+  return data as { assignment: Record<string, unknown>; updatedExisting?: boolean };
 }
 
 export async function updateExamAssignmentApi(

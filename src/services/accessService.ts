@@ -1112,8 +1112,15 @@ export async function updateRombelMaterial(
     ownerUid?: string;
     authorName?: string;
     knownMaterials?: RombelMaterialEntry[];
+    replaceMaterialId?: string;
+    isInisiator?: boolean;
   }
-): Promise<{ addedNewEntry: boolean; newMaterialId?: string }> {
+): Promise<{
+  addedNewEntry: boolean;
+  replacedExisting: boolean;
+  replacedMaterialId?: string;
+  newMaterialId?: string;
+}> {
   const path = `rombels/${rombelId}`;
   const norm = (v?: string) => (v || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const cleanTitle = payload.materialTitle.trim().slice(0, 140);
@@ -1122,34 +1129,42 @@ export async function updateRombelMaterial(
   const cleanGrade = payload.gradeLevel.trim().slice(0, 40);
 
   try {
-    let alreadyExists = false;
+    const entryOwnerUid = payload.ownerUid || auth.currentUser?.uid;
+    let sourceMaterials: Array<{
+      id: string;
+      ownerUid?: string;
+      title?: string;
+      content?: string;
+      subject?: string;
+      gradeLevel?: string;
+      isLegacyFallback?: boolean;
+    }> = [];
+
     if (Array.isArray(payload.knownMaterials)) {
-      alreadyExists = payload.knownMaterials.some(
-        (m) =>
-          !m.isLegacyFallback &&
-          norm(m.title) === norm(cleanTitle) &&
-          norm(m.content) === norm(cleanContent) &&
-          norm(m.subject) === norm(cleanSubject) &&
-          norm(m.gradeLevel) === norm(cleanGrade)
-      );
+      sourceMaterials = payload.knownMaterials;
     } else {
       const matPath = `rombels/${rombelId}/materials`;
       const existingSnap = await getDocs(query(collection(db, matPath), limit(40)));
-      alreadyExists = existingSnap.docs.some((d) => {
+      sourceMaterials = existingSnap.docs.map((d) => {
         const m = d.data() as {
+          ownerUid?: string;
           title?: string;
           content?: string;
           subject?: string;
           gradeLevel?: string;
         };
-        return (
-          norm(m.title) === norm(cleanTitle) &&
-          norm(m.content) === norm(cleanContent) &&
-          norm(m.subject) === norm(cleanSubject) &&
-          norm(m.gradeLevel) === norm(cleanGrade)
-        );
+        return { id: d.id, ...m };
       });
     }
+
+    const exactDuplicate = sourceMaterials.find(
+      (m) =>
+        !m.isLegacyFallback &&
+        norm(m.title) === norm(cleanTitle) &&
+        norm(m.content) === norm(cleanContent) &&
+        norm(m.subject) === norm(cleanSubject) &&
+        norm(m.gradeLevel) === norm(cleanGrade)
+    );
 
     const updateBody: Record<string, unknown> = {
       gradeLevel: cleanGrade,
@@ -1165,8 +1180,33 @@ export async function updateRombelMaterial(
       updateBody.schoolName = payload.schoolName.trim().slice(0, 100);
     }
 
-    const entryOwnerUid = payload.ownerUid || auth.currentUser?.uid;
-    if (!alreadyExists && entryOwnerUid) {
+    if (exactDuplicate) {
+      await updateDoc(doc(db, 'rombels', rombelId), updateBody);
+      return { addedNewEntry: false, replacedExisting: false };
+    }
+
+    // Cari materi lama yang sedang diedit (dari "Pakai ke Editor" atau judul+mapel+kelas sama milik guru yang sama)
+    const explicitTarget = payload.replaceMaterialId
+      ? sourceMaterials.find(
+          (m) =>
+            m.id === payload.replaceMaterialId &&
+            !m.isLegacyFallback &&
+            (payload.isInisiator || !m.ownerUid || m.ownerUid === entryOwnerUid)
+        )
+      : undefined;
+
+    const sameKeyTarget = sourceMaterials.find(
+      (m) =>
+        !m.isLegacyFallback &&
+        norm(m.title) === norm(cleanTitle) &&
+        norm(m.subject) === norm(cleanSubject) &&
+        norm(m.gradeLevel) === norm(cleanGrade) &&
+        (payload.isInisiator || (entryOwnerUid && m.ownerUid === entryOwnerUid))
+    );
+
+    const targetToReplace = explicitTarget || sameKeyTarget;
+
+    if (targetToReplace && entryOwnerUid) {
       const [, newMaterialId] = await Promise.all([
         updateDoc(doc(db, 'rombels', rombelId), updateBody),
         addRombelMaterialEntry({
@@ -1183,11 +1223,42 @@ export async function updateRombelMaterial(
           content: cleanContent,
         }),
       ]);
-      return { addedNewEntry: true, newMaterialId };
+      // Hapus entri lama setelah versi baru tersimpan agar tidak ada dobel materi pada siswa
+      try {
+        await deleteRombelMaterialEntry(rombelId, targetToReplace.id);
+      } catch {
+        // Jika penghapusan entri lama gagal karena izin, jangan menggagalkan penyimpanan materi baru
+      }
+      return {
+        addedNewEntry: false,
+        replacedExisting: true,
+        replacedMaterialId: targetToReplace.id,
+        newMaterialId,
+      };
+    }
+
+    if (entryOwnerUid) {
+      const [, newMaterialId] = await Promise.all([
+        updateDoc(doc(db, 'rombels', rombelId), updateBody),
+        addRombelMaterialEntry({
+          rombelId,
+          ownerUid: entryOwnerUid,
+          authorName:
+            payload.authorName ||
+            auth.currentUser?.displayName ||
+            auth.currentUser?.email ||
+            'Guru SD',
+          title: cleanTitle,
+          subject: cleanSubject,
+          gradeLevel: cleanGrade,
+          content: cleanContent,
+        }),
+      ]);
+      return { addedNewEntry: true, replacedExisting: false, newMaterialId };
     }
 
     await updateDoc(doc(db, 'rombels', rombelId), updateBody);
-    return { addedNewEntry: false };
+    return { addedNewEntry: false, replacedExisting: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
