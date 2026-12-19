@@ -59,6 +59,7 @@ interface QuizTokenManagerProps {
   onConsumePendingEditQuiz?: () => void;
   onRequestEditQuiz?: (quiz: SavedQuiz) => void;
   onGoToArchive?: () => void;
+  onGoToCreateQuiz?: () => void;
 }
 
 type QuizSubTab = 'editor' | 'bank' | 'assignments' | 'grades';
@@ -143,6 +144,7 @@ export function QuizTokenManager({
   onConsumePendingEditQuiz,
   onRequestEditQuiz,
   onGoToArchive,
+  onGoToCreateQuiz,
 }: QuizTokenManagerProps) {
   const [subTab, setSubTab] = useState<QuizSubTab>(
     viewScope === 'archive' ? 'bank' : 'editor'
@@ -154,6 +156,7 @@ export function QuizTokenManager({
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [genElapsedSec, setGenElapsedSec] = useState(0);
   const quizAbortRef = useRef<AbortController | null>(null);
+  const assignFormRef = useRef<HTMLFormElement | null>(null);
 
   // Editable quiz draft / bank state
   const [editingQuizId, setEditingQuizId] = useState<string | undefined>(undefined);
@@ -205,7 +208,14 @@ export function QuizTokenManager({
       setSubmissions(subs);
 
       if (quizzes.length > 0 && !selectedQuizIdForAssign) {
-        setSelectedQuizIdForAssign(quizzes[0].id);
+        if (viewScope === 'create') {
+          const firstDraft = quizzes.find(
+            (q) => !publishedList.some((a) => a.quizId === q.id)
+          );
+          setSelectedQuizIdForAssign(firstDraft?.id || '');
+        } else {
+          setSelectedQuizIdForAssign(quizzes[0].id);
+        }
       }
     } catch {
       // Abaikan jika koleksi belum memiliki data
@@ -230,6 +240,33 @@ export function QuizTokenManager({
       setSelectedRombelIdForAssign(visibleRombels[0].id);
     }
   }, [visibleRombels, selectedRombelIdForAssign]);
+
+  const draftQuizzes = savedQuizzes.filter(
+    (q) => !assignments.some((a) => a.quizId === q.id)
+  );
+  const publishedQuizzes = savedQuizzes.filter((q) =>
+    assignments.some((a) => a.quizId === q.id)
+  );
+  const displayedQuizzes =
+    viewScope === 'create'
+      ? draftQuizzes
+      : viewScope === 'archive'
+      ? publishedQuizzes
+      : savedQuizzes;
+
+  const editingPublishedQuizForAssign =
+    viewScope === 'create' &&
+    editingQuizId &&
+    publishedQuizzes.some((q) => q.id === editingQuizId)
+      ? publishedQuizzes.find((q) => q.id === editingQuizId) || null
+      : null;
+
+  const selectableQuizzesForAssign =
+    viewScope === 'create'
+      ? editingPublishedQuizForAssign
+        ? [editingPublishedQuizForAssign, ...draftQuizzes]
+        : draftQuizzes
+      : savedQuizzes;
 
   const existingAssignmentForSelection =
     selectedQuizIdForAssign && selectedRombelIdForAssign
@@ -529,8 +566,8 @@ export function QuizTokenManager({
       }
       setQuizNotice(
         isAlreadyPublished
-          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Buka menu 4. Arsip untuk menerbitkan pembaruan ke kelas tanpa menduplikasi kuis.`
-          : `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Kelola & terbitkan kuis melalui menu 4. Arsip.`
+          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Klik "Terbitkan Pembaruan ke Kelas" di bawah agar kuis di 4. Arsip ikut diperbarui.`
+          : `Draf kuis "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Pilih kelas & klik "Terbitkan Kuis ke Kelas" di bawah agar masuk ke 4. Arsip.`
       );
     } catch (err) {
       setQuizError(
@@ -543,6 +580,7 @@ export function QuizTokenManager({
 
   const handleLoadQuizToEditor = (quiz: SavedQuiz) => {
     setEditingQuizId(quiz.id);
+    setSelectedQuizIdForAssign(quiz.id);
     setQuizTitle(quiz.title);
     setQuizSourceType(quiz.sourceType);
     setDraftQuestions(
@@ -584,7 +622,14 @@ export function QuizTokenManager({
       setSavedQuizzes((prev) => {
         const remaining = prev.filter((item) => item.id !== quiz.id);
         if (selectedQuizIdForAssign === quiz.id) {
-          setSelectedQuizIdForAssign(remaining[0]?.id || '');
+          if (viewScope === 'create') {
+            const nextDraft = remaining.find(
+              (item) => !assignments.some((a) => a.quizId === item.id)
+            );
+            setSelectedQuizIdForAssign(nextDraft?.id || '');
+          } else {
+            setSelectedQuizIdForAssign(remaining[0]?.id || '');
+          }
         }
         return remaining;
       });
@@ -743,10 +788,21 @@ export function QuizTokenManager({
         ...prev.filter((a) => a.assignmentId !== createdAssignment.assignmentId),
       ]);
       setDirtyQuizIds((prev) => prev.filter((id) => id !== selectedQuizIdForAssign));
+      if (viewScope === 'create') {
+        const nextDraft = savedQuizzes.find(
+          (q) =>
+            q.id !== selectedQuizIdForAssign &&
+            !assignments.some((a) => a.quizId === q.id)
+        );
+        setSelectedQuizIdForAssign(nextDraft?.id || '');
+        if (editingQuizId === selectedQuizIdForAssign) {
+          setEditingQuizId(undefined);
+        }
+      }
       setAssignNotice(
         res.updatedExisting
           ? `Pembaruan kuis berhasil disinkronkan ke ${rombelLabel} (tidak terjadi dobel kuis di Mode Siswa).`
-          : `Kuis berhasil diterbitkan untuk ${rombelLabel} (validasi nama resmi otomatis aktif).`
+          : `Kuis berhasil diterbitkan untuk ${rombelLabel} dan kini masuk ke menu 4. Arsip.`
       );
     } catch (err) {
       setAssignError(
@@ -955,10 +1011,10 @@ export function QuizTokenManager({
               }`}
             >
               <FilePlus2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate sm:hidden">Bank ({savedQuizzes.length})</span>
+              <span className="truncate sm:hidden">Bank ({displayedQuizzes.length})</span>
               <span className="hidden sm:inline">
                 {viewScope === 'archive'
-                  ? `Bank Soal (${savedQuizzes.length})`
+                  ? `Bank Soal Terbit (${publishedQuizzes.length})`
                   : `Susun & Bank Soal (${savedQuizzes.length})`}
               </span>
             </button>
@@ -1003,7 +1059,7 @@ export function QuizTokenManager({
       {viewScope === 'create' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2.5 text-xs text-[#312E81]">
           <span>
-            Menu ini khusus membuat <strong>kuis baru</strong>. Bank soal, kuis terbit, dan nilai siswa tersimpan di menu <strong>4. Arsip</strong>.
+            Susun soal, simpan draf, dan terbitkan kuis ke kelas di sini. Kuis yang sudah <strong>diterbitkan ({assignments.length})</strong> &amp; nilai siswa otomatis pindah ke <strong>4. Arsip</strong>.
           </span>
           {onGoToArchive && (
             <button
@@ -1011,7 +1067,7 @@ export function QuizTokenManager({
               onClick={onGoToArchive}
               className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#A5B4FC] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3730A3] hover:bg-[#E0E7FF] cursor-pointer"
             >
-              <span>Buka Arsip Kuis</span>
+              <span>Buka Arsip Kuis ({assignments.length})</span>
             </button>
           )}
         </div>
@@ -1141,15 +1197,6 @@ export function QuizTokenManager({
           {quizNotice && (
             <div className="flex flex-col gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3.5 text-xs font-medium text-[#0F766E] sm:flex-row sm:items-center sm:justify-between">
               <span>{quizNotice}</span>
-              {viewScope === 'create' && onGoToArchive && (
-                <button
-                  type="button"
-                  onClick={onGoToArchive}
-                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
-                >
-                  Lihat di 4. Arsip
-                </button>
-              )}
             </div>
           )}
 
@@ -1456,8 +1503,11 @@ export function QuizTokenManager({
         </div>
       )}
 
-      {/* Daftar Bank Soal Tersimpan (khusus menu Arsip / Mode Gabungan) */}
-      {(viewScope === 'archive' ? subTab === 'bank' || subTab === 'editor' : viewScope === 'all' && subTab === 'editor') && (
+      {/* Daftar Bank Soal: Draf belum terbit (di 3. Buat Kuis) & Terbit (di 4. Arsip) */}
+      {(viewScope === 'create' ||
+        (viewScope === 'archive'
+          ? subTab === 'bank' || subTab === 'editor'
+          : viewScope === 'all' && subTab === 'editor')) && (
         <div className="space-y-3">
           {viewScope === 'archive' && quizError && (
             <div
@@ -1472,26 +1522,62 @@ export function QuizTokenManager({
               {quizNotice}
             </div>
           )}
-          <div className={viewScope === 'all' ? 'space-y-3 border-t border-[#D8E6F3] pt-4' : 'space-y-3'}>
-            <div className="flex items-center justify-between gap-2">
+          <div className={viewScope !== 'archive' ? 'space-y-3 border-t border-[#D8E6F3] pt-4' : 'space-y-3'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                  Bank Soal Tersimpan ({savedQuizzes.length})
+                  {viewScope === 'create'
+                    ? `Draf Kuis Belum Terbit (${displayedQuizzes.length})`
+                    : viewScope === 'archive'
+                    ? `Bank Soal Terbit (${displayedQuizzes.length})`
+                    : `Bank Soal Tersimpan (${displayedQuizzes.length})`}
                 </h3>
                 <p className="text-xs text-[#4B647D]">
-                  Kunci jawaban tersimpan aman dan tidak pernah dikirim ke siswa sebelum submit.
+                  {viewScope === 'create'
+                    ? 'Pilih "Terbitkan ke Kelas" agar kuis tampil di Mode Siswa dan pindah ke menu 4. Arsip.'
+                    : 'Kunci jawaban tersimpan aman dan tidak pernah dikirim ke siswa sebelum submit.'}
                 </p>
               </div>
+              {viewScope === 'archive' && onGoToCreateQuiz && (
+                <button
+                  type="button"
+                  onClick={onGoToCreateQuiz}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730A3] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Buat Kuis Baru</span>
+                </button>
+              )}
             </div>
 
-            {savedQuizzes.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
-                Belum ada bank soal tersimpan. Buat soal dari materi atau susun soal manual di atas lalu
-                klik <strong>Simpan ke Bank Soal</strong>.
-              </p>
+            {displayedQuizzes.length === 0 ? (
+              <div className="flex flex-col gap-2.5 rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D] sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  {viewScope === 'create' ? (
+                    <>
+                      Belum ada draf kuis yang belum diterbitkan. Susun soal di atas lalu klik{' '}
+                      <strong>Simpan ke Bank Soal</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Belum ada bank soal yang diterbitkan ke kelas. Buat dan terbitkan kuis melalui menu{' '}
+                      <strong>3. Buat Kuis</strong>.
+                    </>
+                  )}
+                </span>
+                {viewScope === 'archive' && onGoToCreateQuiz && (
+                  <button
+                    type="button"
+                    onClick={onGoToCreateQuiz}
+                    className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#4338CA] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#3730A3] cursor-pointer"
+                  >
+                    Buka 3. Buat Kuis
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="space-y-2.5">
-                {savedQuizzes.map((quiz) => {
+                {displayedQuizzes.map((quiz) => {
                   const publishedCount = assignments.filter(
                     (a) => a.quizId === quiz.id
                   ).length;
@@ -1517,7 +1603,7 @@ export function QuizTokenManager({
                         <span className="rounded-md bg-white border border-[#CFE2F3] px-2 py-0.5 text-[11px] font-semibold text-[#1B4D8E]">
                           {quiz.sourceType === 'materi_ai' ? 'AI Materi' : 'Manual'}
                         </span>
-                        {publishedCount > 0 && (
+                        {publishedCount > 0 ? (
                           <span
                             className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                               quizHasPendingEdits
@@ -1528,6 +1614,10 @@ export function QuizTokenManager({
                             {quizHasPendingEdits
                               ? 'Perubahan belum terbit'
                               : `Terbit di ${publishedCount} kelas`}
+                          </span>
+                        ) : (
+                          <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-semibold text-[#92400E]">
+                            Draf
                           </span>
                         )}
                       </div>
@@ -1557,7 +1647,14 @@ export function QuizTokenManager({
                         type="button"
                         onClick={() => {
                           setSelectedQuizIdForAssign(quiz.id);
-                          setSubTab('assignments');
+                          if (viewScope === 'create') {
+                            assignFormRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'center',
+                            });
+                          } else {
+                            setSubTab('assignments');
+                          }
                         }}
                         className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer ${
                           publishedCount > 0 && !quizHasPendingEdits
@@ -1602,10 +1699,11 @@ export function QuizTokenManager({
         </div>
       )}
 
-      {viewScope !== 'create' && subTab === 'assignments' && (
-        <div className="space-y-5">
-          {/* Form Penerbitan Kuis ke Kelas (Tanpa Kode Token) */}
+      {/* Form Penerbitan Kuis ke Kelas (di 3. Buat Kuis / Mode Gabungan) */}
+      {(viewScope === 'create' || (viewScope === 'all' && subTab === 'assignments')) && (
+        <div className="space-y-4 border-t border-[#D8E6F3] pt-4">
           <form
+            ref={assignFormRef}
             onSubmit={handlePublishAssignment}
             className="space-y-3 rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] p-4"
           >
@@ -1615,7 +1713,8 @@ export function QuizTokenManager({
               </h3>
               <p className="text-xs text-[#4B647D]">
                 Siswa masuk langsung memilih kelasnya dan mengetik nama lengkap sesuai daftar
-                siswa resmi (whitelist) rombel tanpa perlu kode token.
+                siswa resmi (whitelist) rombel tanpa perlu kode token. Setelah diterbitkan, kuis
+                masuk ke <strong>4. Arsip</strong>.
               </p>
             </div>
 
@@ -1633,11 +1732,12 @@ export function QuizTokenManager({
                   onChange={(e) => setSelectedQuizIdForAssign(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
                 >
-                  {savedQuizzes.length === 0 ? (
-                    <option value="">Belum ada Bank Soal tersimpan</option>
+                  {selectableQuizzesForAssign.length === 0 ? (
+                    <option value="">Belum ada draf kuis siap terbit</option>
                   ) : (
-                    savedQuizzes.map((q) => (
+                    selectableQuizzesForAssign.map((q) => (
                       <option key={q.id} value={q.id}>
+                        {editingPublishedQuizForAssign?.id === q.id ? '[Edit Terbit] ' : ''}
                         {q.title} ({q.questions.length} soal · Maks {q.totalMaxScore})
                       </option>
                     ))
@@ -1663,7 +1763,8 @@ export function QuizTokenManager({
                   ) : (
                     visibleRombels.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.name} ({r.students.length} siswa terdaftar)
+                        {r.name}
+                        {!r.isPublished ? ' [Draf]' : ''} ({r.students.length} siswa terdaftar)
                       </option>
                     ))
                   )}
@@ -1732,7 +1833,7 @@ export function QuizTokenManager({
                 type="submit"
                 disabled={
                   assignBusy ||
-                  savedQuizzes.length === 0 ||
+                  selectableQuizzesForAssign.length === 0 ||
                   visibleRombels.length === 0 ||
                   isSelectedQuizLocked
                 }
@@ -1772,12 +1873,40 @@ export function QuizTokenManager({
           )}
 
           {assignNotice && (
+            <div className="flex flex-col gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3.5 text-xs font-medium text-[#0F766E] sm:flex-row sm:items-center sm:justify-between">
+              <span>{assignNotice}</span>
+              {viewScope === 'create' && onGoToArchive && (
+                <button
+                  type="button"
+                  onClick={onGoToArchive}
+                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
+                >
+                  Lihat di 4. Arsip
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Daftar Kuis Kelas Aktif & Nonaktif (di 4. Arsip -> Kuis & Nilai -> Kuis) */}
+      {viewScope !== 'create' && subTab === 'assignments' && (
+        <div className="space-y-4">
+          {assignError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]"
+            >
+              {assignError}
+            </div>
+          )}
+
+          {assignNotice && (
             <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3.5 text-xs font-medium text-[#0F766E]">
               {assignNotice}
             </div>
           )}
 
-          {/* Daftar Kuis Kelas Aktif & Nonaktif */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold text-[#0F2942]">
@@ -1794,10 +1923,21 @@ export function QuizTokenManager({
             </div>
 
             {assignments.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
-                Belum ada kuis yang diterbitkan ke kelas. Pilih Bank Soal dan Rombel di atas lalu
-                klik <strong>Terbitkan Kuis ke Kelas</strong>.
-              </p>
+              <div className="flex flex-col gap-2.5 rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D] sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  Belum ada kuis yang diterbitkan ke kelas. Buat dan terbitkan kuis melalui menu{' '}
+                  <strong>3. Buat Kuis</strong>.
+                </span>
+                {onGoToCreateQuiz && (
+                  <button
+                    type="button"
+                    onClick={onGoToCreateQuiz}
+                    className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#4338CA] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#3730A3] cursor-pointer"
+                  >
+                    Buka 3. Buat Kuis
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="space-y-3">
                 {assignments.map((item) => {

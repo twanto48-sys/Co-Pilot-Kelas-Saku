@@ -165,6 +165,9 @@ export function TeacherModeView({
           (activeUserUid && r.ownerUid === activeUserUid)
       );
 
+  const draftRombels = visibleRombels.filter((r) => !r.isPublished);
+  const publishedRombels = visibleRombels.filter((r) => r.isPublished);
+
   // Rombel & Student Roster state
   const [selectedRombelId, setSelectedRombelId] = useState<string>('');
   const [expandedRombelId, setExpandedRombelId] = useState<string | null>(null);
@@ -924,7 +927,9 @@ export function TeacherModeView({
       setSelectedRombelId(createdId);
       setExpandedRombelId(createdId);
       resetTeacherMateriEditor();
-      setRombelNotice(`Kelas "${cleanName}" berhasil dibuat & materi diterapkan. Kolom materi di Sumber Materi sudah dikosongkan kembali. Tambahkan nama siswa lalu terbitkan.`);
+      setRombelNotice(
+        `Kelas "${cleanName}" berhasil dibuat & materi diterapkan. Tambahkan nama siswa di bawah lalu klik "Terbitkan ke Kelas" agar tampil di Mode Siswa dan masuk ke 4. Arsip.`
+      );
     } catch {
       setRombelError('Gagal membuat kelas/rombel baru. Periksa panjang teks dan coba lagi.');
     } finally {
@@ -1184,8 +1189,8 @@ export function TeacherModeView({
         nextPublished
           ? isRepublishUpdate
             ? `Pembaruan kelas & materi "${rombel.name}" berhasil diterbitkan ulang ke Mode Siswa (tanpa dobel materi).`
-            : `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa (tanpa harus menunggu pembuatan kuis).`
-          : `Kelas "${rombel.name}" ditarik menjadi draf dan disembunyikan dari Mode Siswa.`
+            : `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa dan kini masuk ke menu 4. Arsip.`
+          : `Kelas "${rombel.name}" dikembalikan menjadi draf di menu 2. Buat Kelas dan disembunyikan dari Mode Siswa.`
       );
     } catch {
       setRombelError('Gagal memperbarui status penerbitan kelas.');
@@ -2601,22 +2606,24 @@ export function TeacherModeView({
             {rombelNotice && (
               <div className="flex flex-col gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E] sm:flex-row sm:items-center sm:justify-between">
                 <span>{rombelNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setArchiveSection('kelas');
-                    handleSelectMenu('arsip');
-                  }}
-                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
-                >
-                  Lihat di 4. Arsip
-                </button>
+                {rombelNotice.includes('berhasil diterbitkan') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArchiveSection('kelas');
+                      handleSelectMenu('arsip');
+                    }}
+                    className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
+                  >
+                    Lihat di 4. Arsip
+                  </button>
+                )}
               </div>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/80 px-3.5 py-2.5 text-xs text-[#115E59]">
               <span>
-                Menu ini khusus membuat <strong>kelas baru</strong>. Kelas yang sudah dibuat ({visibleRombels.length}) &amp; penerbitan materinya dikelola di menu <strong>4. Arsip → Kelas</strong>.
+                Buat kelas, tambahkan nama siswa, dan terbitkan di sini. Kelas yang sudah <strong>diterbitkan ({publishedRombels.length})</strong> otomatis pindah ke <strong>4. Arsip → Kelas</strong>.
               </span>
               <button
                 type="button"
@@ -2626,7 +2633,7 @@ export function TeacherModeView({
                 }}
                 className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#5EEAD4] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F766E] hover:bg-[#CCFBF1]/60 cursor-pointer"
               >
-                <span>Buka Arsip Kelas</span>
+                <span>Buka Arsip Kelas ({publishedRombels.length})</span>
               </button>
             </div>
           </div>
@@ -2658,7 +2665,7 @@ export function TeacherModeView({
                 }`}
               >
                 <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Kelas ({visibleRombels.length})</span>
+                <span className="truncate">Kelas ({publishedRombels.length})</span>
               </button>
               <button
                 type="button"
@@ -2795,10 +2802,13 @@ export function TeacherModeView({
           </div>
         )}
 
-        {/* Arsip -> Daftar Kelas / Rombel Tersedia */}
-        {activeTab === 'arsip' && archiveSection === 'kelas' && (
-          <div className="p-3.5 sm:p-5 space-y-4">
-            {rombelError && (
+        {/* Daftar Kelas Draf (di 2. Buat Kelas) & Kelas Diterbitkan (di 4. Arsip -> Kelas) */}
+        {(activeTab === 'rombel' || (activeTab === 'arsip' && archiveSection === 'kelas')) && (() => {
+          const isDraftMode = activeTab === 'rombel';
+          const displayedRombels = isDraftMode ? draftRombels : publishedRombels;
+          return (
+          <div className={isDraftMode ? 'px-3.5 pb-4 sm:px-5 sm:pb-5 space-y-4' : 'p-3.5 sm:p-5 space-y-4'}>
+            {!isDraftMode && rombelError && (
               <div
                 role="alert"
                 className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]"
@@ -2806,9 +2816,18 @@ export function TeacherModeView({
                 {rombelError}
               </div>
             )}
-            {rombelNotice && (
-              <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E]">
-                {rombelNotice}
+            {!isDraftMode && rombelNotice && (
+              <div className="flex flex-col gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E] sm:flex-row sm:items-center sm:justify-between">
+                <span>{rombelNotice}</span>
+                {rombelNotice.includes('dikembalikan menjadi draf') && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectMenu('rombel')}
+                    className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#0F766E] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#0D9488] cursor-pointer"
+                  >
+                    Buka 2. Buat Kelas
+                  </button>
+                )}
               </div>
             )}
             {/* Daftar Rombel Tersedia: Kelola Rombel, Riwayat Materi, Daftar Siswa, & Hapus langsung di masing-masing kelas */}
@@ -2816,15 +2835,20 @@ export function TeacherModeView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                    Daftar Kelas / Rombel ({visibleRombels.length})
+                    {isDraftMode
+                      ? `Draf Kelas — Tambahkan Siswa & Terbitkan (${displayedRombels.length})`
+                      : `Kelas Diterbitkan (${displayedRombels.length})`}
                   </h3>
                   <p className="text-[11px] text-[#4B647D]">
-                    Klik kelas untuk membuka kelola rombel, riwayat materi, dan daftar siswa.
+                    {isDraftMode
+                      ? 'Klik kelas draf untuk menambahkan daftar siswa resmi, lalu klik "Terbitkan ke Kelas" agar tampil di Mode Siswa dan pindah ke 4. Arsip.'
+                      : 'Kelas berikut sudah diterbitkan ke Ruang Belajar Siswa. Klik kelas untuk mengelola siswa, riwayat materi, atau mengembalikannya ke draf.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {(isSubjectAllClassesTeacher || isInisiator) &&
-                    visibleRombels.filter((r) => canManageRombel(r)).length > 1 && (
+                  {!isDraftMode &&
+                    (isSubjectAllClassesTeacher || isInisiator) &&
+                    displayedRombels.filter((r) => canManageRombel(r)).length > 1 && (
                       <button
                         type="button"
                         disabled={rombelBusy}
@@ -2838,10 +2862,15 @@ export function TeacherModeView({
                         )}
                         <span>
                           Terapkan Materi ke Semua Kelas (
-                          {visibleRombels.filter((r) => canManageRombel(r)).length})
+                          {displayedRombels.filter((r) => canManageRombel(r)).length})
                         </span>
                       </button>
                     )}
+                  {isDraftMode && (
+                    <span className="inline-flex items-center rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-[11px] font-semibold text-[#92400E]">
+                      Belum terbit
+                    </span>
+                  )}
                   {isLoadingRombels && (
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#4B647D]">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
@@ -2851,17 +2880,26 @@ export function TeacherModeView({
                 </div>
               </div>
 
-              {visibleRombels.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
-                  {isInisiator
-                    ? 'Belum ada kelas/rombel terdaftar. Daftarkan akun Guru SD beserta kelasnya di menu Pengaturan Akses atau buat kelas secara manual di formulir di atas.'
-                    : isSubjectAllClassesTeacher
-                    ? 'Belum ada kelas di sekolah Anda. Buat kelas 1–6 di formulir di atas atau minta Inisiator mendaftarkan kelas sekolah terlebih dahulu.'
-                    : 'Kelas untuk akun Anda belum tersedia. Pastikan kelas Anda sudah didaftarkan oleh Inisiator atau buat kelas di formulir di atas.'}
+              {displayedRombels.length === 0 ? (
+                <div className="flex flex-col gap-2.5 rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-4 text-xs text-[#4B647D] sm:flex-row sm:items-center sm:justify-between">
+                  <span>
+                    {isDraftMode
+                      ? 'Belum ada kelas draf. Buat kelas baru melalui formulir di atas, lalu tambahkan siswa dan terbitkan.'
+                      : 'Belum ada kelas yang diterbitkan. Buat kelas, tambahkan siswa, dan terbitkan di menu 2. Buat Kelas.'}
+                  </span>
+                  {!isDraftMode && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectMenu('rombel')}
+                      className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0D9488] cursor-pointer"
+                    >
+                      Buka 2. Buat Kelas
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {visibleRombels.map((rombel) => {
+                  {displayedRombels.map((rombel) => {
                     const isExpanded = expandedRombelId === rombel.id;
                     const canManage = canManageRombel(rombel);
                     const isOwn =
@@ -3533,7 +3571,8 @@ export function TeacherModeView({
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Tab 1: Analisis Miskonsepsi (Terisolasi Per Kelas Guru) */}
         {activeTab === 'miskonsepsi' && (() => {
@@ -3989,7 +4028,7 @@ export function TeacherModeView({
           );
         })()}
 
-        {/* Tab 3: Buat Kuis Baru (hanya penyusunan kuis baru; Bank Soal, Kuis Kelas & Nilai berada di 4. Arsip) */}
+        {/* Tab 3: Buat Kuis Baru (susun soal, draf belum terbit, hingga penerbitan ke kelas) */}
         {activeTab === 'kuis' && (
           <QuizTokenManager
             materi={
@@ -4011,7 +4050,7 @@ export function TeacherModeView({
           />
         )}
 
-        {/* Tab 4: Arsip -> Kuis & Nilai (Bank Soal, Daftar Kuis per Kelas, dan Rekap Nilai) */}
+        {/* Tab 4: Arsip -> Kuis & Nilai (Bank Soal Terbit, Daftar Kuis per Kelas, dan Rekap Nilai) */}
         {activeTab === 'arsip' && archiveSection === 'kuis' && (
           <QuizTokenManager
             materi={
@@ -4028,6 +4067,7 @@ export function TeacherModeView({
               setPendingEditQuiz(quiz);
               handleSelectMenu('kuis');
             }}
+            onGoToCreateQuiz={() => handleSelectMenu('kuis')}
           />
         )}
           </div>
