@@ -3,12 +3,12 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
+  BookOpen,
   Info,
   Loader2,
   Lock,
   LogIn,
   Settings,
-  Sparkles,
 } from 'lucide-react';
 import studentHeroSd from './assets/images/student_hero_sd_1797617448900.jpg';
 import { HeaderBar } from './components/HeaderBar';
@@ -523,11 +523,10 @@ export default function App() {
                 </div>
 
                 <div className="relative z-10 flex min-h-[112px] sm:min-h-[136px] flex-col justify-center px-4 py-4 pr-[124px] sm:px-7 sm:py-5 sm:pr-[245px]">
-                  <h1 className="flex items-center gap-2 font-display text-lg font-extrabold tracking-tight text-[#0F2942] sm:text-[28px] sm:leading-tight text-balance">
-                    <Sparkles
-                      className="h-5 w-5 sm:h-6 sm:w-6 shrink-0 text-[#F59E0B]"
-                      aria-hidden="true"
-                    />
+                  <h1 className="flex items-center gap-2 sm:gap-2.5 font-display text-lg font-extrabold tracking-tight text-[#0F2942] sm:text-[28px] sm:leading-tight text-balance">
+                    <span className="inline-flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#0EA5E9] text-white shadow-[0_4px_10px_-3px_rgba(37,99,235,0.5)]">
+                      <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                    </span>
                     <span>Ruang Belajar Siswa SD</span>
                   </h1>
                   {confirmedStudentName &&

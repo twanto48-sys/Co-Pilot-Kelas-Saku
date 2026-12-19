@@ -54,9 +54,14 @@ interface QuizTokenManagerProps {
   activeTeacherName?: string;
   isInisiator: boolean;
   visibleRombels: Rombel[];
+  viewScope?: 'all' | 'create' | 'archive';
+  pendingEditQuiz?: SavedQuiz | null;
+  onConsumePendingEditQuiz?: () => void;
+  onRequestEditQuiz?: (quiz: SavedQuiz) => void;
+  onGoToArchive?: () => void;
 }
 
-type QuizSubTab = 'editor' | 'assignments' | 'grades';
+type QuizSubTab = 'editor' | 'bank' | 'assignments' | 'grades';
 
 function createEmptyManualQuestion(number: number): SavedQuizQuestion {
   return {
@@ -133,8 +138,15 @@ export function QuizTokenManager({
   activeTeacherName,
   isInisiator,
   visibleRombels,
+  viewScope = 'all',
+  pendingEditQuiz,
+  onConsumePendingEditQuiz,
+  onRequestEditQuiz,
+  onGoToArchive,
 }: QuizTokenManagerProps) {
-  const [subTab, setSubTab] = useState<QuizSubTab>('editor');
+  const [subTab, setSubTab] = useState<QuizSubTab>(
+    viewScope === 'archive' ? 'bank' : 'editor'
+  );
 
   // AI generator controls
   const [quizType, setQuizType] = useState<QuizQuestionType>('Pilihan Ganda');
@@ -205,6 +217,13 @@ export function QuizTokenManager({
   useEffect(() => {
     void loadTeacherExamData();
   }, [activeUserUid, isInisiator]);
+
+  useEffect(() => {
+    if (viewScope === 'create' && pendingEditQuiz) {
+      handleLoadQuizToEditor(pendingEditQuiz);
+      onConsumePendingEditQuiz?.();
+    }
+  }, [viewScope, pendingEditQuiz]);
 
   useEffect(() => {
     if (visibleRombels.length > 0 && !selectedRombelIdForAssign) {
@@ -510,8 +529,8 @@ export function QuizTokenManager({
       }
       setQuizNotice(
         isAlreadyPublished
-          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Buka tab Kuis untuk menerbitkan pembaruan ke kelas tanpa menduplikasi kuis.`
-          : `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}).`
+          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Buka menu 4. Arsip untuk menerbitkan pembaruan ke kelas tanpa menduplikasi kuis.`
+          : `Bank soal "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Kelola & terbitkan kuis melalui menu 4. Arsip.`
       );
     } catch (err) {
       setQuizError(
@@ -922,60 +941,83 @@ export function QuizTokenManager({
 
   return (
     <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5">
-      {/* Sub-Navigasi Pembuat Kuis, Kuis Kelas & Nilai Kuis */}
-      <div className="flex flex-col gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-1.5 sm:p-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setSubTab('editor')}
-            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-              subTab === 'editor'
-                ? 'bg-[#4338CA] text-white'
-                : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
-            }`}
-          >
-            <FilePlus2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate sm:hidden">Bank ({savedQuizzes.length})</span>
-            <span className="hidden sm:inline">Susun &amp; Bank Soal ({savedQuizzes.length})</span>
-          </button>
+      {/* Sub-Navigasi khusus Arsip (Bank Soal, Kuis Kelas & Nilai Kuis) atau Mode Gabungan */}
+      {viewScope !== 'create' && (
+        <div className="flex flex-col gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-1.5 sm:p-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setSubTab(viewScope === 'archive' ? 'bank' : 'editor')}
+              className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+                subTab === 'editor' || subTab === 'bank'
+                  ? 'bg-[#4338CA] text-white'
+                  : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
+              }`}
+            >
+              <FilePlus2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate sm:hidden">Bank ({savedQuizzes.length})</span>
+              <span className="hidden sm:inline">
+                {viewScope === 'archive'
+                  ? `Bank Soal (${savedQuizzes.length})`
+                  : `Susun & Bank Soal (${savedQuizzes.length})`}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setSubTab('assignments')}
-            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-              subTab === 'assignments'
-                ? 'bg-[#0D9488] text-white'
-                : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
-            }`}
-          >
-            <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Kuis ({assignments.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('assignments')}
+              className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+                subTab === 'assignments'
+                  ? 'bg-[#0D9488] text-white'
+                  : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Kuis ({assignments.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setSubTab('grades')}
-            className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-              subTab === 'grades'
-                ? 'bg-[#1B4D8E] text-white'
-                : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
-            }`}
-          >
-            <Award className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate sm:hidden">Nilai ({submissions.length})</span>
-            <span className="hidden sm:inline">Nilai Kuis ({submissions.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('grades')}
+              className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+                subTab === 'grades'
+                  ? 'bg-[#1B4D8E] text-white'
+                  : 'text-[#4B647D] hover:bg-white hover:text-[#0F2942]'
+              }`}
+            >
+              <Award className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate sm:hidden">Nilai ({submissions.length})</span>
+              <span className="hidden sm:inline">Nilai Kuis ({submissions.length})</span>
+            </button>
+          </div>
+
+          {isLoadingBank && (
+            <span className="inline-flex items-center gap-1.5 px-2 text-xs text-[#4B647D]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4338CA]" aria-hidden="true" />
+              <span>Menyinkronkan bank soal...</span>
+            </span>
+          )}
         </div>
+      )}
 
-        {isLoadingBank && (
-          <span className="inline-flex items-center gap-1.5 px-2 text-xs text-[#4B647D]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4338CA]" aria-hidden="true" />
-            <span>Menyinkronkan bank soal...</span>
+      {viewScope === 'create' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2.5 text-xs text-[#312E81]">
+          <span>
+            Menu ini khusus membuat <strong>kuis baru</strong>. Bank soal, kuis terbit, dan nilai siswa tersimpan di menu <strong>4. Arsip</strong>.
           </span>
-        )}
-      </div>
+          {onGoToArchive && (
+            <button
+              type="button"
+              onClick={onGoToArchive}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#A5B4FC] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3730A3] hover:bg-[#E0E7FF] cursor-pointer"
+            >
+              <span>Buka Arsip Kuis</span>
+            </button>
+          )}
+        </div>
+      )}
 
-      {subTab === 'editor' && (
+      {(viewScope === 'create' || (viewScope === 'all' && subTab === 'editor')) && (
         <div className="space-y-5">
           {/* Generator AI dari [MATERI_GURU] + Tombol Soal Manual */}
           <div className="rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4 space-y-3">
@@ -1097,8 +1139,17 @@ export function QuizTokenManager({
           )}
 
           {quizNotice && (
-            <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3.5 text-xs font-medium text-[#0F766E]">
-              {quizNotice}
+            <div className="flex flex-col gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3.5 text-xs font-medium text-[#0F766E] sm:flex-row sm:items-center sm:justify-between">
+              <span>{quizNotice}</span>
+              {viewScope === 'create' && onGoToArchive && (
+                <button
+                  type="button"
+                  onClick={onGoToArchive}
+                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
+                >
+                  Lihat di 4. Arsip
+                </button>
+              )}
             </div>
           )}
 
@@ -1402,8 +1453,26 @@ export function QuizTokenManager({
             </div>
           )}
 
-          {/* Daftar Bank Soal Tersimpan */}
-          <div className="space-y-3 border-t border-[#D8E6F3] pt-4">
+        </div>
+      )}
+
+      {/* Daftar Bank Soal Tersimpan (khusus menu Arsip / Mode Gabungan) */}
+      {(viewScope === 'archive' ? subTab === 'bank' || subTab === 'editor' : viewScope === 'all' && subTab === 'editor') && (
+        <div className="space-y-3">
+          {viewScope === 'archive' && quizError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]"
+            >
+              {quizError}
+            </div>
+          )}
+          {viewScope === 'archive' && quizNotice && (
+            <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3.5 text-xs font-medium text-[#0F766E]">
+              {quizNotice}
+            </div>
+          )}
+          <div className={viewScope === 'all' ? 'space-y-3 border-t border-[#D8E6F3] pt-4' : 'space-y-3'}>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-sm font-bold text-[#0F2942]">
@@ -1471,7 +1540,13 @@ export function QuizTokenManager({
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleLoadQuizToEditor(quiz)}
+                        onClick={() => {
+                          if (viewScope === 'archive' && onRequestEditQuiz) {
+                            onRequestEditQuiz(quiz);
+                          } else {
+                            handleLoadQuizToEditor(quiz);
+                          }
+                        }}
                         className="inline-flex items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 cursor-pointer"
                       >
                         <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1527,7 +1602,7 @@ export function QuizTokenManager({
         </div>
       )}
 
-      {subTab === 'assignments' && (
+      {viewScope !== 'create' && subTab === 'assignments' && (
         <div className="space-y-5">
           {/* Form Penerbitan Kuis ke Kelas (Tanpa Kode Token) */}
           <form
@@ -1859,7 +1934,7 @@ export function QuizTokenManager({
         </div>
       )}
 
-      {subTab === 'grades' && (
+      {viewScope !== 'create' && subTab === 'grades' && (
         <div className="space-y-4">
           {assignError && (
             <div

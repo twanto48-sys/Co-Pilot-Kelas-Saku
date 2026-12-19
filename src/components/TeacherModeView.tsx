@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -79,6 +80,7 @@ import type {
   Rombel,
   RombelMaterialEntry,
   SavedMisconceptionAnalysis,
+  SavedQuiz,
   StudentErrorLog,
   TeacherAccessRecord,
   TeacherSavedMaterial,
@@ -124,6 +126,8 @@ export function TeacherModeView({
 }: TeacherModeViewProps) {
   const [stepError, setStepError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<GuruStudioTab>('materi');
+  const [archiveSection, setArchiveSection] = useState<'materi' | 'kelas' | 'kuis'>('materi');
+  const [pendingEditQuiz, setPendingEditQuiz] = useState<SavedQuiz | null>(null);
 
   const isSubjectAllClassesTeacher =
     !isInisiator && isAllClassesSubjectRole(teacherRecord?.role);
@@ -546,6 +550,7 @@ export function TeacherModeView({
     setMaterialLibraryNotice(
       `Memuat "${item.title}" untuk diedit. Simpan perubahan agar tidak membuat duplikat baru.`
     );
+    setActiveTab('materi');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1506,18 +1511,27 @@ export function TeacherModeView({
           title: '3. Buat Kuis & Rekap Nilai',
           subtitle: 'Buat kuis otomatis gratis & cepat dari materi guru, kelola bank soal & nilai',
         }
+      : activeTab === 'arsip'
+      ? {
+          border: 'border-[#94A3B8]',
+          header: 'bg-gradient-to-r from-[#1E293B] to-[#334155]',
+          bodyTint: 'bg-[#F8FAFC]',
+          summaryAccent: 'text-[#334155]',
+          title: '4. Arsip Materi, Kelas & Kuis Terbit',
+          subtitle: 'Pantau seluruh materi, kelas tujuan, dan kuis yang sudah diterbitkan ke siswa',
+        }
       : {
           border: 'border-[#FCD34D]',
           header: 'bg-gradient-to-r from-[#B45309] to-[#D97706]',
           bodyTint: 'bg-[#FFFBEB]/55',
           summaryAccent: 'text-[#B45309]',
-          title: '4. Analisis Miskonsepsi Kelas',
+          title: '5. Analisis Miskonsepsi Kelas',
           subtitle: 'Pantau log pertanyaan siswa & rangkum pola kesalahan konsep dengan AI',
         };
 
   return (
     <div className="mx-auto max-w-5xl min-w-0 space-y-3.5 sm:space-y-5">
-      {/* Bar Akun Guru & Menu Utama 4 Urutan (Ramah HP: Grid 2x2 di HP, 4 kolom di layar lebar) */}
+      {/* Bar Akun Guru & Menu Utama 5 Urutan (Ramah HP: Grid 2 kolom di HP, 5 kolom di desktop) */}
       <div className="space-y-2.5 sm:space-y-3">
         {activeTeacherName && (
           <div className="rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs text-[#0F2942] shadow-xs break-words">
@@ -1540,7 +1554,7 @@ export function TeacherModeView({
           <div
             role="tablist"
             aria-label="Urutan Menu Portal Guru SD"
-            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5 sm:gap-2"
           >
             <button
               type="button"
@@ -1650,9 +1664,44 @@ export function TeacherModeView({
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'arsip'}
+              onClick={() => handleSelectMenu('arsip')}
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                activeTab === 'arsip'
+                  ? 'border-[#334155] bg-[#334155] text-white shadow-xs'
+                  : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                  activeTab === 'arsip'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#E2E8F0] text-[#334155]'
+                }`}
+              >
+                4
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                  <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Arsip</span>
+                </span>
+                <span
+                  className={`block text-[10px] leading-tight truncate ${
+                    activeTab === 'arsip' ? 'text-[#E2E8F0]' : 'text-[#475569]'
+                  }`}
+                >
+                  Materi &amp; kuis terbit
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'miskonsepsi'}
               onClick={() => handleSelectMenu('miskonsepsi')}
-              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
                 activeTab === 'miskonsepsi'
                   ? 'border-[#B45309] bg-[#B45309] text-white shadow-xs'
                   : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7]'
@@ -1665,7 +1714,7 @@ export function TeacherModeView({
                     : 'bg-[#FEF3C7] text-[#B45309]'
                 }`}
               >
-                4
+                5
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
@@ -2192,125 +2241,22 @@ export function TeacherModeView({
             )}
           </div>
 
-          {/* Daftar Materi Tersimpan & Pilihan Aktifkan */}
-          <div className="overflow-hidden rounded-xl border border-[#D8E6F3] bg-white">
+          {/* Pintasan ke Materi Tersimpan di Menu 4. Arsip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] px-3.5 py-2.5 text-xs text-[#334155]">
+            <span>
+              Menu ini khusus membuat <strong>materi baru</strong>. Daftar materi tersimpan ({savedMaterials.length}) berada di menu <strong>4. Arsip → Materi</strong>.
+            </span>
             <button
               type="button"
-              aria-expanded={showSavedMaterialsList}
-              onClick={() => setShowSavedMaterialsList((prev) => !prev)}
-              className="flex w-full min-h-[44px] items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-[#F8FBFE] cursor-pointer"
+              onClick={() => {
+                setArchiveSection('materi');
+                setShowSavedMaterialsList(true);
+                handleSelectMenu('arsip');
+              }}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-bold text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <BookOpen className="h-4 w-4 shrink-0 text-[#1B4D8E]" aria-hidden="true" />
-                <span className="text-xs sm:text-sm font-bold text-[#0F2942] truncate">
-                  Materi Tersimpan ({savedMaterials.length})
-                </span>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#4B647D]">
-                <span>{showSavedMaterialsList ? 'Tutup' : 'Lihat'}</span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${
-                    showSavedMaterialsList ? 'rotate-180' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </span>
+              <span>Buka Arsip Materi</span>
             </button>
-
-            {showSavedMaterialsList && (
-              <div className="border-t border-[#E5EFF8] p-3 space-y-2.5">
-                {loadingSavedMaterials ? (
-                  <p className="flex items-center gap-2 py-2 text-xs text-[#4B647D]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1B4D8E]" aria-hidden="true" />
-                    <span>Memuat daftar materi tersimpan...</span>
-                  </p>
-                ) : savedMaterials.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-[#BFD7ED] bg-[#F8FBFE] p-3 text-xs text-[#4B647D]">
-                    Belum ada materi tersimpan. Tulis materi di atas lalu klik{' '}
-                    <strong>Simpan &amp; Aktifkan</strong> agar mudah dipilih ulang tanpa duplikat.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {savedMaterials.map((item) => {
-                      const isActivating = activatingMaterialId === item.id;
-                      const isDeleting = deletingSavedMaterialId === item.id;
-                      return (
-                        <li
-                          key={item.id}
-                          className={`flex flex-col gap-2.5 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
-                            item.isActive
-                              ? 'border-[#5EEAD4] bg-[#F0FDFA]/70'
-                              : 'border-[#E5EFF8] bg-[#F8FBFE]'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {item.isActive ? (
-                                <span className="rounded-md bg-[#0D9488] px-2 py-0.5 text-[10px] font-bold text-white">
-                                  Aktif Dipakai
-                                </span>
-                              ) : (
-                                <span className="rounded-md bg-white border border-[#CFE2F3] px-2 py-0.5 text-[10px] font-semibold text-[#4B647D]">
-                                  Tersimpan
-                                </span>
-                              )}
-                              <span className="text-[11px] font-medium text-[#4B647D] truncate">
-                                {item.subject} · {item.gradeLevel}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs sm:text-sm font-bold text-[#0F2942] break-words">
-                              {item.title}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            {!item.isActive && (
-                              <button
-                                type="button"
-                                disabled={isActivating || isDeleting}
-                                onClick={() => void handleActivateSavedMaterial(item)}
-                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#0D9488] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-60 cursor-pointer transition-colors"
-                              >
-                                {isActivating ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                                ) : (
-                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                )}
-                                <span>Aktifkan</span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              disabled={isActivating || isDeleting}
-                              onClick={() => handleEditSavedMaterial(item)}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#EFF6FF] disabled:opacity-50 cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Edit</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isDeleting || isActivating}
-                              onClick={() => void handleDeleteSavedMaterial(item)}
-                              aria-label={`Hapus materi ${item.title}`}
-                              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-[#CFE2F3] bg-white px-2 py-1.5 text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
-                            >
-                              {isDeleting ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                              ) : (
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              )}
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            )}
           </div>
           </div>
         </section>
@@ -2365,7 +2311,9 @@ export function TeacherModeView({
                       ? 'materi'
                       : activeTab === 'kuis'
                       ? 'rombel'
-                      : 'kuis'
+                      : activeTab === 'arsip'
+                      ? 'kuis'
+                      : 'arsip'
                   )
                 }
                 className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
@@ -2376,7 +2324,9 @@ export function TeacherModeView({
                     ? '1. Materi'
                     : activeTab === 'kuis'
                     ? '2. Buat Kelas'
-                    : '3. Buat Kuis'}
+                    : activeTab === 'arsip'
+                    ? '3. Buat Kuis'
+                    : '4. Arsip'}
                 </span>
               </button>
 
@@ -2385,17 +2335,27 @@ export function TeacherModeView({
                   type="button"
                   onClick={() =>
                     handleSelectMenu(
-                      activeTab === 'rombel' ? 'kuis' : 'miskonsepsi'
+                      activeTab === 'rombel'
+                        ? 'kuis'
+                        : activeTab === 'kuis'
+                        ? 'arsip'
+                        : 'miskonsepsi'
                     )
                   }
                   className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white cursor-pointer ${
                     activeTab === 'rombel'
                       ? 'bg-[#4338CA] hover:bg-[#3730A3]'
+                      : activeTab === 'kuis'
+                      ? 'bg-[#334155] hover:bg-[#1E293B]'
                       : 'bg-[#B45309] hover:bg-[#92400E]'
                   }`}
                 >
                   <span>
-                    {activeTab === 'rombel' ? '3. Buat Kuis' : '4. Miskonsepsi'}
+                    {activeTab === 'rombel'
+                      ? '3. Buat Kuis'
+                      : activeTab === 'kuis'
+                      ? '4. Arsip'
+                      : '5. Miskonsepsi'}
                   </span>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </button>
@@ -2639,11 +2599,218 @@ export function TeacherModeView({
             )}
 
             {rombelNotice && (
+              <div className="flex flex-col gap-2 rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E] sm:flex-row sm:items-center sm:justify-between">
+                <span>{rombelNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArchiveSection('kelas');
+                    handleSelectMenu('arsip');
+                  }}
+                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
+                >
+                  Lihat di 4. Arsip
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/80 px-3.5 py-2.5 text-xs text-[#115E59]">
+              <span>
+                Menu ini khusus membuat <strong>kelas baru</strong>. Kelas yang sudah dibuat ({visibleRombels.length}) &amp; penerbitan materinya dikelola di menu <strong>4. Arsip → Kelas</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setArchiveSection('kelas');
+                  handleSelectMenu('arsip');
+                }}
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#5EEAD4] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F766E] hover:bg-[#CCFBF1]/60 cursor-pointer"
+              >
+                <span>Buka Arsip Kelas</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Sub-navigasi Arsip: Materi, Kelas, Kuis & Nilai */}
+        {activeTab === 'arsip' && (
+          <div className="px-3.5 pt-3.5 sm:px-5 sm:pt-5">
+            <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl border border-[#CBD5E1] bg-white p-1.5 sm:flex sm:w-auto sm:inline-flex">
+              <button
+                type="button"
+                onClick={() => setArchiveSection('materi')}
+                className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  archiveSection === 'materi'
+                    ? 'bg-[#1B4D8E] text-white shadow-xs'
+                    : 'text-[#475569] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Materi ({savedMaterials.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setArchiveSection('kelas')}
+                className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  archiveSection === 'kelas'
+                    ? 'bg-[#0F766E] text-white shadow-xs'
+                    : 'text-[#475569] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Kelas ({visibleRombels.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setArchiveSection('kuis')}
+                className={`inline-flex min-w-0 min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  archiveSection === 'kuis'
+                    ? 'bg-[#4338CA] text-white shadow-xs'
+                    : 'text-[#475569] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <ListChecks className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Kuis &amp; Nilai</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Arsip -> Materi Tersimpan (Aktifkan, Edit ke Menu 1, Hapus) */}
+        {activeTab === 'arsip' && archiveSection === 'materi' && (
+          <div className="p-3.5 sm:p-5 space-y-3">
+            {materialLibraryNotice && (
+              <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E]">
+                {materialLibraryNotice}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#0F2942]">
+                  Materi Tersimpan ({savedMaterials.length})
+                </h3>
+                <p className="text-[11px] text-[#4B647D]">
+                  Aktifkan materi sebagai dasar membuat kelas/kuis baru, atau klik Edit untuk memperbaikinya di menu 1. Sumber Materi.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleStartNewMaterial(true)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#1B4D8E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Buat Materi Baru</span>
+              </button>
+            </div>
+
+            {loadingSavedMaterials ? (
+              <p className="flex items-center gap-2 rounded-xl border border-[#D8E6F3] bg-white p-4 text-xs text-[#4B647D]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#1B4D8E]" aria-hidden="true" />
+                <span>Memuat daftar materi tersimpan...</span>
+              </p>
+            ) : savedMaterials.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-5 text-center text-xs text-[#4B647D]">
+                Belum ada materi tersimpan. Buat materi baru di menu <strong>1. Sumber Materi</strong> lalu klik <strong>Simpan &amp; Aktifkan</strong>.
+              </div>
+            ) : (
+              <ul className="space-y-2.5">
+                {savedMaterials.map((item) => {
+                  const isActivating = activatingMaterialId === item.id;
+                  const isDeleting = deletingSavedMaterialId === item.id;
+                  return (
+                    <li
+                      key={item.id}
+                      className={`flex flex-col gap-2.5 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                        item.isActive
+                          ? 'border-[#5EEAD4] bg-[#F0FDFA]/80'
+                          : 'border-[#CBD5E1] bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.isActive ? (
+                            <span className="rounded-md bg-[#0D9488] px-2 py-0.5 text-[10px] font-bold text-white">
+                              Aktif Dipakai
+                            </span>
+                          ) : (
+                            <span className="rounded-md bg-[#F8FAFC] border border-[#CBD5E1] px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
+                              Tersimpan
+                            </span>
+                          )}
+                          <span className="text-[11px] font-medium text-[#475569] truncate">
+                            {item.subject} · {item.gradeLevel}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs sm:text-sm font-bold text-[#0F2942] break-words">
+                          {item.title}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {!item.isActive && (
+                          <button
+                            type="button"
+                            disabled={isActivating || isDeleting}
+                            onClick={() => void handleActivateSavedMaterial(item)}
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#0D9488] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-60 cursor-pointer transition-colors"
+                          >
+                            {isActivating ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>Aktifkan</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isActivating || isDeleting}
+                          onClick={() => handleEditSavedMaterial(item)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:bg-[#EFF6FF] disabled:opacity-50 cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isDeleting || isActivating}
+                          onClick={() => void handleDeleteSavedMaterial(item)}
+                          aria-label={`Hapus materi ${item.title}`}
+                          className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-[#CFE2F3] bg-white px-2 py-1.5 text-[#64748B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50 cursor-pointer"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* Arsip -> Daftar Kelas / Rombel Tersedia */}
+        {activeTab === 'arsip' && archiveSection === 'kelas' && (
+          <div className="p-3.5 sm:p-5 space-y-4">
+            {rombelError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]"
+              >
+                {rombelError}
+              </div>
+            )}
+            {rombelNotice && (
               <div className="rounded-xl border border-[#BCE3E0] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E]">
                 {rombelNotice}
               </div>
             )}
-
             {/* Daftar Rombel Tersedia: Kelola Rombel, Riwayat Materi, Daftar Siswa, & Hapus langsung di masing-masing kelas */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3822,7 +3989,7 @@ export function TeacherModeView({
           );
         })()}
 
-        {/* Tab 2: Pembuat Kuis Bertahap, Bank Soal & Kuis Kelas */}
+        {/* Tab 3: Buat Kuis Baru (hanya penyusunan kuis baru; Bank Soal, Kuis Kelas & Nilai berada di 4. Arsip) */}
         {activeTab === 'kuis' && (
           <QuizTokenManager
             materi={
@@ -3834,6 +4001,33 @@ export function TeacherModeView({
             activeTeacherName={activeTeacherName}
             isInisiator={isInisiator}
             visibleRombels={visibleRombels}
+            viewScope="create"
+            pendingEditQuiz={pendingEditQuiz}
+            onConsumePendingEditQuiz={() => setPendingEditQuiz(null)}
+            onGoToArchive={() => {
+              setArchiveSection('kuis');
+              handleSelectMenu('arsip');
+            }}
+          />
+        )}
+
+        {/* Tab 4: Arsip -> Kuis & Nilai (Bank Soal, Daftar Kuis per Kelas, dan Rekap Nilai) */}
+        {activeTab === 'arsip' && archiveSection === 'kuis' && (
+          <QuizTokenManager
+            materi={
+              materi.content.trim().length >= 10 || materi.attachment
+                ? materi
+                : lastAppliedMateri || materi
+            }
+            activeUserUid={activeUserUid}
+            activeTeacherName={activeTeacherName}
+            isInisiator={isInisiator}
+            visibleRombels={visibleRombels}
+            viewScope="archive"
+            onRequestEditQuiz={(quiz) => {
+              setPendingEditQuiz(quiz);
+              handleSelectMenu('kuis');
+            }}
           />
         )}
           </div>

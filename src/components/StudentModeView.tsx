@@ -805,16 +805,19 @@ export function StudentModeView({
                             />
                           </span>
                           <div className="min-w-0">
-                            <p className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#0F2942] break-words">
+                            <p
+                              title={school.schoolLabel}
+                              className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#0F2942] truncate"
+                            >
                               {school.schoolLabel}
                             </p>
-                            <p className="mt-0.5 flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#1E4F8A] tabular-nums">
+                            <p className="mt-0.5 flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#1E4F8A] tabular-nums truncate">
                               <GraduationCap
-                                className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[#2563EB]"
+                                className="h-3.5 w-3.5 shrink-0 text-[#2563EB]"
                                 aria-hidden="true"
                               />
-                              <span>
-                                {school.grades.length} pilihan kelas · Klik untuk memilih kelas
+                              <span className="truncate">
+                                {school.grades.length} kelas · Pilih kelas
                               </span>
                             </p>
                           </div>
