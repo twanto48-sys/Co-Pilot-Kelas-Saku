@@ -142,6 +142,15 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const setNoCacheHeaders = (res: express.Response) => {
+      res.setHeader(
+        'Cache-Control',
+        'no-store, no-cache, must-revalidate, proxy-revalidate'
+      );
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.setHeader('Surrogate-Control', 'no-store');
+    };
     app.use(
       express.static(distPath, {
         setHeaders(res, filePath) {
@@ -150,15 +159,16 @@ async function startServer() {
             base === 'index.html' ||
             base === 'sw.js' ||
             base === 'registerSW.js' ||
-            base === 'version.json'
+            base === 'version.json' ||
+            base === 'manifest.webmanifest'
           ) {
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            setNoCacheHeaders(res);
           }
         },
       })
     );
     app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      setNoCacheHeaders(res);
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

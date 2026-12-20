@@ -92,10 +92,14 @@ export default defineConfig(() => {
             'assets/aistudio/image_*.png',
             'src/assets/images/*',
           ],
-          navigateFallbackDenylist: [/^\/api\//, /^\/version\.json$/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/version\.json$/,
+            /^\/manifest\.webmanifest$/,
+          ],
           runtimeCaching: [
             {
-              urlPattern: /\/version\.json(\?.*)?$/i,
+              urlPattern: /\/(version\.json|sw\.js|registerSW\.js)(\?.*)?$/i,
               handler: 'NetworkOnly',
             },
             {
@@ -139,7 +143,12 @@ export default defineConfig(() => {
           server.middlewares.use((req, res, next) => {
             if (req.url?.split('?')[0] === '/version.json') {
               res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+              res.setHeader(
+                'Cache-Control',
+                'no-store, no-cache, must-revalidate, proxy-revalidate'
+              );
+              res.setHeader('Pragma', 'no-cache');
+              res.setHeader('Expires', '0');
               res.end(versionManifestPayload);
               return;
             }
