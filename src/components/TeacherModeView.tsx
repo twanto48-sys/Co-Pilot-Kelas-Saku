@@ -85,6 +85,7 @@ import type {
   TeacherAccessRecord,
   TeacherSavedMaterial,
 } from '../types/kelasSaku';
+import { ArchiveDownloadBar } from './teacher/ArchiveDownloadBar';
 import { QuizTokenManager } from './teacher/QuizTokenManager';
 
 interface TeacherModeViewProps {
@@ -2639,9 +2640,16 @@ export function TeacherModeView({
           </div>
         )}
 
-        {/* Sub-navigasi Arsip: Materi, Kelas, Kuis & Nilai */}
+        {/* Sub-navigasi Arsip: Unduh 1 File + Tab Materi, Kelas, Kuis & Nilai */}
         {activeTab === 'arsip' && (
-          <div className="px-3.5 pt-3.5 sm:px-5 sm:pt-5">
+          <div className="px-3.5 pt-3.5 sm:px-5 sm:pt-5 space-y-3">
+            <ArchiveDownloadBar
+              activeUserUid={activeUserUid}
+              activeTeacherName={activeTeacherName}
+              isInisiator={isInisiator}
+              publishedRombels={publishedRombels}
+              savedMaterials={savedMaterials}
+            />
             <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl border border-[#CBD5E1] bg-white p-1.5 sm:flex sm:w-auto sm:inline-flex">
               <button
                 type="button"
