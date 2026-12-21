@@ -25,11 +25,6 @@ import {
   collectArchiveMaterials,
   type StudentQuestionArchiveItem,
 } from '../../utils/archiveExport';
-import {
-  normalizeMatchText,
-  normalizeSubjectKey,
-  scoreQuizTitleAgainstMaterial,
-} from '../../utils/quizMaterialMatch';
 
 interface UnifiedPdfDownloadControlProps {
   activeUserUid?: string;
@@ -60,43 +55,6 @@ function extractMaterialLabelFromLog(log: StudentErrorLog): string {
   return 'Materi Kelas';
 }
 
-function findMatchingMaterialTitleForAssignment(
-  assignment: ExamAssignmentRecord,
-  rombel: Rombel | undefined
-): string {
-  if (!rombel || !Array.isArray(rombel.materials) || rombel.materials.length === 0) {
-    return rombel?.materialTitle && rombel.materialTitle.trim()
-      ? rombel.materialTitle.trim()
-      : '';
-  }
-
-  const targetSubject = normalizeSubjectKey(assignment.subject);
-  let bestTitle = '';
-  let bestScore = -1;
-
-  for (const mat of rombel.materials) {
-    const titleScore = scoreQuizTitleAgainstMaterial(assignment.quizTitle, mat.title);
-    const subjectBonus = normalizeSubjectKey(mat.subject) === targetSubject ? 5 : 0;
-    const totalScore = titleScore + subjectBonus;
-    if (totalScore > bestScore) {
-      bestScore = totalScore;
-      bestTitle = mat.title;
-    }
-  }
-
-  return bestTitle;
-}
-
-function doesLogMatchMaterial(log: StudentErrorLog, materialTitle: string): boolean {
-  if (!materialTitle.trim()) return true;
-  const label = extractMaterialLabelFromLog(log);
-  const normLabel = normalizeMatchText(label);
-  const normMat = normalizeMatchText(materialTitle);
-  if (!normLabel || !normMat) return true;
-  if (normLabel.includes(normMat) || normMat.includes(normLabel)) return true;
-  return scoreQuizTitleAgainstMaterial(label, materialTitle) >= 1;
-}
-
 export function UnifiedPdfDownloadButton({
   isOpen,
   onToggleOpen,
@@ -111,15 +69,25 @@ export function UnifiedPdfDownloadButton({
       type="button"
       disabled={disabled}
       aria-expanded={isOpen}
+      title="Download PDF: Arsip Materi, Kuis, Nilai dan Miskonsepsi"
       onClick={onToggleOpen}
-      className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 ${
+      className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-left transition-colors cursor-pointer disabled:opacity-60 ${
         isOpen
           ? 'border-[#0F766E] bg-[#0F766E] text-white shadow-xs'
           : 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E] hover:bg-[#CCFBF1]'
       }`}
     >
       <FileDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>Download PDF</span>
+      <span className="flex flex-col leading-tight">
+        <span className="text-xs font-bold">Download PDF</span>
+        <span
+          className={`text-[10px] font-medium ${
+            isOpen ? 'text-[#CCFBF1]' : 'text-[#0F766E]/80'
+          }`}
+        >
+          Arsip Materi, Kuis, Nilai dan Miskonsepsi
+        </span>
+      </span>
       {isOpen ? (
         <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       ) : (
@@ -198,40 +166,14 @@ export function UnifiedPdfDownloadPanel({
     for (const r of publishedRombels) {
       set.add(`rombel:${r.id}`);
     }
-    for (const a of availableAssignments) {
-      set.add(`assignment:${a.assignmentId}`);
-    }
     return set;
-  }, [publishedRombels, availableAssignments]);
+  }, [publishedRombels]);
 
   const effectiveScope = validScopeValues.has(selectedScope)
     ? selectedScope
     : 'ALL';
 
   const previewInfo = useMemo(() => {
-    if (effectiveScope.startsWith('assignment:')) {
-      const targetId = effectiveScope.slice('assignment:'.length);
-      const assignment = availableAssignments.find(
-        (a) => a.assignmentId === targetId
-      );
-      if (assignment) {
-        const rombel = rombelById.get(assignment.rombelId);
-        const matchedMat = findMatchingMaterialTitleForAssignment(
-          assignment,
-          rombel
-        );
-        return {
-          scopeTitle: `${assignment.rombelName} — ${assignment.quizTitle}`,
-          materiText: matchedMat || 'Materi sesuai kelas terpilih',
-          kelasText: `${assignment.rombelName} (${rombel?.students.length ?? 0} siswa)`,
-          kuisText: `${assignment.quizTitle} & nilai siswa (${assignment.questionCount} soal)`,
-          miskonsepsiText: matchedMat
-            ? `Pertanyaan siswa dari materi "${matchedMat}"`
-            : `Pertanyaan siswa kelas ${assignment.rombelName}`,
-        };
-      }
-    }
-
     if (effectiveScope.startsWith('rombel:')) {
       const targetId = effectiveScope.slice('rombel:'.length);
       const rombel = rombelById.get(targetId);
@@ -286,8 +228,7 @@ export function UnifiedPdfDownloadPanel({
 
   if (!isOpen) return null;
 
-  const hasMultipleChoices =
-    publishedRombels.length + availableAssignments.length >= 2;
+  const hasMultipleChoices = publishedRombels.length >= 2;
 
   const handleDownloadPdf = async () => {
     if (!activeUserUid || isDownloading) return;
@@ -314,11 +255,8 @@ export function UnifiedPdfDownloadPanel({
 
       setAvailableAssignments(allAssignments);
 
-      const isAssignmentScope = effectiveScope.startsWith('assignment:');
       const isRombelScope = effectiveScope.startsWith('rombel:');
-      const targetId = isAssignmentScope
-        ? effectiveScope.slice('assignment:'.length)
-        : isRombelScope
+      const targetId = isRombelScope
         ? effectiveScope.slice('rombel:'.length)
         : '';
 
@@ -326,7 +264,6 @@ export function UnifiedPdfDownloadPanel({
       let scopedAssignments = allAssignments;
       let scopedSubmissions = allSubmissions;
       let schoolScopeLabel = 'Semua Data Terbit';
-      let matchedMaterialFilter = '';
       let materials = collectArchiveMaterials({
         rombels: publishedRombels,
         savedMaterials,
@@ -359,46 +296,6 @@ export function UnifiedPdfDownloadPanel({
         schoolScopeLabel = targetRombel
           ? `${targetRombel.name}${details ? ` (${details})` : ''}`
           : 'Kelas Terpilih';
-      } else if (isAssignmentScope) {
-        const targetAssignment = allAssignments.find(
-          (a) => a.assignmentId === targetId
-        );
-        if (!targetAssignment) {
-          setError(
-            'Kuis yang dipilih sudah tidak tersedia atau telah terhapus otomatis.'
-          );
-          return;
-        }
-        scopedAssignments = [targetAssignment];
-        scopedRombels = publishedRombels.filter(
-          (r) => r.id === targetAssignment.rombelId
-        );
-        scopedSubmissions = allSubmissions.filter(
-          (s) => s.assignmentId === targetAssignment.assignmentId
-        );
-
-        const targetRombel = scopedRombels[0];
-        const matchedTitle = findMatchingMaterialTitleForAssignment(
-          targetAssignment,
-          targetRombel
-        );
-        matchedMaterialFilter = matchedTitle;
-
-        const allRombelMaterials = collectArchiveMaterials({
-          rombels: scopedRombels,
-          savedMaterials,
-          includeAllSavedMaterials: false,
-        });
-        const matchedOnly = matchedTitle
-          ? allRombelMaterials.filter(
-              (m) => m.title.trim().toLowerCase() === matchedTitle.trim().toLowerCase()
-            )
-          : [];
-        materials = matchedOnly.length > 0 ? matchedOnly : allRombelMaterials;
-
-        schoolScopeLabel = `${targetAssignment.rombelName} - ${targetAssignment.quizTitle}${
-          matchedTitle ? ` (${matchedTitle})` : ''
-        }`;
       }
 
       const publishedQuizIdSet = new Set(scopedAssignments.map((a) => a.quizId));
@@ -420,11 +317,6 @@ export function UnifiedPdfDownloadPanel({
           );
           return logs
             .filter((log) => log.source === 'Sesi Siswa')
-            .filter((log) =>
-              matchedMaterialFilter
-                ? doesLogMatchMaterial(log, matchedMaterialFilter)
-                : true
-            )
             .map(
               (log): StudentQuestionArchiveItem => ({
                 studentName: log.studentName,
@@ -486,7 +378,7 @@ export function UnifiedPdfDownloadPanel({
               <FileDown className="h-4 w-4" aria-hidden="true" />
             </span>
             <h2 className="font-display text-sm font-bold text-[#0F2942]">
-              Download PDF Lengkap (Arsip &amp; Miskonsepsi)
+              Download PDF — Arsip Materi, Kuis, Nilai dan Miskonsepsi
             </h2>
           </div>
           <p className="text-[11px] sm:text-xs text-[#475569] leading-snug">
@@ -508,7 +400,7 @@ export function UnifiedPdfDownloadPanel({
 
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <select
-          aria-label="Pilih cakupan materi, kelas, atau kuis untuk Download PDF"
+          aria-label="Pilih kelas untuk Download PDF"
           value={effectiveScope}
           disabled={isDownloading || isLoadingOptions}
           onChange={(e) => onChangeScope(e.target.value)}
@@ -560,29 +452,6 @@ export function UnifiedPdfDownloadPanel({
               })}
             </optgroup>
           )}
-
-          {availableAssignments.length > 0 && (
-            <optgroup label="Pilih Per Materi & Kuis Tertentu">
-              {availableAssignments.map((assignment) => {
-                const rombel = rombelById.get(assignment.rombelId);
-                const studentCount = rombel?.students.length ?? 0;
-                const matchedMat = findMatchingMaterialTitleForAssignment(
-                  assignment,
-                  rombel
-                );
-                return (
-                  <option
-                    key={`assignment-${assignment.assignmentId}`}
-                    value={`assignment:${assignment.assignmentId}`}
-                  >
-                    {assignment.rombelName} ({studentCount} siswa) — Kuis:{' '}
-                    {shortenLabel(assignment.quizTitle, 28)}
-                    {matchedMat ? ` · Materi: ${shortenLabel(matchedMat, 26)}` : ''}
-                  </option>
-                );
-              })}
-            </optgroup>
-          )}
         </select>
 
         <button
@@ -626,7 +495,7 @@ export function UnifiedPdfDownloadPanel({
         </ul>
         {hasMultipleChoices && (
           <p className="pt-0.5 text-[11px] text-[#475569]">
-            Terdapat beberapa pilihan kelas/kuis — gunakan kolom pilihan di atas agar file PDF sesuai materi, kuis, nilai kuis, dan miskonsepsi yang ingin diunduh.
+            Terdapat beberapa pilihan kelas — gunakan kolom pilihan di atas agar file PDF sesuai materi, kuis, nilai kuis, dan miskonsepsi yang ingin diunduh.
           </p>
         )}
       </div>
