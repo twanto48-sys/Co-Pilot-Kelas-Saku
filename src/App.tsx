@@ -123,6 +123,8 @@ export default function App() {
   const [confirmedStudentName, setConfirmedStudentName] = useState<string | null>(
     null
   );
+  const [studentFocusLocked, setStudentFocusLocked] = useState(false);
+  const [focusLockAlertNonce, setFocusLockAlertNonce] = useState(0);
 
   // Material publish feedback
   const [isPublishingMateri, setIsPublishingMateri] = useState(false);
@@ -297,15 +299,27 @@ export default function App() {
   }, []);
 
   // Pintasan keyboard tersembunyi (Ctrl+Shift+G) & sinkron hash #guru untuk Portal Guru
+  const studentFocusLockedRef = useRef(studentFocusLocked);
+  studentFocusLockedRef.current = studentFocusLocked;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
         e.preventDefault();
+        if (studentFocusLockedRef.current) {
+          setFocusLockAlertNonce((n) => n + 1);
+          return;
+        }
         setPortalView('guru');
       }
     };
     const handleHashChange = () => {
       if (window.location.hash.toLowerCase() === '#guru') {
+        if (studentFocusLockedRef.current) {
+          setFocusLockAlertNonce((n) => n + 1);
+          window.history.replaceState(null, '', window.location.pathname);
+          return;
+        }
         setPortalView('guru');
       }
     };
@@ -379,12 +393,24 @@ export default function App() {
   };
 
   const handleResetStudentIdentity = () => {
+    setStudentFocusLocked(false);
     setConfirmedStudentId(null);
     setConfirmedStudentName(null);
     setSelectedRombelId(null);
     setSelectedMaterialId(null);
     setSelectedSessionBucket(null);
     setMessages([INITIAL_WELCOME_MESSAGE]);
+  };
+
+  const handleSwitchMaterial = (
+    rombel: Rombel,
+    materialEntry: RombelMaterialEntry
+  ) => {
+    setSelectedRombelId(rombel.id);
+    setSelectedMaterialId(materialEntry.id);
+    setMessages([
+      buildPersonalizedWelcome(confirmedStudentName, rombel, materialEntry),
+    ]);
   };
 
   const handleAppendMessages = (
@@ -494,9 +520,17 @@ export default function App() {
         isAuthorizedTeacher={isAuthorizedTeacher}
         teacherLabel={headerTeacherLabel}
         studentTab={studentTab}
+        isFocusLocked={portalView === 'siswa' && studentFocusLocked}
+        onFocusLockBlocked={() => setFocusLockAlertNonce((n) => n + 1)}
         onSelectStudentTab={setStudentTab}
         onResetStudentChat={handleResetChat}
-        onEnterGuruPortal={handleEnterGuruPortal}
+        onEnterGuruPortal={() => {
+          if (portalView === 'siswa' && studentFocusLocked) {
+            setFocusLockAlertNonce((n) => n + 1);
+            return;
+          }
+          handleEnterGuruPortal();
+        }}
         onLockToStudentMode={handleLockToStudentMode}
         onOpenRules={() => setRulesOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -595,7 +629,10 @@ export default function App() {
                 activeTab={studentTab}
                 onChangeTab={setStudentTab}
                 onConfirmStudentIdentity={handleConfirmStudentIdentity}
+                onSwitchMaterial={handleSwitchMaterial}
                 onResetStudentIdentity={handleResetStudentIdentity}
+                onFocusLockChange={setStudentFocusLocked}
+                focusLockAlertNonce={focusLockAlertNonce}
                 messages={messages}
                 onAppendMessages={handleAppendMessages}
                 onResetChat={handleResetChat}

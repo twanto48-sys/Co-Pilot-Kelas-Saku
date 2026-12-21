@@ -31,23 +31,38 @@ import { APP_LOGO_SRC } from '../PWAInstallButton';
 
 interface StudentExamViewProps {
   lockedRombel: Rombel;
+  lockedRombelIds?: string[];
+  lockedMaterialTitle?: string;
+  lockedMaterialSubject?: string;
   lockedAssignments: ExamAssignmentRecord[];
   verifiedStudentName: string;
+  completedAssignmentIds?: string[];
   isLoadingLockedAssignments?: boolean;
   onRefreshLockedAssignments?: () => Promise<void> | void;
   onBackToMateri?: () => void;
+  onQuizCompleted?: (assignmentId: string) => void;
 }
 
 export function StudentExamView({
   lockedRombel,
+  lockedRombelIds,
+  lockedMaterialTitle,
+  lockedMaterialSubject,
   lockedAssignments,
   verifiedStudentName,
+  completedAssignmentIds = [],
   isLoadingLockedAssignments = false,
   onRefreshLockedAssignments,
   onBackToMateri,
+  onQuizCompleted,
 }: StudentExamViewProps) {
-  const assignments = lockedAssignments.filter(
-    (a) => a.rombelId === lockedRombel.id
+  const allowedRombelIdSet = new Set(
+    lockedRombelIds && lockedRombelIds.length > 0
+      ? lockedRombelIds
+      : [lockedRombel.id]
+  );
+  const assignments = lockedAssignments.filter((a) =>
+    allowedRombelIdSet.has(a.rombelId)
   );
 
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
@@ -113,11 +128,22 @@ export function StudentExamView({
       setSubmitError(null);
       setSubmitResult(null);
     } catch (err) {
-      setGateError(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal memverifikasi sesi kuis kelas ini. Periksa koneksi lalu coba lagi.'
-      );
+      if (err instanceof KelasSakuApiError) {
+        const lowerMsg = err.message.toLowerCase();
+        if (
+          err.code === 'ALREADY_SUBMITTED' ||
+          err.code === 'CONFLICT' ||
+          lowerMsg.includes('sudah mengerjakan') ||
+          lowerMsg.includes('sudah mengumpulkan')
+        ) {
+          onQuizCompleted?.(selectedAssignmentId);
+        }
+        setGateError(err.message);
+      } else {
+        setGateError(
+          'Gagal memverifikasi sesi kuis kelas ini. Periksa koneksi lalu coba lagi.'
+        );
+      }
     } finally {
       setIsEntering(false);
     }
@@ -158,6 +184,7 @@ export function StudentExamView({
         })),
       });
       setSubmitResult(result);
+      onQuizCompleted?.(session.assignmentId);
     } catch (err) {
       setSubmitError(
         err instanceof KelasSakuApiError
@@ -598,7 +625,10 @@ export function StudentExamView({
             </h2>
             <p className="mt-0.5 text-xs text-[#4B647D]">
               Guru: <strong className="text-[#0F2942]">{lockedRombel.teacherName}</strong> ·{' '}
-              {lockedRombel.subject}
+              <strong className="text-[#1B4D8E]">
+                {lockedMaterialSubject || lockedRombel.subject}
+              </strong>
+              {lockedMaterialTitle ? ` · ${lockedMaterialTitle}` : ''}
             </p>
           </div>
         </div>
@@ -665,8 +695,13 @@ export function StudentExamView({
           ) : assignments.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#BFD7ED] bg-[#F8FBFE] px-4 py-5 text-center space-y-3">
               <p className="text-xs sm:text-sm text-[#4B647D]">
-                Belum ada kuis aktif dari guru untuk kelas{' '}
-                <strong className="text-[#0F2942]">{lockedRombel.name}</strong> saat ini.
+                Belum ada kuis aktif dari guru untuk materi{' '}
+                <strong className="text-[#0F2942]">
+                  {lockedMaterialTitle
+                    ? `${lockedMaterialSubject || lockedRombel.subject} — ${lockedMaterialTitle}`
+                    : `${lockedMaterialSubject || lockedRombel.subject} (${lockedRombel.name})`}
+                </strong>{' '}
+                saat ini.
               </p>
               {onBackToMateri && (
                 <button
@@ -716,6 +751,12 @@ export function StudentExamView({
                           <span className="font-display text-sm font-bold text-[#0F2942]">
                             {item.quizTitle}
                           </span>
+                          {completedAssignmentIds.includes(item.assignmentId) && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-[#CCFBF1] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]">
+                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                              Selesai
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-xs text-[#4B647D]">
                           {item.subject} · {item.gradeLevel} ·{' '}

@@ -27,6 +27,8 @@ import {
   deleteExamRecordsForFilter,
   deleteExamSubmission,
   deleteQuizFromBank,
+  EMPTY_ROMBEL_MATERIAL_TITLE,
+  isMaterialPermanentlyExpired,
   saveQuizToBank,
 } from '../../services/accessService';
 import {
@@ -1803,16 +1805,95 @@ export function QuizTokenManager({
                   {visibleRombels.length === 0 ? (
                     <option value="">Belum ada Kelas / Rombel</option>
                   ) : (
-                    visibleRombels.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                        {!r.isPublished ? ' [Draf]' : ''} ({r.students.length} siswa terdaftar)
-                      </option>
-                    ))
+                    visibleRombels.map((r) => {
+                      const activeMats = r.materials.filter(
+                        (m) => !isMaterialPermanentlyExpired(m.createdAtMs)
+                      );
+                      const latestMatTitle =
+                        activeMats[0]?.title ||
+                        (r.materialTitle && r.materialTitle !== EMPTY_ROMBEL_MATERIAL_TITLE
+                          ? r.materialTitle
+                          : '');
+                      const extraMatCount =
+                        activeMats.length > 1 ? ` +${activeMats.length - 1} lainnya` : '';
+                      const materialSuffix = latestMatTitle
+                        ? ` — Materi: ${latestMatTitle}${extraMatCount}`
+                        : ' — Belum ada materi';
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                          {!r.isPublished ? ' [Draf]' : ''} ({r.students.length} siswa terdaftar)
+                          {materialSuffix}
+                        </option>
+                      );
+                    })
                   )}
                 </select>
               </div>
             </div>
+
+            {selectedRombelForAssign && (() => {
+              const activeMats = selectedRombelForAssign.materials.filter(
+                (m) => !isMaterialPermanentlyExpired(m.createdAtMs)
+              );
+              const fallbackTitle =
+                selectedRombelForAssign.materialTitle &&
+                selectedRombelForAssign.materialTitle !== EMPTY_ROMBEL_MATERIAL_TITLE
+                  ? selectedRombelForAssign.materialTitle
+                  : '';
+              const matLabels =
+                activeMats.length > 0
+                  ? activeMats.map((m) => `${m.subject}: ${m.title}`)
+                  : fallbackTitle
+                  ? [`${selectedRombelForAssign.subject}: ${fallbackTitle}`]
+                  : [];
+              const classSubjects = new Set(
+                (activeMats.length > 0
+                  ? activeMats.map((m) => m.subject)
+                  : fallbackTitle
+                  ? [selectedRombelForAssign.subject]
+                  : []
+                ).map((s) => s.trim().replace(/\s+/g, ' ').toLowerCase())
+              );
+              const selectedQuizObj = savedQuizzes.find(
+                (q) => q.id === selectedQuizIdForAssign
+              );
+              const quizSubjectNorm = (selectedQuizObj?.subject || '')
+                .trim()
+                .replace(/\s+/g, ' ')
+                .toLowerCase();
+              const hasSubjectMismatch = Boolean(
+                selectedQuizObj &&
+                  classSubjects.size > 0 &&
+                  quizSubjectNorm &&
+                  !classSubjects.has(quizSubjectNorm)
+              );
+
+              return (
+                <div className="space-y-2">
+                  <div className="rounded-lg border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs text-[#1E3A5F]">
+                    <span className="font-semibold text-[#1B4D8E]">
+                      Materi di kelas {selectedRombelForAssign.name}:{' '}
+                    </span>
+                    {matLabels.length > 0 ? (
+                      <span className="font-medium text-[#0F2942] break-words">
+                        {matLabels.join(' · ')}
+                      </span>
+                    ) : (
+                      <span className="italic text-[#64748B]">
+                        Belum ada materi diterapkan pada kelas ini.
+                      </span>
+                    )}
+                  </div>
+                  {hasSubjectMismatch && selectedQuizObj && (
+                    <p className="rounded-lg border border-[#F59E0B]/60 bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+                      Perhatian: Mapel kuis <strong>{selectedQuizObj.subject}</strong> tidak cocok dengan materi di kelas{' '}
+                      <strong>{selectedRombelForAssign.name}</strong>. Di ruang siswa, kuis hanya tampil pada materi dengan mata pelajaran yang sama.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             {selectedRombelForAssign && selectedRombelForAssign.students.length === 0 && (
               <p className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">

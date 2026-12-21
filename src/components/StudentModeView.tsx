@@ -15,10 +15,12 @@ import {
   History,
   Loader2,
   Lock,
+  Maximize2,
   Rocket,
   RotateCcw,
   Search,
   Send,
+  ShieldAlert,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -42,6 +44,7 @@ import type {
   StudentChatMessage,
   StudentPortalTab,
 } from '../types/kelasSaku';
+import { filterAssignmentsForMaterial } from '../utils/quizMaterialMatch';
 import { APP_LOGO_SRC } from './PWAInstallButton';
 import { SafeFormattedText } from './SafeFormattedText';
 import { StudentExamView } from './student/StudentExamView';
@@ -63,7 +66,10 @@ interface StudentModeViewProps {
     materialEntry: RombelMaterialEntry,
     bucket: 'hari_ini' | 'terdahulu'
   ) => void;
+  onSwitchMaterial?: (rombel: Rombel, materialEntry: RombelMaterialEntry) => void;
   onResetStudentIdentity: () => void;
+  onFocusLockChange?: (locked: boolean) => void;
+  focusLockAlertNonce?: number;
   messages: StudentChatMessage[];
   onAppendMessages: (
     newMsgs: StudentChatMessage[],
@@ -83,7 +89,10 @@ export function StudentModeView({
   activeTab: controlledTab,
   onChangeTab,
   onConfirmStudentIdentity,
+  onSwitchMaterial,
   onResetStudentIdentity,
+  onFocusLockChange,
+  focusLockAlertNonce = 0,
   messages,
   onAppendMessages,
   onResetChat,
@@ -116,12 +125,58 @@ export function StudentModeView({
   const [isCoPilotOpen, setIsCoPilotOpen] = useState(false);
   const [quizLockedNotice, setQuizLockedNotice] = useState<string | null>(null);
 
+  // Mode Fokus Belajar: Mengunci navigasi keluar sampai selesai baca & selesai kuis
+  const [completedAssignmentIds, setCompletedAssignmentIds] = useState<string[]>([]);
+  const [isFullscreenActive, setIsFullscreenActive] = useState(false);
+  const [focusOverlayVisible, setFocusOverlayVisible] = useState(false);
+  const [focusLeaveCount, setFocusLeaveCount] = useState(0);
+  const [focusBlockMessage, setFocusBlockMessage] = useState<string | null>(null);
+  const wasFullscreenEnteredRef = useRef(false);
+  const focusBlockTimerRef = useRef<number | null>(null);
+
   // Paket Kuis aktif per kelas (hanya tampil setelah siswa konfirmasi & masuk belajar)
   const [activeAssignments, setActiveAssignments] = useState<ExamAssignmentRecord[]>([]);
   const [isLoadingAssignments, setIsLoadingAssignments] = useState(false);
   const [inClassView, setInClassView] = useState<'materi' | 'kuis'>('materi');
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const normalizeClassKey = (schoolName: string | undefined, className: string) =>
+    `${(schoolName || '').trim().toLowerCase()}::${className.trim().replace(/\s+/g, ' ').toLowerCase()}`;
+
+  const showFocusBlockedNotice = (msg?: string) => {
+    const text =
+      msg ||
+      'Mode Fokus aktif! Selesaikan membaca materi dan mengerjakan kuis kelas ini terlebih dahulu sebelum keluar.';
+    if (focusBlockTimerRef.current !== null) {
+      window.clearTimeout(focusBlockTimerRef.current);
+    }
+    setFocusBlockMessage(text);
+    focusBlockTimerRef.current = window.setTimeout(() => {
+      setFocusBlockMessage(null);
+      focusBlockTimerRef.current = null;
+    }, 4500);
+  };
+
+  const requestFocusFullscreen = () => {
+    try {
+      const docEl = document.documentElement;
+      if (docEl.requestFullscreen && !document.fullscreenElement) {
+        void docEl
+          .requestFullscreen()
+          .then(() => {
+            wasFullscreenEnteredRef.current = true;
+            setIsFullscreenActive(true);
+            setFocusOverlayVisible(false);
+          })
+          .catch(() => {
+            // Browser / iframe mungkin menolak fullscreen otomatis
+          });
+      }
+    } catch {
+      // Abaikan bila Fullscreen API tidak tersedia
+    }
+  };
 
   const refreshExamAssignments = async () => {
     setIsLoadingAssignments(true);
@@ -157,8 +212,36 @@ export function StudentModeView({
     setQuizLockedNotice(null);
     if (!confirmedStudentName || !selectedRombel) {
       setInClassView('materi');
+      setCompletedAssignmentIds([]);
+      setFocusOverlayVisible(false);
+      setFocusLeaveCount(0);
+      wasFullscreenEnteredRef.current = false;
     }
   }, [confirmedStudentName, selectedRombel?.id, selectedMaterial?.id, selectedSessionBucket]);
+
+  const selectedClassKey = selectedRombel
+    ? normalizeClassKey(selectedRombel.schoolName, selectedRombel.name)
+    : '';
+
+  useEffect(() => {
+    setCompletedAssignmentIds([]);
+    setFocusLeaveCount(0);
+    setFocusOverlayVisible(false);
+  }, [confirmedStudentName, selectedClassKey]);
+
+  useEffect(() => {
+    if (focusLockAlertNonce > 0) {
+      showFocusBlockedNotice();
+    }
+  }, [focusLockAlertNonce]);
+
+  useEffect(() => {
+    return () => {
+      if (focusBlockTimerRef.current !== null) {
+        window.clearTimeout(focusBlockTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedGateChoice) return;
@@ -216,6 +299,10 @@ export function StudentModeView({
     setHasFinishedReading(false);
     setIsCoPilotOpen(false);
     setQuizLockedNotice(null);
+    setCompletedAssignmentIds([]);
+    setFocusLeaveCount(0);
+    setFocusOverlayVisible(false);
+    requestFocusFullscreen();
     onConfirmStudentIdentity(
       rombel,
       matchedRegistered.id,
@@ -323,6 +410,56 @@ export function StudentModeView({
     'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
   ];
 
+  const getAssignmentsForRombelIds = (rombelIds: string[]) => {
+    const idSet = new Set(rombelIds);
+    return activeAssignments.filter((a) => idSet.has(a.rombelId));
+  };
+
+  const currentBucket: 'hari_ini' | 'terdahulu' =
+    activeTab === 'terdahulu' ? 'terdahulu' : 'hari_ini';
+
+  const isInActiveStudySession = Boolean(
+    confirmedStudentName &&
+      selectedRombel &&
+      selectedMaterial &&
+      !isMaterialPermanentlyExpired(selectedMaterial.createdAtMs) &&
+      selectedSessionBucket === currentBucket
+  );
+
+  const sameClassRombels = selectedRombel
+    ? rombels.filter(
+        (r) =>
+          r.isPublished &&
+          normalizeClassKey(r.schoolName, r.name) ===
+            normalizeClassKey(selectedRombel.schoolName, selectedRombel.name)
+      )
+    : [];
+  const sameClassRombelIds =
+    sameClassRombels.length > 0
+      ? sameClassRombels.map((r) => r.id)
+      : selectedRombel
+      ? [selectedRombel.id]
+      : [];
+  const sameClassAllActiveMaterials = sameClassRombels.flatMap((r) =>
+    r.materials.filter((m) => !isMaterialPermanentlyExpired(m.createdAtMs))
+  );
+  const classAssignments =
+    isInActiveStudySession && selectedMaterial
+      ? filterAssignmentsForMaterial({
+          assignments: activeAssignments,
+          rombelIds: sameClassRombelIds,
+          targetMaterial: selectedMaterial,
+          siblingMaterials: sameClassAllActiveMaterials,
+        })
+      : [];
+  const completedInClassCount = classAssignments.filter((a) =>
+    completedAssignmentIds.includes(a.assignmentId)
+  ).length;
+  const hasCompletedAllQuizzes =
+    classAssignments.length === 0 || completedInClassCount >= classAssignments.length;
+  const isFocusLocked =
+    isInActiveStudySession && !(hasFinishedReading && hasCompletedAllQuizzes);
+
   const studentTabSwitcher = (
     <div
       role="tablist"
@@ -333,8 +470,16 @@ export function StudentModeView({
         type="button"
         role="tab"
         aria-selected={activeTab === 'hari_ini'}
-        onClick={() => setActiveTab('hari_ini')}
+        onClick={() => {
+          if (isFocusLocked) {
+            showFocusBlockedNotice();
+            return;
+          }
+          setActiveTab('hari_ini');
+        }}
         className={`flex min-w-0 min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+          isFocusLocked && activeTab !== 'hari_ini' ? 'opacity-50' : ''
+        } ${
           activeTab === 'hari_ini'
             ? 'bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] text-white shadow-[0_4px_12px_-2px_rgba(37,99,235,0.45)]'
             : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#1D4ED8]'
@@ -347,8 +492,16 @@ export function StudentModeView({
         type="button"
         role="tab"
         aria-selected={activeTab === 'terdahulu'}
-        onClick={() => setActiveTab('terdahulu')}
+        onClick={() => {
+          if (isFocusLocked) {
+            showFocusBlockedNotice();
+            return;
+          }
+          setActiveTab('terdahulu');
+        }}
         className={`flex min-w-0 min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+          isFocusLocked && activeTab !== 'terdahulu' ? 'opacity-50' : ''
+        } ${
           activeTab === 'terdahulu'
             ? 'bg-gradient-to-r from-[#D97706] to-[#B45309] text-white shadow-[0_4px_12px_-2px_rgba(217,119,6,0.4)]'
             : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#B45309]'
@@ -360,19 +513,90 @@ export function StudentModeView({
     </div>
   );
 
-  const getClassAssignments = (rombelId: string) =>
-    activeAssignments.filter((a) => a.rombelId === rombelId);
+  useEffect(() => {
+    onFocusLockChange?.(isFocusLocked);
+  }, [isFocusLocked, onFocusLockChange]);
 
-  const currentBucket: 'hari_ini' | 'terdahulu' =
-    activeTab === 'terdahulu' ? 'terdahulu' : 'hari_ini';
+  useEffect(() => {
+    return () => {
+      onFocusLockChange?.(false);
+    };
+  }, [onFocusLockChange]);
 
-  const isInActiveStudySession = Boolean(
-    confirmedStudentName &&
-      selectedRombel &&
-      selectedMaterial &&
-      !isMaterialPermanentlyExpired(selectedMaterial.createdAtMs) &&
-      selectedSessionBucket === currentBucket
-  );
+  // Penjaga browser Mode Fokus (tab switch, fullscreen exit, tombol Back, tutup tab)
+  useEffect(() => {
+    if (!isFocusLocked) {
+      setFocusOverlayVisible(false);
+      if (document.fullscreenElement && wasFullscreenEnteredRef.current) {
+        wasFullscreenEnteredRef.current = false;
+        void document.exitFullscreen().catch(() => {});
+      }
+      return;
+    }
+
+    const markLeaveScreen = () => {
+      setFocusLeaveCount((c) => c + 1);
+      setFocusOverlayVisible(true);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        markLeaveScreen();
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreenActive(active);
+      if (!active && wasFullscreenEnteredRef.current) {
+        markLeaveScreen();
+      }
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue =
+        'Kamu belum selesai membaca materi dan mengerjakan kuis. Tetap keluar?';
+      return e.returnValue;
+    };
+
+    const handlePopState = () => {
+      window.history.pushState({ kelasSakuFocusLock: true }, '', window.location.href);
+      showFocusBlockedNotice();
+      setFocusOverlayVisible(true);
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ['t', 'n', 'w', 'l'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        showFocusBlockedNotice(
+          'Tetap fokus di layar belajar ini sampai membaca materi dan kuis selesai.'
+        );
+      }
+    };
+
+    setIsFullscreenActive(Boolean(document.fullscreenElement));
+    window.history.pushState({ kelasSakuFocusLock: true }, '', window.location.href);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFocusLocked]);
 
   // Gerbang pilih kelas (rombel) & konfirmasi nama siswa untuk Materi Hari Ini atau Materi Terdahulu
   if (
@@ -541,26 +765,51 @@ export function StudentModeView({
       ? (() => {
           const rombelMap = new Map<
             string,
-            { rombel: Rombel; materials: RombelMaterialEntry[] }
+            {
+              groupKey: string;
+              rombel: Rombel;
+              rombelIds: string[];
+              teacherNames: string[];
+              entries: Array<{ rombel: Rombel; material: RombelMaterialEntry }>;
+            }
           >();
           for (const item of activeGradeGroup.items) {
-            const existing = rombelMap.get(item.rombel.id);
+            const key = normalizeClassKey(item.rombel.schoolName, item.rombel.name);
+            const existing = rombelMap.get(key);
             if (existing) {
-              existing.materials.push(item.material);
+              existing.entries.push(item);
+              if (!existing.rombelIds.includes(item.rombel.id)) {
+                existing.rombelIds.push(item.rombel.id);
+              }
+              const tName = item.material.authorName || item.rombel.teacherName;
+              if (tName && !existing.teacherNames.includes(tName)) {
+                existing.teacherNames.push(tName);
+              }
             } else {
-              rombelMap.set(item.rombel.id, {
+              const tName = item.material.authorName || item.rombel.teacherName;
+              rombelMap.set(key, {
+                groupKey: key,
                 rombel: item.rombel,
-                materials: [item.material],
+                rombelIds: [item.rombel.id],
+                teacherNames: tName ? [tName] : [],
+                entries: [item],
               });
             }
           }
           return Array.from(rombelMap.values())
-            .map((entry) => ({
-              rombel: entry.rombel,
-              materials: [...entry.materials].sort(
-                (a, b) => b.createdAtMs - a.createdAtMs
-              ),
-            }))
+            .map((group) => {
+              const sortedEntries = [...group.entries].sort(
+                (a, b) => b.material.createdAtMs - a.material.createdAtMs
+              );
+              const quizzes = getAssignmentsForRombelIds(group.rombelIds);
+              return {
+                ...group,
+                rombel: sortedEntries[0].rombel,
+                entries: sortedEntries,
+                materials: sortedEntries.map((e) => e.material),
+                quizzes,
+              };
+            })
             .sort((a, b) =>
               a.rombel.name.localeCompare(b.rombel.name, 'id', {
                 numeric: true,
@@ -572,8 +821,64 @@ export function StudentModeView({
 
     const activeRombelGroup =
       activeGradeGroup && selectedRombelGateId
-        ? gradeRombels.find((rg) => rg.rombel.id === selectedRombelGateId) || null
+        ? gradeRombels.find(
+            (rg) =>
+              rg.groupKey === selectedRombelGateId ||
+              rg.rombelIds.includes(selectedRombelGateId)
+          ) || null
         : null;
+
+    const searchClassGroups = searchLower
+      ? (() => {
+          const map = new Map<
+            string,
+            {
+              groupKey: string;
+              schoolKey: string;
+              gradeCode: string;
+              rombel: Rombel;
+              rombelIds: string[];
+              entries: Array<{ rombel: Rombel; material: RombelMaterialEntry }>;
+            }
+          >();
+          for (const entry of filteredEntries) {
+            const cleanSchool = (entry.rombel.schoolName || '').trim();
+            const schoolKey = cleanSchool ? cleanSchool.toLowerCase() : '__default_school__';
+            const groupKey = normalizeClassKey(entry.rombel.schoolName, entry.rombel.name);
+            const gradeCode =
+              detectGradeCode(entry.rombel.name) ||
+              detectGradeCode(entry.material.gradeLevel) ||
+              'LAINNYA';
+            const existing = map.get(groupKey);
+            if (existing) {
+              existing.entries.push(entry);
+              if (!existing.rombelIds.includes(entry.rombel.id)) {
+                existing.rombelIds.push(entry.rombel.id);
+              }
+            } else {
+              map.set(groupKey, {
+                groupKey,
+                schoolKey,
+                gradeCode,
+                rombel: entry.rombel,
+                rombelIds: [entry.rombel.id],
+                entries: [entry],
+              });
+            }
+          }
+          return Array.from(map.values()).map((g) => {
+            const sortedEntries = [...g.entries].sort(
+              (a, b) => b.material.createdAtMs - a.material.createdAtMs
+            );
+            return {
+              ...g,
+              rombel: sortedEntries[0].rombel,
+              entries: sortedEntries,
+              quizzes: getAssignmentsForRombelIds(g.rombelIds),
+            };
+          });
+        })()
+      : [];
 
     return (
       <div>
@@ -737,49 +1042,50 @@ export function StudentModeView({
                     {rombelSearchQuery}&quot;.
                   </p>
                 ) : searchLower ? (
-                  /* Saat siswa mengetik pencarian, tampilkan langsung hasil rombel yang cocok */
+                  /* Saat siswa mengetik pencarian, satu kelas tetap tampil dalam 1 kartu; klik untuk melihat materi/kuis terbarunya */
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 max-h-[460px] overflow-y-auto pr-0.5">
-                    {filteredEntries.map(({ rombel, material }) => (
-                      <button
-                        key={`${rombel.id}-${material.id}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedGateChoice({
-                            rombelId: rombel.id,
-                            materialId: material.id,
-                            bucket: currentBucket,
-                          });
-                          setTypedStudentName('');
-                          setNameInputError(null);
-                        }}
-                        className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC]/80 bg-white px-3.5 py-3 text-left shadow-[0_4px_12px_-8px_rgba(37,99,235,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-display text-xs sm:text-sm font-extrabold text-[#0F2942] truncate">
-                            {rombel.name}
-                            {rombel.schoolName ? ` · ${rombel.schoolName}` : ''}
-                          </p>
-                          <p
-                            className={`text-[11px] font-bold tabular-nums truncate ${
-                              currentBucket === 'terdahulu'
-                                ? 'text-[#B45309]'
-                                : 'text-[#0D9488]'
-                            }`}
-                          >
-                            Terbit {formatMaterialDateTime(material.createdAtMs)}
-                          </p>
-                          <p className="text-[11px] font-semibold text-[#1D4ED8] truncate">
-                            {material.subject} · {material.title}
-                          </p>
-                          <p className="text-[11px] text-[#4B647D] truncate">
-                            {material.authorName || rombel.teacherName}
-                          </p>
-                        </div>
-                        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
-                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                      </button>
-                    ))}
+                    {searchClassGroups.map((group) => {
+                      const newestMat = group.entries[0].material;
+                      return (
+                        <button
+                          key={group.groupKey}
+                          type="button"
+                          onClick={() => {
+                            setRombelSearchQuery('');
+                            setSelectedSchoolKey(group.schoolKey);
+                            setSelectedGradeCode(group.gradeCode);
+                            setSelectedRombelGateId(group.groupKey);
+                          }}
+                          className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC]/80 bg-white px-3.5 py-3 text-left shadow-[0_4px_12px_-8px_rgba(37,99,235,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-display text-xs sm:text-sm font-extrabold text-[#0F2942] truncate">
+                              {group.rombel.name}
+                              {group.rombel.schoolName ? ` · ${group.rombel.schoolName}` : ''}
+                            </p>
+                            <p
+                              className={`text-[11px] font-bold tabular-nums truncate ${
+                                currentBucket === 'terdahulu'
+                                  ? 'text-[#B45309]'
+                                  : 'text-[#0D9488]'
+                              }`}
+                            >
+                              {group.entries.length} materi
+                              {group.quizzes.length > 0 ? ` · ${group.quizzes.length} kuis aktif` : ''}
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#1D4ED8] truncate">
+                              Terbaru: {newestMat.title}
+                            </p>
+                            <p className="text-[11px] text-[#4B647D] truncate">
+                              Klik untuk pilih materi &amp; kuis
+                            </p>
+                          </div>
+                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
+                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : !activeSchoolObj ? (
                   /* Langkah 1: Hanya tampilkan Nama Sekolah */
@@ -873,13 +1179,13 @@ export function StudentModeView({
                     })}
                   </div>
                 ) : !activeRombelGroup ? (
-                  /* Langkah 3: Setelah klik Kelas -> tampilkan pilihan Rombel saja (contoh 6 A, 6 B) */
+                  /* Langkah 3: Setelah klik Kelas -> tampilkan 1 kartu per kelas (materi & kuis terkumpul di dalamnya) */
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {gradeRombels.map(({ rombel, materials }) => (
+                    {gradeRombels.map((group) => (
                       <button
-                        key={rombel.id}
+                        key={group.groupKey}
                         type="button"
-                        onClick={() => setSelectedRombelGateId(rombel.id)}
+                        onClick={() => setSelectedRombelGateId(group.groupKey)}
                         className="group flex w-full min-w-0 min-h-[68px] items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC] bg-white px-4 py-3 text-left shadow-[0_4px_12px_-8px_rgba(37,99,235,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
                       >
                         <div className="flex min-w-0 items-center gap-3">
@@ -888,10 +1194,16 @@ export function StudentModeView({
                           </div>
                           <div className="min-w-0">
                             <p className="font-display text-sm sm:text-base font-extrabold text-[#0F2942] truncate">
-                              {rombel.name}
+                              {group.rombel.name}
                             </p>
                             <p className="text-xs font-medium text-[#1E4F8A] truncate tabular-nums">
-                              Guru: {rombel.teacherName} · {materials.length} materi terbit
+                              {group.entries.length} materi
+                              {group.quizzes.length > 0
+                                ? ` · ${group.quizzes.length} kuis aktif`
+                                : ''}
+                              {group.teacherNames.length > 0
+                                ? ` · ${group.teacherNames[0]}`
+                                : ''}
                             </p>
                           </div>
                         </div>
@@ -903,47 +1215,70 @@ export function StudentModeView({
                     ))}
                   </div>
                 ) : (
-                  /* Langkah 4: Setelah klik Rombel (contoh 6 A) -> barulah tampil materi yang terbit */
-                  <div className="grid grid-cols-1 gap-3 max-h-[460px] overflow-y-auto pr-0.5">
-                    {activeRombelGroup.materials.map((material) => (
-                      <button
-                        key={`${activeRombelGroup.rombel.id}-${material.id}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedGateChoice({
-                            rombelId: activeRombelGroup.rombel.id,
-                            materialId: material.id,
-                            bucket: currentBucket,
-                          });
-                          setTypedStudentName('');
-                          setNameInputError(null);
-                        }}
-                        className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC] bg-white px-4 py-3.5 text-left shadow-[0_4px_12px_-8px_rgba(13,148,136,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="font-display text-sm sm:text-base font-extrabold text-[#0F2942] break-words">
-                            {material.title}
-                          </p>
-                          <p className="text-xs font-bold text-[#1D4ED8]">
-                            {material.subject} · {activeRombelGroup.rombel.name}
-                          </p>
-                          <p
-                            className={`text-[11px] font-semibold tabular-nums ${
-                              currentBucket === 'terdahulu'
-                                ? 'text-[#B45309]'
-                                : 'text-[#0D9488]'
-                            }`}
+                  /* Langkah 4: Setelah klik Rombel -> barulah tampil pilihan materi & kuis terbaru kelas itu */
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 gap-3 max-h-[420px] overflow-y-auto pr-0.5">
+                      {activeRombelGroup.entries.map(({ rombel, material }, idx) => {
+                        const matchedQuizzesForMat = filterAssignmentsForMaterial({
+                          assignments: activeRombelGroup.quizzes,
+                          rombelIds: activeRombelGroup.rombelIds,
+                          targetMaterial: material,
+                          siblingMaterials: activeRombelGroup.materials,
+                        });
+                        return (
+                          <button
+                            key={`${rombel.id}-${material.id}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedGateChoice({
+                                rombelId: rombel.id,
+                                materialId: material.id,
+                                bucket: currentBucket,
+                              });
+                              setTypedStudentName('');
+                              setNameInputError(null);
+                            }}
+                            className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC] bg-white px-4 py-3.5 text-left shadow-[0_4px_12px_-8px_rgba(13,148,136,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
                           >
-                            Terbit {formatMaterialDateTime(material.createdAtMs)} · Guru:{' '}
-                            {material.authorName || activeRombelGroup.rombel.teacherName}
-                          </p>
-                        </div>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-display text-sm sm:text-base font-extrabold text-[#0F2942] break-words">
+                                  {material.title}
+                                </p>
+                                {idx === 0 && (
+                                  <span className="rounded-md bg-[#CCFBF1] px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E]">
+                                    Terbaru
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-bold text-[#1D4ED8]">
+                                {material.subject} · {rombel.name}
+                                {matchedQuizzesForMat.length > 0 && (
+                                  <span className="text-[#0F766E]">
+                                    {' '}
+                                    · {matchedQuizzesForMat.length} kuis {material.subject}
+                                  </span>
+                                )}
+                              </p>
+                              <p
+                                className={`text-[11px] font-semibold tabular-nums ${
+                                  currentBucket === 'terdahulu'
+                                    ? 'text-[#B45309]'
+                                    : 'text-[#0D9488]'
+                                }`}
+                              >
+                                Terbit {formatMaterialDateTime(material.createdAtMs)} · Guru:{' '}
+                                {material.authorName || rombel.teacherName}
+                              </p>
+                            </div>
 
-                        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
-                          <ArrowRight className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                      </button>
-                    ))}
+                            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
+                              <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1085,11 +1420,117 @@ export function StudentModeView({
     );
   }
 
-  const classAssignments = getClassAssignments(selectedRombel.id);
+  const sameClassMaterialEntries = sameClassRombels
+    .flatMap((r) =>
+      r.materials
+        .filter(
+          (m) =>
+            !isMaterialPermanentlyExpired(m.createdAtMs) &&
+            getMaterialLifecycleStage(m.createdAtMs) === currentBucket
+        )
+        .map((m) => ({ rombel: r, material: m }))
+    )
+    .sort((a, b) => b.material.createdAtMs - a.material.createdAtMs);
 
   return (
     <div className="min-w-0 space-y-4">
+      {/* Overlay Peringatan Mode Fokus jika siswa berpindah tab / keluar layar penuh sebelum selesai */}
+      {isFocusLocked && focusOverlayVisible && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Peringatan Mode Fokus Belajar"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/90 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl border-2 border-[#F59E0B] bg-white p-6 text-center shadow-2xl space-y-4">
+            <div className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#D97706]">
+              <ShieldAlert className="h-8 w-8" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-extrabold text-[#0F2942]">
+                Mode Fokus Belajar Aktif!
+              </h2>
+              <p className="text-xs sm:text-sm leading-relaxed text-[#475569]">
+                Kamu terdeteksi meninggalkan layar belajar sebelum selesai membaca materi dan
+                mengerjakan kuis. Jangan membuka Google atau aplikasi lain dulu, ya!
+              </p>
+              {focusLeaveCount > 0 && (
+                <p className="text-xs font-bold text-[#B45309] tabular-nums">
+                  Catatan keluar layar: {focusLeaveCount}x
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFocusOverlayVisible(false);
+                requestFocusFullscreen();
+              }}
+              className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#0F766E] transition-colors cursor-pointer"
+            >
+              <Maximize2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Lanjutkan Belajar (Layar Penuh)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {studentTabSwitcher}
+
+      {/* Status Mode Fokus Belajar & Progres Kunci */}
+      {isFocusLocked ? (
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-[#F59E0B]/60 bg-[#FFFBEB] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex min-w-0 items-start gap-2.5 text-xs text-[#92400E]">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-bold text-[#78350F]">
+                Mode Fokus Aktif · Tidak bisa keluar sebelum tugas selesai
+              </p>
+              <p className="text-[11px] sm:text-xs">
+                1. Baca Materi: <strong>{hasFinishedReading ? 'Selesai' : 'Belum'}</strong>
+                {' · '}
+                2. Kuis:{' '}
+                <strong>
+                  {classAssignments.length === 0
+                    ? 'Tidak ada kuis'
+                    : `${completedInClassCount}/${classAssignments.length} selesai`}
+                </strong>
+                {focusLeaveCount > 0 ? ` · Keluar layar: ${focusLeaveCount}x` : ''}
+              </p>
+            </div>
+          </div>
+
+          {!isFullscreenActive && (
+            <button
+              type="button"
+              onClick={requestFocusFullscreen}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#F59E0B]/60 bg-white px-3 py-1.5 text-xs font-bold text-[#92400E] hover:bg-[#FEF3C7]/60 cursor-pointer"
+            >
+              <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Layar Penuh</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-2xl border border-[#99F6E4] bg-[#F0FDFA] px-4 py-2.5 text-xs font-semibold text-[#0F766E]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Selamat! Kamu sudah menyelesaikan materi dan kuis kelas ini. Mode Fokus terbuka dan kamu
+            bebas keluar atau ganti kelas.
+          </span>
+        </div>
+      )}
+
+      {focusBlockMessage && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#991B1B]"
+        >
+          <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]" aria-hidden="true" />
+          <span>{focusBlockMessage}</span>
+        </div>
+      )}
+
       {/* Bar Identitas Siswa Terkonfirmasi */}
       <div className="flex flex-col gap-2 rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/70 via-[#F0FDFA] to-[#FEF3C7]/55 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3">
         <div className="flex min-w-0 items-center gap-2.5 text-xs sm:text-sm text-[#0F2942]">
@@ -1109,10 +1550,24 @@ export function StudentModeView({
 
         <button
           type="button"
-          onClick={onResetStudentIdentity}
-          className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#F0F7FC] cursor-pointer transition-colors shrink-0"
+          onClick={() => {
+            if (isFocusLocked) {
+              showFocusBlockedNotice();
+              return;
+            }
+            onResetStudentIdentity();
+          }}
+          className={`inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
+            isFocusLocked
+              ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] cursor-not-allowed'
+              : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#F0F7FC] cursor-pointer'
+          }`}
         >
-          <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {isFocusLocked ? (
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[#B45309]" aria-hidden="true" />
+          ) : (
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
           <span>Ganti Kelas / Nama</span>
         </button>
       </div>
@@ -1190,11 +1645,20 @@ export function StudentModeView({
       {inClassView === 'kuis' ? (
         <StudentExamView
           lockedRombel={selectedRombel}
+          lockedRombelIds={sameClassRombelIds}
+          lockedMaterialTitle={selectedMaterial.title}
+          lockedMaterialSubject={selectedMaterial.subject}
           lockedAssignments={classAssignments}
           verifiedStudentName={confirmedStudentName}
+          completedAssignmentIds={completedAssignmentIds}
           isLoadingLockedAssignments={isLoadingAssignments}
           onRefreshLockedAssignments={refreshExamAssignments}
           onBackToMateri={() => setInClassView('materi')}
+          onQuizCompleted={(assignmentId) => {
+            setCompletedAssignmentIds((prev) =>
+              prev.includes(assignmentId) ? prev : [...prev, assignmentId]
+            );
+          }}
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-start">
@@ -1420,6 +1884,46 @@ export function StudentModeView({
                   </button>
                 )}
               </div>
+
+              {sameClassMaterialEntries.length > 1 && onSwitchMaterial && (
+                <div className="mt-3 rounded-xl border border-[#DCEAF6] bg-[#F8FBFE] p-2.5 space-y-1.5">
+                  <span className="block text-[11px] font-bold text-[#1B4D8E]">
+                    Pilihan Materi di Kelas {selectedRombel.name} ({sameClassMaterialEntries.length})
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sameClassMaterialEntries.map(({ rombel, material }, idx) => {
+                      const isActive =
+                        material.id === selectedMaterial.id &&
+                        rombel.id === selectedRombel.id;
+                      return (
+                        <button
+                          key={`${rombel.id}-${material.id}`}
+                          type="button"
+                          onClick={() => onSwitchMaterial(rombel, material)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-[#1B4D8E] bg-[#1B4D8E] text-white'
+                              : 'border-[#CFE2F3] bg-white text-[#1E3A5F] hover:border-[#1B4D8E]/50 hover:bg-[#EFF6FF]'
+                          }`}
+                        >
+                          <span className="truncate max-w-[200px]">{material.title}</span>
+                          {idx === 0 && (
+                            <span
+                              className={`rounded px-1 text-[9px] font-bold ${
+                                isActive
+                                  ? 'bg-white/25 text-white'
+                                  : 'bg-[#CCFBF1] text-[#0F766E]'
+                              }`}
+                            >
+                              Terbaru
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <h3 className="mt-3.5 font-display text-base sm:text-lg font-bold text-[#0D9488] break-words">
                 {materi.title}
