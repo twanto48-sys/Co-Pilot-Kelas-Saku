@@ -3825,7 +3825,10 @@ export function TeacherModeView({
                           ) : null}
                           {' · '}
                           <span className="font-normal text-[#4B647D]">
-                            {log.source} · {log.recordedAt}
+                            {log.source === 'Sesi Siswa'
+                              ? 'Pertanyaan dari Siswa'
+                              : log.source}{' '}
+                            · {log.recordedAt}
                           </span>
                         </p>
                         <p className="mt-1 text-xs text-[#1E3A5F]">

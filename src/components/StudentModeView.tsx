@@ -8,8 +8,6 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardCheck,
   GraduationCap,
   History,
@@ -17,11 +15,9 @@ import {
   Lock,
   Maximize2,
   Rocket,
-  RotateCcw,
   Search,
   Send,
   ShieldAlert,
-  ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import girlSmileIcon from '../assets/images/girl_smile_icon_1797617868953.jpg';
@@ -32,10 +28,6 @@ import {
   isMaterialPermanentlyExpired,
   listActiveExamAssignments,
 } from '../services/accessService';
-import {
-  KelasSakuApiError,
-  sendStudentSocraticMessage,
-} from '../services/kelasSakuApi';
 import type {
   ExamAssignmentRecord,
   MateriGuru,
@@ -46,7 +38,6 @@ import type {
 } from '../types/kelasSaku';
 import { filterAssignmentsForMaterial } from '../utils/quizMaterialMatch';
 import { APP_LOGO_SRC } from './PWAInstallButton';
-import { SafeFormattedText } from './SafeFormattedText';
 import { StudentExamView } from './student/StudentExamView';
 
 interface StudentModeViewProps {
@@ -75,6 +66,9 @@ interface StudentModeViewProps {
     newMsgs: StudentChatMessage[],
     logText?: { question: string; hasPhoto: boolean }
   ) => void;
+  onSendQuestionToTeacher?: (
+    question: string
+  ) => Promise<{ ok: boolean; error?: string; recordedAt?: string }>;
   onResetChat: () => void;
 }
 
@@ -93,9 +87,7 @@ export function StudentModeView({
   onResetStudentIdentity,
   onFocusLockChange,
   focusLockAlertNonce = 0,
-  messages,
-  onAppendMessages,
-  onResetChat,
+  onSendQuestionToTeacher,
 }: StudentModeViewProps) {
   const [internalTab, setInternalTab] = useState<StudentPortalTab>('hari_ini');
   const activeTab = controlledTab ?? internalTab;
@@ -118,11 +110,13 @@ export function StudentModeView({
 
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [streamingReplyText, setStreamingReplyText] = useState('');
+  const [sentQuestions, setSentQuestions] = useState<
+    Array<{ id: string; text: string; materialTitle: string; recordedAt: string }>
+  >([]);
+  const [questionSuccessMsg, setQuestionSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showFullMateri, setShowFullMateri] = useState(true);
   const [hasFinishedReading, setHasFinishedReading] = useState(false);
-  const [isCoPilotOpen, setIsCoPilotOpen] = useState(false);
   const [quizLockedNotice, setQuizLockedNotice] = useState<string | null>(null);
 
   // Mode Fokus Belajar: Mengunci navigasi keluar sampai selesai baca & selesai kuis
@@ -208,7 +202,6 @@ export function StudentModeView({
 
   useEffect(() => {
     setHasFinishedReading(false);
-    setIsCoPilotOpen(false);
     setQuizLockedNotice(null);
     if (!confirmedStudentName || !selectedRombel) {
       setInClassView('materi');
@@ -227,6 +220,10 @@ export function StudentModeView({
     setCompletedAssignmentIds([]);
     setFocusLeaveCount(0);
     setFocusOverlayVisible(false);
+    setSentQuestions([]);
+    setQuestionSuccessMsg(null);
+    setErrorMsg(null);
+    setInputText('');
   }, [confirmedStudentName, selectedClassKey]);
 
   useEffect(() => {
@@ -297,7 +294,6 @@ export function StudentModeView({
     setSelectedGateChoice(null);
     setInClassView('materi');
     setHasFinishedReading(false);
-    setIsCoPilotOpen(false);
     setQuizLockedNotice(null);
     setCompletedAssignmentIds([]);
     setFocusLeaveCount(0);
@@ -322,85 +318,60 @@ export function StudentModeView({
     confirmGateEntry(rombel, materialEntry, bucket);
   };
 
-  const submitStudentTurn = async (textOverride?: string) => {
-    const cleanText = (textOverride ?? inputText).trim();
-    if (!cleanText) {
-      setErrorMsg('Tulis pertanyaan atau langkah kerjamu terlebih dahulu.');
+  const submitStudentQuestionToTeacher = async () => {
+    const cleanText = inputText.trim().replace(/\s+/g, ' ');
+    if (cleanText.length < 2) {
+      setErrorMsg('Tulis pertanyaan minimal 2 huruf terlebih dahulu.');
+      return;
+    }
+    if (!onSendQuestionToTeacher) {
+      setErrorMsg('Layanan kirim pertanyaan ke guru belum siap.');
       return;
     }
 
-    const nowTime = new Intl.DateTimeFormat('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date());
-
-    const userMsg: StudentChatMessage = {
-      id: `msg-u-${Date.now()}`,
-      role: 'user',
-      text: cleanText,
-      timestamp: `${nowTime} WIB`,
-    };
-
-    setInputText('');
     setErrorMsg(null);
-    setStreamingReplyText('');
+    setQuestionSuccessMsg(null);
     setIsSending(true);
 
-    onAppendMessages([userMsg]);
-
-    setTimeout(() => {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 50);
-
     try {
-      const result = await sendStudentSocraticMessage({
-        message: userMsg.text,
-        materiGuru: materi.content,
-        materiTitle: materi.title,
-        materiAttachment: materi.attachment,
-        history: messages,
-        onDelta: (partial) => {
-          setStreamingReplyText(partial);
-        },
-      });
+      const result = await onSendQuestionToTeacher(cleanText);
+      if (!result.ok) {
+        setErrorMsg(result.error || 'Pertanyaan gagal dikirim ke guru.');
+        return;
+      }
 
-      const replyTime = new Intl.DateTimeFormat('id-ID', {
+      const fallbackTime = new Intl.DateTimeFormat('id-ID', {
         hour: '2-digit',
         minute: '2-digit',
       }).format(new Date());
+      const recordedAt = result.recordedAt || `${fallbackTime} WIB`;
 
-      const aiMsg: StudentChatMessage = {
-        id: `msg-ai-${Date.now()}`,
-        role: 'model',
-        text: result.reply,
-        timestamp: `${replyTime} WIB`,
-        blockedBySafety: result.blockedBySafety,
-      };
-
-      setStreamingReplyText('');
-      onAppendMessages([aiMsg], {
-        question: userMsg.text,
-        hasPhoto: false,
-      });
-    } catch (err) {
-      setStreamingReplyText('');
-      setErrorMsg(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal terhubung ke Co-Pilot Kelas Saku.'
+      setSentQuestions((prev) => [
+        ...prev,
+        {
+          id: `tq-${Date.now()}`,
+          text: cleanText,
+          materialTitle: selectedMaterial?.title || materi.title,
+          recordedAt,
+        },
+      ]);
+      setInputText('');
+      setQuestionSuccessMsg(
+        'Pertanyaan berhasil dikirim langsung ke guru dan masuk ke menu 5. Miskonsepsi.'
       );
-    } finally {
-      setIsSending(false);
-      setStreamingReplyText('');
       setTimeout(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 80);
+      }, 60);
+    } catch {
+      setErrorMsg('Pertanyaan gagal dikirim ke guru. Silakan coba lagi.');
+    } finally {
+      setIsSending(false);
     }
   };
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void submitStudentTurn();
+    void submitStudentQuestionToTeacher();
   };
 
   const rombelEmblemTones = [
@@ -1662,186 +1633,119 @@ export function StudentModeView({
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-start">
-          {/* Tanya Co-Pilot: Ringkas (hanya Logo & "Tanya Co-Pilot") sampai diklik siswa */}
+          {/* Tanya Co-Pilot · Kirim ke Guru: Selalu terbuka & tetap di bawah materi */}
           <section
             id="tanya-copilot"
-            aria-label="Ruang tanya jawab Socratic siswa"
-            className={
-              isCoPilotOpen
-                ? 'order-2 min-w-0 lg:order-1 lg:col-span-4 flex flex-col overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white min-h-[380px] max-h-[540px] lg:max-h-[580px]'
-                : 'order-2 min-w-0 lg:col-span-12 overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white'
-            }
+            aria-label="Kirim pertanyaan langsung ke guru"
+            className="order-2 min-w-0 lg:col-span-12 overflow-hidden rounded-2xl border border-[#CFE2F3] bg-white"
           >
-            {!isCoPilotOpen ? (
-              <button
-                type="button"
-                aria-expanded={false}
-                onClick={() => setIsCoPilotOpen(true)}
-                className="flex w-full min-h-[56px] items-center justify-between gap-3 bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-4 py-3 text-left transition-colors hover:from-[#E0F2FE] hover:to-[#CCFBF1]/45 cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={APP_LOGO_SRC}
-                    alt="Logo Co-Pilot Kelas Saku"
-                    referrerPolicy="no-referrer"
-                    className="h-9 w-9 shrink-0 rounded-xl border border-[#BAE6FD] object-contain bg-white p-0.5 shadow-xs"
-                  />
-                  <span className="font-display text-sm sm:text-base font-bold text-[#0F2942] truncate">
-                    Tanya Co-Pilot
-                  </span>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B4D8E]">
-                  <span>Buka</span>
-                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            {/* Compact Header */}
+            <div className="flex items-center gap-2.5 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-4 py-2.5">
+              <img
+                src={APP_LOGO_SRC}
+                alt="Logo Co-Pilot Kelas Saku"
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 shrink-0 rounded-lg border border-[#BAE6FD] object-contain bg-white p-0.5"
+              />
+              <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h2 className="font-display text-sm font-bold text-[#0F2942] truncate">
+                  Tanya Co-Pilot · Kirim ke Guru
+                </h2>
+                <span className="text-[11px] text-[#4B647D] truncate">
+                  ({selectedMaterial.authorName || selectedRombel.teacherName} · {selectedRombel.name})
                 </span>
-              </button>
-            ) : (
-              <>
-                {/* Chat Header */}
-                <div className="flex items-center justify-between gap-2 border-b border-[#D8E6F3] bg-gradient-to-r from-[#EFF6FF] via-[#F8FBFE] to-[#F0FDFA] px-3.5 py-3 sm:px-4">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src={APP_LOGO_SRC}
-                      alt="Logo Co-Pilot Kelas Saku"
-                      referrerPolicy="no-referrer"
-                      className="h-8 w-8 shrink-0 rounded-lg border border-[#BAE6FD] object-contain bg-white p-0.5"
-                    />
-                    <div className="min-w-0">
-                      <h2 className="font-display text-sm font-bold text-[#0F2942] truncate">
-                        Tanya Co-Pilot
-                      </h2>
-                      <p className="flex items-center gap-1 text-[11px] text-[#4B647D] truncate">
-                        <ShieldCheck className="h-3 w-3 shrink-0 text-[#0D9488]" aria-hidden="true" />
-                        <span className="truncate">Sesuai materi {selectedRombel.name}</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={onResetChat}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B4D8E] hover:bg-[#E0F2FE]/50 transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      <span>Reset</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-expanded={true}
-                      onClick={() => setIsCoPilotOpen(false)}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4B647D] hover:text-[#0F2942] transition-colors cursor-pointer"
-                    >
-                      <span>Tutup</span>
-                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-            {/* Messages Feed */}
-            <div className="flex-1 overflow-y-auto p-3 sm:p-3.5 space-y-3 bg-[#F8FBFE]">
-              {messages.map((msg) => {
-                const isUser = msg.role === 'user';
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
-                  >
-                    <div
-                      className={`max-w-[92%] break-words rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm ${
-                        isUser
-                          ? 'bg-[#1B4D8E] text-white shadow-xs'
-                          : msg.blockedBySafety
-                          ? 'border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
-                          : 'border border-[#D8E6F3] bg-white text-[#0F2942]'
-                      }`}
-                    >
-                      {isUser ? (
-                        <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-line">
-                          {msg.text}
-                        </p>
-                      ) : (
-                        <SafeFormattedText text={msg.text} />
-                      )}
-                    </div>
-                    <span className="mt-1 px-1 text-[10px] text-[#4B647D] tabular-nums">
-                      {isUser ? confirmedStudentName : 'Co-Pilot'} · {msg.timestamp}
-                    </span>
-                  </div>
-                );
-              })}
-
-              {isSending && (
-                <div className="flex flex-col items-start">
-                  {streamingReplyText ? (
-                    <div className="max-w-[92%] break-words rounded-2xl border border-[#D8E6F3] bg-white px-3.5 py-2.5 text-xs sm:text-sm text-[#0F2942]">
-                      <SafeFormattedText text={streamingReplyText} />
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 rounded-2xl border border-[#D8E6F3] bg-white px-3.5 py-2.5 text-xs text-[#4B647D]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D9488]" aria-hidden="true" />
-                      <span>Menyiapkan bantuan langkah belajar...</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div ref={chatEndRef} />
+              </div>
             </div>
 
-            {/* Error Alert */}
+            {/* Form Kolom Pertanyaan & Kirim */}
+            <form
+              onSubmit={handleFormSubmit}
+              className="p-3 sm:p-4 space-y-2 bg-white"
+            >
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={inputText}
+                  onChange={(e) => {
+                    setInputText(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitStudentQuestionToTeacher();
+                    }
+                  }}
+                  placeholder="Tulis pertanyaanmu untuk guru di sini..."
+                  className="min-w-0 flex-1 resize-none rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+                />
+
+                <button
+                  type="submit"
+                  disabled={isSending || inputText.trim().length < 2}
+                  aria-label="Kirim pertanyaan ke guru"
+                  className="inline-flex min-h-[44px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  {isSending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{isSending ? 'Mengirim...' : 'Kirim'}</span>
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-[#64748B] tabular-nums">
+                <span>Tekan Enter untuk mengirim langsung ke guru.</span>
+                <span>{inputText.length}/500</span>
+              </div>
+            </form>
+
+            {/* Notifikasi Sukses / Error */}
+            {questionSuccessMsg && (
+              <div
+                role="status"
+                className="border-t border-[#99F6E4] bg-[#F0FDFA] px-4 py-2 text-xs font-medium text-[#0F766E]"
+              >
+                {questionSuccessMsg}
+              </div>
+            )}
             {errorMsg && (
               <div
                 role="alert"
-                className="border-t border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-xs text-[#92400E]"
+                className="border-t border-[#FDE68A] bg-[#FFFBEB] px-4 py-2 text-xs text-[#92400E]"
               >
                 {errorMsg}
               </div>
             )}
 
-            {/* Compact Text-Only Composer (Tanpa Kamera) */}
-            <form
-              onSubmit={handleFormSubmit}
-              className="border-t border-[#D8E6F3] bg-white p-2.5 sm:p-3"
-            >
-                <div className="flex items-end gap-2">
-                  <textarea
-                    rows={2}
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void submitStudentTurn();
-                      }
-                    }}
-                    placeholder="Tulis pertanyaan atau langkah kerjamu di sini..."
-                    className="min-w-0 flex-1 resize-none rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={isSending || !inputText.trim()}
-                    aria-label="Kirim pesan"
-                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            {/* Riwayat Pertanyaan Terkirim (tampil hanya setelah ada pertanyaan dikirim) */}
+            {sentQuestions.length > 0 && (
+              <div className="border-t border-[#E5EFF8] bg-[#F8FBFE] px-4 py-2.5 space-y-1.5">
+                {sentQuestions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#0F2942]"
                   >
-                    <Send className="h-4 w-4" aria-hidden="true" />
-                    <span>Kirim</span>
-                  </button>
-                </div>
-              </form>
-              </>
+                    <p className="min-w-0 flex-1 break-words">
+                      <span className="font-semibold text-[#1B4D8E]">Pertanyaanmu:</span>{' '}
+                      {item.text}
+                    </p>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[#0F766E] tabular-nums">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>Terkirim · {item.recordedAt}</span>
+                    </span>
+                  </div>
+                ))}
+                <div ref={chatEndRef} />
+              </div>
             )}
           </section>
 
           {/* Materi Pelajaran Siswa + Tombol Selesai Membaca */}
           <aside
             id="materi-siswa"
-            className={
-              isCoPilotOpen
-                ? 'order-1 min-w-0 lg:order-2 lg:col-span-8 flex flex-col'
-                : 'order-1 min-w-0 lg:col-span-12 flex flex-col'
-            }
+            className="order-1 min-w-0 lg:col-span-12 flex flex-col"
           >
             <section className="flex flex-1 flex-col rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">

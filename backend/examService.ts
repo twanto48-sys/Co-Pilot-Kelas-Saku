@@ -839,7 +839,7 @@ export async function handleCreateExamAssignment(
         });
       } else {
         const vaultCreate = {
-          ownerUid: String(matchingExisting.data.ownerUid || teacher.uid),
+          ownerUid: teacher.uid,
           assignmentId: existingId,
           quizId: cleanQuizId,
           publicQuestions,
@@ -1249,6 +1249,323 @@ export async function handleUpdateExamAssignment(
   }
 }
 
+function arePublicQuestionsEqual(
+  existingRaw: unknown,
+  expected: PublicQuestionItem[]
+): boolean {
+  if (!Array.isArray(existingRaw) || existingRaw.length !== expected.length) {
+    return false;
+  }
+  for (let i = 0; i < expected.length; i += 1) {
+    const a = existingRaw[i];
+    if (!a || typeof a !== 'object') return false;
+    const rec = a as Record<string, unknown>;
+    const b = expected[i];
+    if (
+      String(rec.id || '') !== b.id ||
+      Number(rec.number || 0) !== b.number ||
+      String(rec.difficulty || '') !== b.difficulty ||
+      String(rec.type || '') !== b.type ||
+      String(rec.question || '') !== b.question ||
+      Number(rec.scoreWeight || 0) !== b.scoreWeight
+    ) {
+      return false;
+    }
+    const aOpts = Array.isArray(rec.options) ? rec.options : [];
+    if (aOpts.length !== b.options.length) return false;
+    for (let j = 0; j < b.options.length; j += 1) {
+      if (String(aOpts[j] ?? '') !== b.options[j]) return false;
+    }
+  }
+  return true;
+}
+
+function areVaultAnswersEqual(
+  existingRaw: unknown,
+  expected: VaultAnswerItem[]
+): boolean {
+  if (!Array.isArray(existingRaw) || existingRaw.length !== expected.length) {
+    return false;
+  }
+  for (let i = 0; i < expected.length; i += 1) {
+    const a = existingRaw[i];
+    if (!a || typeof a !== 'object') return false;
+    const rec = a as Record<string, unknown>;
+    const b = expected[i];
+    if (
+      String(rec.id || '') !== b.id ||
+      Number(rec.number || 0) !== b.number ||
+      String(rec.type || '') !== b.type ||
+      String(rec.question || '') !== b.question ||
+      String(rec.answerKey || '') !== b.answerKey ||
+      String(rec.explanation || '') !== b.explanation ||
+      Number(rec.scoreWeight || 0) !== b.scoreWeight
+    ) {
+      return false;
+    }
+    const aOpts = Array.isArray(rec.options) ? rec.options : [];
+    if (aOpts.length !== b.options.length) return false;
+    for (let j = 0; j < b.options.length; j += 1) {
+      if (String(aOpts[j] ?? '') !== b.options[j]) return false;
+    }
+  }
+  return true;
+}
+
+function parseFirestoreTimestampMs(raw: unknown): number {
+  if (!raw) return 0;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+// Endpoint Guru: Sinkronisasi Otomatis Seluruh Kuis Terbit & Pemulihan Vault yang Hilang
+export async function handleSyncAllExamAssignments(
+  authHeader: string | null | undefined,
+  env: ExamEnv
+): Promise<ExamApiResult> {
+  const secret = resolveSigningSecret(env);
+  if (!secret) {
+    return {
+      status: 503,
+      body: {
+        code: 'API_NOT_CONFIGURED',
+        error: 'Konfigurasi keamanan server belum tersedia.',
+      },
+    };
+  }
+
+  let teacher: VerifiedTeacher;
+  try {
+    teacher = await verifyTeacherRequest(authHeader);
+  } catch {
+    return {
+      status: 401,
+      body: {
+        code: 'UNAUTHORIZED_TEACHER',
+        error: 'Sesi login guru tidak valid atau belum terverifikasi.',
+      },
+    };
+  }
+
+  try {
+    const allAssignments = await firestoreListCollection(
+      'examAssignments',
+      teacher.idToken
+    );
+    const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+
+    const targetAssignments = allAssignments.filter((doc) => {
+      if (!teacher.isInisiator && doc.data.ownerUid !== teacher.uid) {
+        return false;
+      }
+      const createdMs =
+        parseFirestoreTimestampMs(doc.data.createdAt) ||
+        parseFirestoreTimestampMs(doc.data.updatedAt);
+      if (createdMs > 0 && nowMs - createdMs >= THREE_DAYS_MS) {
+        return false;
+      }
+      return true;
+    });
+
+    const syncedAssignments: Array<{
+      assignmentId: string;
+      quizTitle: string;
+      subject: string;
+      gradeLevel: string;
+      questionCount: number;
+      totalMaxScore: number;
+    }> = [];
+    let skippedCount = 0;
+
+    for (const doc of targetAssignments) {
+      const assignmentId = String(doc.data.assignmentId || doc.id || '').trim();
+      const quizId = String(doc.data.quizId || '').trim();
+      if (!isValidAssignmentId(assignmentId) || !quizId) {
+        skippedCount += 1;
+        continue;
+      }
+
+      let quizDoc: { id: string; data: Record<string, unknown> } | null = null;
+      try {
+        quizDoc = await firestoreGetDoc(
+          `quizzes/${encodeURIComponent(quizId)}`,
+          teacher.idToken
+        );
+      } catch {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (!quizDoc) {
+        skippedCount += 1;
+        continue;
+      }
+
+      let sanitized: ReturnType<typeof sanitizeQuestions>;
+      try {
+        sanitized = sanitizeQuestions(quizDoc.data.questions);
+      } catch {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (sanitized.publicQuestions.length === 0) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const nextQuizTitle = String(
+        quizDoc.data.title || doc.data.quizTitle || 'Kuis Kelas'
+      );
+      const nextSubject = String(
+        quizDoc.data.subject || doc.data.subject || 'Tematik SD'
+      );
+      const nextGrade = String(
+        quizDoc.data.gradeLevel || doc.data.gradeLevel || 'Kelas SD'
+      );
+      const nextQuestionCount = sanitized.publicQuestions.length;
+      const nextTotalMaxScore = sanitized.totalMaxScore;
+
+      const vaultId = await deriveVaultId(secret, assignmentId);
+      const existingVaultDoc = await firestoreGetDoc(
+        `examAnswerVaults/${encodeURIComponent(vaultId)}`,
+        teacher.idToken
+      );
+
+      const assignmentOutOfSync =
+        String(doc.data.quizTitle || '') !== nextQuizTitle ||
+        String(doc.data.subject || '') !== nextSubject ||
+        String(doc.data.gradeLevel || '') !== nextGrade ||
+        Number(doc.data.questionCount || 0) !== nextQuestionCount ||
+        Number(doc.data.totalMaxScore || 0) !== nextTotalMaxScore;
+
+      const vaultOutOfSync =
+        !existingVaultDoc ||
+        !arePublicQuestionsEqual(
+          existingVaultDoc.data.publicQuestions,
+          sanitized.publicQuestions
+        ) ||
+        !areVaultAnswersEqual(
+          existingVaultDoc.data.answers,
+          sanitized.vaultAnswers
+        ) ||
+        Number(existingVaultDoc.data.totalMaxScore || 0) !== nextTotalMaxScore;
+
+      if (!assignmentOutOfSync && !vaultOutOfSync) {
+        continue;
+      }
+
+      const assignmentUpdatePayload = {
+        quizTitle: nextQuizTitle,
+        subject: nextSubject,
+        gradeLevel: nextGrade,
+        questionCount: nextQuestionCount,
+        totalMaxScore: nextTotalMaxScore,
+      };
+
+      const writes: Array<Record<string, unknown>> = [
+        {
+          update: {
+            name: firestoreDocPath(`examAssignments/${assignmentId}`),
+            fields: toFirestoreFields(assignmentUpdatePayload),
+          },
+          updateMask: {
+            fieldPaths: Object.keys(assignmentUpdatePayload),
+          },
+          currentDocument: { exists: true },
+          updateTransforms: [
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        },
+      ];
+
+      if (existingVaultDoc) {
+        const vaultUpdatePayload = {
+          publicQuestions: sanitized.publicQuestions,
+          answers: sanitized.vaultAnswers,
+          totalMaxScore: nextTotalMaxScore,
+        };
+        writes.push({
+          update: {
+            name: firestoreDocPath(`examAnswerVaults/${vaultId}`),
+            fields: toFirestoreFields(vaultUpdatePayload),
+          },
+          updateMask: {
+            fieldPaths: Object.keys(vaultUpdatePayload),
+          },
+          currentDocument: { exists: true },
+          updateTransforms: [
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        });
+      } else {
+        const vaultCreatePayload = {
+          ownerUid: teacher.uid,
+          assignmentId,
+          quizId,
+          publicQuestions: sanitized.publicQuestions,
+          answers: sanitized.vaultAnswers,
+          totalMaxScore: nextTotalMaxScore,
+        };
+        writes.push({
+          update: {
+            name: firestoreDocPath(`examAnswerVaults/${vaultId}`),
+            fields: toFirestoreFields(vaultCreatePayload),
+          },
+          currentDocument: { exists: false },
+          updateTransforms: [
+            { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        });
+      }
+
+      const commitRes = await firestoreCommit(writes, teacher.idToken);
+      if (commitRes.ok) {
+        syncedAssignments.push({
+          assignmentId,
+          quizTitle: nextQuizTitle,
+          subject: nextSubject,
+          gradeLevel: nextGrade,
+          questionCount: nextQuestionCount,
+          totalMaxScore: nextTotalMaxScore,
+        });
+      } else {
+        console.error(
+          'Auto-sync assignment commit failed:',
+          assignmentId,
+          commitRes.status,
+          commitRes.text
+        );
+        skippedCount += 1;
+      }
+    }
+
+    return {
+      status: 200,
+      body: {
+        checkedCount: targetAssignments.length,
+        syncedCount: syncedAssignments.length,
+        skippedCount,
+        syncedAssignments,
+      },
+    };
+  } catch (err) {
+    console.error('Error handleSyncAllExamAssignments:', err);
+    return {
+      status: 500,
+      body: {
+        code: 'SYNC_ALL_ERROR',
+        error: 'Terjadi kendala saat menyinkronkan kuis aktif.',
+      },
+    };
+  }
+}
+
 // Endpoint Guru: Hapus Penerbitan Kuis & Vault Terkait
 export async function handleDeleteExamAssignment(
   authHeader: string | null | undefined,
@@ -1499,7 +1816,8 @@ export async function handleStudentEnterExam(
         status: 404,
         body: {
           code: 'QUESTIONS_NOT_READY',
-          error: 'Soal kuis belum tersedia. Minta guru menekan tombol Sinkron.',
+          error:
+            'Soal kuis sedang disinkronkan. Mohon guru membuka Portal Guru sebentar agar kuis otomatis aktif, lalu muat ulang halaman ini.',
         },
       };
     }
@@ -1681,7 +1999,8 @@ export async function handleStudentSubmitExam(
         status: 404,
         body: {
           code: 'ANSWER_VAULT_NOT_FOUND',
-          error: 'Kunci jawaban ujian tidak tersedia. Minta guru memperbarui kuis.',
+          error:
+            'Kunci jawaban kuis sedang disinkronkan. Mohon guru membuka Portal Guru sebentar lalu coba kumpulkan ulang.',
         },
       };
     }

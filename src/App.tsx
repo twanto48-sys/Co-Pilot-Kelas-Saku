@@ -48,7 +48,10 @@ import {
   resolveUserRole,
   saveTeacherWorkspaceMateri,
 } from './services/accessService';
-import { deleteExamAssignmentApi } from './services/kelasSakuApi';
+import {
+  deleteExamAssignmentApi,
+  syncAllExamAssignmentsApi,
+} from './services/kelasSakuApi';
 import type {
   AppMode,
   MateriGuru,
@@ -250,6 +253,13 @@ export default function App() {
             void refreshRombels();
           }
         });
+
+        void targetUser
+          .getIdToken()
+          .then((idToken) => syncAllExamAssignmentsApi(idToken))
+          .catch(() => {
+            // Sinkronisasi kuis latar belakang tidak menghalangi akses Portal Guru
+          });
       }
     } catch {
       setIsAuthorizedTeacher(false);
@@ -448,6 +458,53 @@ export default function App() {
     }
   };
 
+  const handleSendQuestionToTeacher = async (
+    questionText: string
+  ): Promise<{ ok: boolean; error?: string; recordedAt?: string }> => {
+    const cleanQuestion = questionText.trim().replace(/\s+/g, ' ').slice(0, 500);
+    if (cleanQuestion.length < 2) {
+      return {
+        ok: false,
+        error: 'Tulis pertanyaan minimal 2 huruf terlebih dahulu.',
+      };
+    }
+    if (!selectedRombel || !confirmedStudentId || !confirmedStudentName) {
+      return {
+        ok: false,
+        error: 'Identitas kelas atau nama siswa belum terverifikasi. Silakan pilih kelas ulang.',
+      };
+    }
+
+    const nowTime = new Intl.DateTimeFormat('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date());
+    const recordedAt = `${nowTime} WIB`;
+    const noteText = selectedMaterial
+      ? `Pertanyaan materi: ${selectedMaterial.subject} - ${selectedMaterial.title}`
+      : 'Pertanyaan langsung dari Mode Siswa';
+
+    try {
+      await addRombelStudentLog({
+        rombelId: selectedRombel.id,
+        rombelName: selectedRombel.name,
+        studentId: confirmedStudentId,
+        studentName: confirmedStudentName,
+        question: cleanQuestion,
+        studentAttempt: '-',
+        errorNote: noteText.slice(0, 300),
+        recordedAt,
+        source: 'Sesi Siswa',
+      });
+      return { ok: true, recordedAt };
+    } catch {
+      return {
+        ok: false,
+        error: 'Pertanyaan belum berhasil terkirim ke guru. Periksa koneksi internet lalu coba lagi.',
+      };
+    }
+  };
+
   const handleResetChat = () => {
     setMessages([
       buildPersonalizedWelcome(confirmedStudentName, selectedRombel, selectedMaterial),
@@ -635,6 +692,7 @@ export default function App() {
                 focusLockAlertNonce={focusLockAlertNonce}
                 messages={messages}
                 onAppendMessages={handleAppendMessages}
+                onSendQuestionToTeacher={handleSendQuestionToTeacher}
                 onResetChat={handleResetChat}
               />
             </div>

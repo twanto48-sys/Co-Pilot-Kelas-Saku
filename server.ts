@@ -16,6 +16,7 @@ import {
   handleDeleteExamAssignment,
   handleStudentEnterExam,
   handleStudentSubmitExam,
+  handleSyncAllExamAssignments,
   handleUpdateExamAssignment,
   type ExamEnv,
 } from './backend/examService.ts';
@@ -89,6 +90,14 @@ app.post('/api/guru/assignments', async (req, res) => {
   const result = await handleCreateExamAssignment(
     req.headers.authorization,
     req.body,
+    getNodeEnv()
+  );
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/guru/assignments/sync-all', async (req, res) => {
+  const result = await handleSyncAllExamAssignments(
+    req.headers.authorization,
     getNodeEnv()
   );
   res.status(result.status).json(result.body);

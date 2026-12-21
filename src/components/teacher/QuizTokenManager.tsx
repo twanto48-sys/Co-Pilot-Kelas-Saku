@@ -9,7 +9,6 @@ import {
   EyeOff,
   FilePlus2,
   GraduationCap,
-  ListChecks,
   Loader2,
   Plus,
   Power,
@@ -36,6 +35,7 @@ import {
   deleteExamAssignmentApi,
   generateStructuredQuiz,
   KelasSakuApiError,
+  syncAllExamAssignmentsApi,
   updateExamAssignmentApi,
 } from '../../services/kelasSakuApi';
 import type {
@@ -214,6 +214,47 @@ export function QuizTokenManager({
       setSavedQuizzes(activeQuizzes);
       setAssignments(activeAssignments);
       setSubmissions(activeSubmissions);
+
+      if (currentUser && activeAssignments.length > 0) {
+        void currentUser
+          .getIdToken()
+          .then((idToken) => syncAllExamAssignmentsApi(idToken))
+          .then((syncRes) => {
+            if (syncRes.syncedAssignments.length > 0) {
+              const syncMap = new Map(
+                syncRes.syncedAssignments.map((s) => [s.assignmentId, s])
+              );
+              const nowSec = Math.floor(Date.now() / 1000);
+              setAssignments((prev) =>
+                prev.map((a) => {
+                  const patched = syncMap.get(a.assignmentId);
+                  return patched
+                    ? {
+                        ...a,
+                        quizTitle: patched.quizTitle,
+                        subject: patched.subject,
+                        gradeLevel: patched.gradeLevel,
+                        questionCount: patched.questionCount,
+                        totalMaxScore: patched.totalMaxScore,
+                        updatedAt: { seconds: nowSec },
+                      }
+                    : a;
+                })
+              );
+              setDirtyQuizIds((prev) =>
+                prev.filter(
+                  (id) =>
+                    !activeAssignments.some(
+                      (a) => a.quizId === id && syncMap.has(a.assignmentId)
+                    )
+                )
+              );
+            }
+          })
+          .catch(() => {
+            // Abaikan error sinkron latar belakang agar tampilan Arsip tetap terbuka lancar
+          });
+      }
 
       if (activeQuizzes.length > 0 && !selectedQuizIdForAssign) {
         if (viewScope === 'create') {
@@ -566,17 +607,65 @@ export function QuizTokenManager({
       ]);
       setEditingQuizId(savedId);
       setSelectedQuizIdForAssign(savedId);
-      const isAlreadyPublished = assignments.some((a) => a.quizId === savedId);
-      if (isAlreadyPublished) {
-        setDirtyQuizIds((prev) =>
-          prev.includes(savedId) ? prev : [...prev, savedId]
+      const matchingAssignments = assignments.filter((a) => a.quizId === savedId);
+      if (matchingAssignments.length > 0) {
+        const currentUser = auth.currentUser;
+        if (currentUser) {
+          const idToken = await currentUser.getIdToken();
+          const syncResults = await Promise.allSettled(
+            matchingAssignments.map((a) =>
+              updateExamAssignmentApi(idToken, a.assignmentId, {
+                syncFromQuiz: true,
+              })
+            )
+          );
+          const succeededIds = new Set<string>();
+          syncResults.forEach((res, idx) => {
+            if (res.status === 'fulfilled') {
+              succeededIds.add(matchingAssignments[idx].assignmentId);
+            }
+          });
+          if (succeededIds.size > 0) {
+            const nowSec = Math.floor(Date.now() / 1000);
+            setAssignments((prev) =>
+              prev.map((a) =>
+                succeededIds.has(a.assignmentId)
+                  ? {
+                      ...a,
+                      quizTitle: cleanTitle,
+                      subject: cleanSubject,
+                      gradeLevel: cleanGrade,
+                      questionCount: draftQuestions.length,
+                      totalMaxScore: totalDraftMaxScore,
+                      updatedAt: { seconds: nowSec },
+                    }
+                  : a
+              )
+            );
+          }
+          if (succeededIds.size === matchingAssignments.length) {
+            setDirtyQuizIds((prev) => prev.filter((id) => id !== savedId));
+            setQuizNotice(
+              `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}) dan otomatis tersinkron ke ${succeededIds.size} kelas di 4. Arsip.`
+            );
+          } else {
+            setDirtyQuizIds((prev) =>
+              prev.includes(savedId) ? prev : [...prev, savedId]
+            );
+            setQuizNotice(
+              `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Sebagian kelas sedang disinkronkan otomatis saat 4. Arsip dibuka.`
+            );
+          }
+        } else {
+          setQuizNotice(
+            `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}).`
+          );
+        }
+      } else {
+        setQuizNotice(
+          `Draf kuis "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Pilih kelas & klik "Terbitkan Kuis ke Kelas" di bawah agar masuk ke 4. Arsip.`
         );
       }
-      setQuizNotice(
-        isAlreadyPublished
-          ? `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Klik "Terbitkan Pembaruan ke Kelas" di bawah agar kuis di 4. Arsip ikut diperbarui.`
-          : `Draf kuis "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Pilih kelas & klik "Terbitkan Kuis ke Kelas" di bawah agar masuk ke 4. Arsip.`
-      );
     } catch (err) {
       setQuizError(
         err instanceof Error ? err.message : 'Gagal menyimpan bank soal ke Firestore.'
@@ -903,50 +992,6 @@ export function QuizTokenManager({
     } catch (err) {
       setAssignError(
         err instanceof KelasSakuApiError ? err.message : 'Gagal mengubah aturan pengerjaan.'
-      );
-    } finally {
-      setAssignBusy(false);
-    }
-  };
-
-  const handleSyncAssignmentFromQuiz = async (item: ExamAssignmentRecord) => {
-    const idToken = await getIdTokenOrError();
-    if (!idToken) return;
-    setAssignBusy(true);
-    setAssignError(null);
-    setAssignNotice(null);
-    try {
-      await updateExamAssignmentApi(idToken, item.assignmentId, {
-        syncFromQuiz: true,
-      });
-      const matchedQuiz = savedQuizzes.find((q) => q.id === item.quizId);
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (matchedQuiz) {
-        setAssignments((prev) =>
-          prev.map((a) =>
-            a.assignmentId === item.assignmentId
-              ? {
-                  ...a,
-                  quizTitle: matchedQuiz.title,
-                  subject: matchedQuiz.subject,
-                  gradeLevel: matchedQuiz.gradeLevel,
-                  questionCount: matchedQuiz.questions.length,
-                  totalMaxScore: matchedQuiz.totalMaxScore,
-                  updatedAt: { seconds: nowSec },
-                }
-              : a
-          )
-        );
-      }
-      setDirtyQuizIds((prev) => prev.filter((id) => id !== item.quizId));
-      setAssignNotice(
-        `Soal & kunci jawaban "${matchedQuiz?.title || item.quizTitle}" untuk ${item.rombelName} diperbarui tanpa menduplikasi kuis.`
-      );
-    } catch (err) {
-      setAssignError(
-        err instanceof KelasSakuApiError
-          ? err.message
-          : 'Gagal menyinkronkan soal dari Bank Soal.'
       );
     } finally {
       setAssignBusy(false);
@@ -1648,16 +1693,10 @@ export function QuizTokenManager({
                           {quiz.sourceType === 'materi_ai' ? 'AI Materi' : 'Manual'}
                         </span>
                         {publishedCount > 0 ? (
-                          <span
-                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                              quizHasPendingEdits
-                                ? 'bg-[#FEF3C7] text-[#92400E]'
-                                : 'bg-[#CCFBF1] text-[#0F766E]'
-                            }`}
-                          >
+                          <span className="rounded-md bg-[#CCFBF1] px-2 py-0.5 text-[11px] font-semibold text-[#0F766E]">
                             {quizHasPendingEdits
-                              ? 'Perubahan belum terbit'
-                              : `Terbit di ${publishedCount} kelas`}
+                              ? `Terbit di ${publishedCount} kelas (Menyinkronkan...)`
+                              : `Terbit di ${publishedCount} kelas · Tersinkron`}
                           </span>
                         ) : (
                           <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-semibold text-[#92400E]">
@@ -2031,10 +2070,15 @@ export function QuizTokenManager({
           )}
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-[#0F2942]">
-                Daftar Kuis per Kelas ({assignments.length})
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#0F2942]">
+                  Daftar Kuis per Kelas ({assignments.length})
+                </h3>
+                <p className="text-[11px] text-[#4B647D]">
+                  Seluruh materi, kelas, dan kuis yang masuk ke 4. Arsip tersinkron otomatis ke Mode Siswa.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => void loadTeacherExamData()}
@@ -2101,9 +2145,9 @@ export function QuizTokenManager({
                               Bank Soal Dihapus
                             </span>
                           ) : (
-                            isQuizContentModifiedSincePublish(matchedSourceQuiz, item) && (
-                              <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#92400E]">
-                                Ada Perubahan
+                            item.active && (
+                              <span className="rounded-md bg-[#E0F2FE] px-2 py-0.5 text-[11px] font-semibold text-[#0369A1]">
+                                Tersinkron Otomatis
                               </span>
                             )
                           )}
@@ -2142,25 +2186,6 @@ export function QuizTokenManager({
                         >
                           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{item.singleAttempt ? 'Mode 1x' : 'Multi'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={
-                            assignBusy ||
-                            sourceQuizMissing ||
-                            deletingAssignmentId === item.assignmentId
-                          }
-                          onClick={() => handleSyncAssignmentFromQuiz(item)}
-                          title={
-                            sourceQuizMissing
-                              ? 'Bank soal asal sudah dihapus dari Bank Soal'
-                              : 'Sinkronkan perubahan soal/bobot terbaru dari Bank Soal'
-                          }
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CFE2F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B647D] hover:text-[#1B4D8E] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Sinkron</span>
                         </button>
 
                         <button

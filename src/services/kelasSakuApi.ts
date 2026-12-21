@@ -401,6 +401,42 @@ export async function deleteExamAssignmentApi(
   await parseApiJson(response, 'Gagal menghapus kuis kelas.');
 }
 
+export interface SyncedAssignmentSummary {
+  assignmentId: string;
+  quizTitle: string;
+  subject: string;
+  gradeLevel: string;
+  questionCount: number;
+  totalMaxScore: number;
+}
+
+export async function syncAllExamAssignmentsApi(
+  idToken: string
+): Promise<{
+  checkedCount: number;
+  syncedCount: number;
+  skippedCount: number;
+  syncedAssignments: SyncedAssignmentSummary[];
+}> {
+  const response = await fetch('/api/guru/assignments/sync-all', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+
+  const data = await parseApiJson(
+    response,
+    'Gagal menyinkronkan kuis terbit secara otomatis.'
+  );
+  return data as {
+    checkedCount: number;
+    syncedCount: number;
+    skippedCount: number;
+    syncedAssignments: SyncedAssignmentSummary[];
+  };
+}
+
 export async function enterStudentExamApi(payload: {
   assignmentId: string;
   studentName: string;
