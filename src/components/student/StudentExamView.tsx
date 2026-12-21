@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -41,6 +41,7 @@ interface StudentExamViewProps {
   onRefreshLockedAssignments?: () => Promise<void> | void;
   onBackToMateri?: () => void;
   onQuizCompleted?: (assignmentId: string) => void;
+  onExitToStudentHome?: () => void;
 }
 
 export function StudentExamView({
@@ -55,15 +56,17 @@ export function StudentExamView({
   onRefreshLockedAssignments,
   onBackToMateri,
   onQuizCompleted,
+  onExitToStudentHome,
 }: StudentExamViewProps) {
-  const allowedRombelIdSet = new Set(
+  const rombelIdsKey =
     lockedRombelIds && lockedRombelIds.length > 0
-      ? lockedRombelIds
-      : [lockedRombel.id]
-  );
-  const assignments = lockedAssignments.filter((a) =>
-    allowedRombelIdSet.has(a.rombelId)
-  );
+      ? lockedRombelIds.join('|')
+      : lockedRombel.id;
+
+  const assignments = useMemo(() => {
+    const allowedSet = new Set(rombelIdsKey.split('|').filter(Boolean));
+    return lockedAssignments.filter((a) => allowedSet.has(a.rombelId));
+  }, [lockedAssignments, rombelIdsKey]);
 
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [isEntering, setIsEntering] = useState(false);
@@ -78,6 +81,8 @@ export function StudentExamView({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] =
     useState<StudentExamSubmitResult | null>(null);
+  const [returnCountdownSec, setReturnCountdownSec] = useState(5);
+  const [autoReturnPaused, setAutoReturnPaused] = useState(false);
 
   useEffect(() => {
     setSession(null);
@@ -86,6 +91,8 @@ export function StudentExamView({
     setConfirmIncomplete(false);
     setSubmitError(null);
     setGateError(null);
+    setReturnCountdownSec(5);
+    setAutoReturnPaused(false);
   }, [lockedRombel.id, verifiedStudentName]);
 
   useEffect(() => {
@@ -101,6 +108,28 @@ export function StudentExamView({
       setSelectedAssignmentId(assignments[0].assignmentId);
     }
   }, [assignments, selectedAssignmentId]);
+
+  useEffect(() => {
+    if (!submitResult || !onExitToStudentHome || autoReturnPaused) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setReturnCountdownSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [submitResult, onExitToStudentHome, autoReturnPaused]);
+
+  useEffect(() => {
+    if (submitResult && onExitToStudentHome && returnCountdownSec === 0) {
+      handleExitToHome();
+    }
+  }, [submitResult, onExitToStudentHome, returnCountdownSec]);
 
   const handleEnterExam = async (e: FormEvent) => {
     e.preventDefault();
@@ -159,7 +188,7 @@ export function StudentExamView({
   };
 
   const handleSubmitExam = async (forceSubmit = false) => {
-    if (!session) return;
+    if (!session || isSubmitting) return;
 
     const unansweredCount = session.questions.filter(
       (q) => !(answersByQuestionId[q.id] || '').trim()
@@ -184,6 +213,8 @@ export function StudentExamView({
         })),
       });
       setSubmitResult(result);
+      setReturnCountdownSec(5);
+      setAutoReturnPaused(false);
       onQuizCompleted?.(session.assignmentId);
     } catch (err) {
       setSubmitError(
@@ -203,7 +234,21 @@ export function StudentExamView({
     setConfirmIncomplete(false);
     setSubmitError(null);
     setGateError(null);
+    setReturnCountdownSec(5);
+    setAutoReturnPaused(false);
     void onRefreshLockedAssignments?.();
+  };
+
+  const handleExitToHome = () => {
+    setSession(null);
+    setSubmitResult(null);
+    setAnswersByQuestionId({});
+    setConfirmIncomplete(false);
+    setSubmitError(null);
+    setGateError(null);
+    setReturnCountdownSec(5);
+    setAutoReturnPaused(false);
+    onExitToStudentHome?.();
   };
 
   // STATE 3: Hasil & Pembahasan setelah submit di server
@@ -311,6 +356,41 @@ export function StudentExamView({
           <p className="mt-3 text-xs sm:text-sm font-medium text-[#0F2942]">
             {scoreTone.label}
           </p>
+
+          {onExitToStudentHome && (
+            <div className="mt-4 flex flex-col gap-2.5 rounded-xl border border-[#BAE6FD] bg-white/90 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs font-medium text-[#0F2942]">
+                {autoReturnPaused ? (
+                  'Kembali otomatis dijeda agar kamu bisa membaca pembahasan.'
+                ) : (
+                  <>
+                    Kuis selesai! Kembali otomatis ke tampilan awal{' '}
+                    <strong>Ruang Belajar Siswa SD</strong> dalam{' '}
+                    <strong className="text-[#1B4D8E] tabular-nums">
+                      {returnCountdownSec}
+                    </strong>{' '}
+                    detik.
+                  </>
+                )}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAutoReturnPaused((p) => !p)}
+                  className="min-h-[36px] rounded-lg border border-[#CFE2F3] bg-[#F8FBFE] px-3 py-1.5 text-xs font-semibold text-[#4B647D] hover:text-[#0F2942] cursor-pointer"
+                >
+                  {autoReturnPaused ? 'Lanjutkan Otomatis' : 'Lihat Pembahasan'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitToHome}
+                  className="min-h-[36px] rounded-lg bg-[#1B4D8E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#163E73] cursor-pointer"
+                >
+                  Kembali Sekarang
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         <section

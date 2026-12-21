@@ -136,6 +136,9 @@ export default function App() {
   const materiRef = useRef(materi);
   materiRef.current = materi;
   const publishNoticeTimerRef = useRef<number | null>(null);
+  const rombelsCountRef = useRef(0);
+  rombelsCountRef.current = firestoreRombels.length;
+  const rombelsInFlightRef = useRef<Promise<void> | null>(null);
 
   const showTimedPublishNotice = (message: string, durationMs = 3500) => {
     if (publishNoticeTimerRef.current !== null) {
@@ -173,35 +176,44 @@ export default function App() {
       : activeSelectedRombelMaterials[0] || null;
 
   const refreshRombels = async () => {
-    setIsLoadingRombels(true);
-    try {
-      const loaded = await listRombelsWithStudents();
-      setFirestoreRombels(loaded);
-
-      if (selectedRombelId) {
-        const matched = loaded.find((r) => r.id === selectedRombelId);
-        if (!matched) {
-          setSelectedRombelId(null);
-          setSelectedMaterialId(null);
-          setSelectedSessionBucket(null);
-          setConfirmedStudentId(null);
-          setConfirmedStudentName(null);
-        } else if (
-          selectedMaterialId &&
-          !matched.materials.some((m) => m.id === selectedMaterialId)
-        ) {
-          setSelectedRombelId(null);
-          setSelectedMaterialId(null);
-          setSelectedSessionBucket(null);
-          setConfirmedStudentId(null);
-          setConfirmedStudentName(null);
-        }
-      }
-    } catch {
-      // Abaikan jika gagal membaca daftar kelas agar tidak memicu crash UI
-    } finally {
-      setIsLoadingRombels(false);
+    if (rombelsInFlightRef.current) {
+      return rombelsInFlightRef.current;
     }
+    const task = (async () => {
+      setIsLoadingRombels(true);
+      try {
+        const loaded = await listRombelsWithStudents();
+        rombelsCountRef.current = loaded.length;
+        setFirestoreRombels(loaded);
+
+        if (selectedRombelId) {
+          const matched = loaded.find((r) => r.id === selectedRombelId);
+          if (!matched) {
+            setSelectedRombelId(null);
+            setSelectedMaterialId(null);
+            setSelectedSessionBucket(null);
+            setConfirmedStudentId(null);
+            setConfirmedStudentName(null);
+          } else if (
+            selectedMaterialId &&
+            !matched.materials.some((m) => m.id === selectedMaterialId)
+          ) {
+            setSelectedRombelId(null);
+            setSelectedMaterialId(null);
+            setSelectedSessionBucket(null);
+            setConfirmedStudentId(null);
+            setConfirmedStudentName(null);
+          }
+        }
+      } catch {
+        // Abaikan jika gagal membaca daftar kelas agar tidak memicu crash UI
+      } finally {
+        setIsLoadingRombels(false);
+        rombelsInFlightRef.current = null;
+      }
+    })();
+    rombelsInFlightRef.current = task;
+    return task;
   };
 
   const syncRoleAndWorkspace = async (targetUser: User | null) => {
@@ -234,7 +246,7 @@ export default function App() {
             // Abaikan bila gagal menyinkronkan rombel otomatis saat login
           }
           await refreshRombels();
-        } else if (firestoreRombels.length === 0) {
+        } else if (rombelsCountRef.current === 0) {
           await refreshRombels();
         }
 
@@ -409,6 +421,7 @@ export default function App() {
     setSelectedRombelId(null);
     setSelectedMaterialId(null);
     setSelectedSessionBucket(null);
+    setStudentTab('hari_ini');
     setMessages([INITIAL_WELCOME_MESSAGE]);
   };
 

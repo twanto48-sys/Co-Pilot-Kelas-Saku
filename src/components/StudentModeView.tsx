@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -397,32 +397,80 @@ export function StudentModeView({
       selectedSessionBucket === currentBucket
   );
 
-  const sameClassRombels = selectedRombel
-    ? rombels.filter(
-        (r) =>
-          r.isPublished &&
-          normalizeClassKey(r.schoolName, r.name) ===
-            normalizeClassKey(selectedRombel.schoolName, selectedRombel.name)
-      )
-    : [];
-  const sameClassRombelIds =
-    sameClassRombels.length > 0
-      ? sameClassRombels.map((r) => r.id)
-      : selectedRombel
-      ? [selectedRombel.id]
-      : [];
-  const sameClassAllActiveMaterials = sameClassRombels.flatMap((r) =>
-    r.materials.filter((m) => !isMaterialPermanentlyExpired(m.createdAtMs))
+  const sameClassRombels = useMemo(
+    () =>
+      selectedRombel
+        ? rombels.filter(
+            (r) =>
+              r.isPublished &&
+              normalizeClassKey(r.schoolName, r.name) ===
+                normalizeClassKey(selectedRombel.schoolName, selectedRombel.name)
+          )
+        : [],
+    [rombels, selectedRombel]
   );
-  const classAssignments =
-    isInActiveStudySession && selectedMaterial
-      ? filterAssignmentsForMaterial({
-          assignments: activeAssignments,
-          rombelIds: sameClassRombelIds,
-          targetMaterial: selectedMaterial,
-          siblingMaterials: sameClassAllActiveMaterials,
-        })
-      : [];
+  const sameClassRombelIds = useMemo(
+    () =>
+      sameClassRombels.length > 0
+        ? sameClassRombels.map((r) => r.id)
+        : selectedRombel
+        ? [selectedRombel.id]
+        : [],
+    [sameClassRombels, selectedRombel]
+  );
+  const sameClassAllActiveMaterials = useMemo(
+    () =>
+      sameClassRombels.flatMap((r) =>
+        r.materials.filter((m) => !isMaterialPermanentlyExpired(m.createdAtMs))
+      ),
+    [sameClassRombels]
+  );
+  const classAssignments = useMemo(
+    () =>
+      isInActiveStudySession && selectedMaterial
+        ? filterAssignmentsForMaterial({
+            assignments: activeAssignments,
+            rombelIds: sameClassRombelIds,
+            targetMaterial: selectedMaterial,
+            siblingMaterials: sameClassAllActiveMaterials,
+          })
+        : [],
+    [
+      isInActiveStudySession,
+      selectedMaterial,
+      activeAssignments,
+      sameClassRombelIds,
+      sameClassAllActiveMaterials,
+    ]
+  );
+
+  const handleExitToStudentHome = () => {
+    if (document.fullscreenElement) {
+      wasFullscreenEnteredRef.current = false;
+      void document.exitFullscreen().catch(() => {});
+    }
+    setSelectedSchoolKey(null);
+    setSelectedGradeCode(null);
+    setSelectedRombelGateId(null);
+    setSelectedGateChoice(null);
+    setRombelSearchQuery('');
+    setTypedStudentName('');
+    setNameInputError(null);
+    setInClassView('materi');
+    setHasFinishedReading(false);
+    setQuizLockedNotice(null);
+    setCompletedAssignmentIds([]);
+    setFocusOverlayVisible(false);
+    setFocusLeaveCount(0);
+    setSentQuestions([]);
+    setQuestionSuccessMsg(null);
+    setErrorMsg(null);
+    setInputText('');
+    setActiveTab('hari_ini');
+    onResetStudentIdentity();
+    void refreshExamAssignments();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const completedInClassCount = classAssignments.filter((a) =>
     completedAssignmentIds.includes(a.assignmentId)
   ).length;
@@ -1630,6 +1678,7 @@ export function StudentModeView({
               prev.includes(assignmentId) ? prev : [...prev, assignmentId]
             );
           }}
+          onExitToStudentHome={handleExitToStudentHome}
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 items-start">

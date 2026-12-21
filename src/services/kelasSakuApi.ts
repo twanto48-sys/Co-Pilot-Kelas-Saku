@@ -410,31 +410,55 @@ export interface SyncedAssignmentSummary {
   totalMaxScore: number;
 }
 
-export async function syncAllExamAssignmentsApi(
-  idToken: string
-): Promise<{
+type SyncAllResponse = {
   checkedCount: number;
   syncedCount: number;
   skippedCount: number;
   syncedAssignments: SyncedAssignmentSummary[];
-}> {
-  const response = await fetch('/api/guru/assignments/sync-all', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
+};
+
+let syncAllInFlight: Promise<SyncAllResponse> | null = null;
+let lastSyncAllResult: SyncAllResponse | null = null;
+let lastSyncAllAtMs = 0;
+const SYNC_ALL_COOLDOWN_MS = 15000;
+
+export async function syncAllExamAssignmentsApi(
+  idToken: string,
+  options?: { force?: boolean }
+): Promise<SyncAllResponse> {
+  const force = Boolean(options?.force);
+  if (
+    !force &&
+    lastSyncAllResult &&
+    Date.now() - lastSyncAllAtMs < SYNC_ALL_COOLDOWN_MS
+  ) {
+    return lastSyncAllResult;
+  }
+  if (syncAllInFlight) {
+    return syncAllInFlight;
+  }
+
+  syncAllInFlight = (async () => {
+    const response = await fetch('/api/guru/assignments/sync-all', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+
+    const data = await parseApiJson(
+      response,
+      'Gagal menyinkronkan kuis terbit secara otomatis.'
+    );
+    const typed = data as SyncAllResponse;
+    lastSyncAllResult = typed;
+    lastSyncAllAtMs = Date.now();
+    return typed;
+  })().finally(() => {
+    syncAllInFlight = null;
   });
 
-  const data = await parseApiJson(
-    response,
-    'Gagal menyinkronkan kuis terbit secara otomatis.'
-  );
-  return data as {
-    checkedCount: number;
-    syncedCount: number;
-    skippedCount: number;
-    syncedAssignments: SyncedAssignmentSummary[];
-  };
+  return syncAllInFlight;
 }
 
 export async function enterStudentExamApi(payload: {
