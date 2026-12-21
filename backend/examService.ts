@@ -56,8 +56,57 @@ interface VaultAnswerItem {
   scoreWeight: number;
 }
 
+const CANDIDATE_SECRET_NAMES = [
+  'vault_signing_secret',
+  'exam_vault_secret',
+  'gemini_api_key',
+  'api_key',
+  'google_api_key',
+  'google_generative_ai_api_key',
+  'gemini_key',
+  'vite_gemini_api_key',
+  'vite_api_key',
+];
+
+function cleanSecretValue(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/^['"]|['"]$/g, '').trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function resolveCandidateSecrets(env: ExamEnv): string[] {
+  const combined: Record<string, unknown> = {
+    ...(typeof process !== 'undefined' && process.env ? process.env : {}),
+    ...(env || {}),
+  };
+
+  const lowerLookup = new Map<string, string>();
+  for (const [k, v] of Object.entries(combined)) {
+    const cleaned = cleanSecretValue(v);
+    if (!cleaned) continue;
+    const lower = k.toLowerCase();
+    if (!lowerLookup.has(lower)) {
+      lowerLookup.set(lower, cleaned);
+    }
+  }
+
+  const ordered: string[] = [];
+  const pushUnique = (val: string | null | undefined) => {
+    if (val && !ordered.includes(val)) {
+      ordered.push(val);
+    }
+  };
+
+  for (const name of CANDIDATE_SECRET_NAMES) {
+    pushUnique(lowerLookup.get(name));
+  }
+  pushUnique(resolveApiKey(env));
+
+  return ordered;
+}
+
 function resolveSigningSecret(env: ExamEnv): string | null {
-  return resolveApiKey(env);
+  return resolveCandidateSecrets(env)[0] || null;
 }
 
 function base64UrlToUint8Array(input: string): Uint8Array {
@@ -230,6 +279,49 @@ async function deriveAttemptLockId(
     secret,
     `lock:${assignmentId.trim()}:${studentId.trim()}`
   );
+}
+
+async function findExistingVaultDoc(
+  assignmentId: string,
+  secrets: string[],
+  idToken?: string
+): Promise<{
+  vaultId: string;
+  vaultDoc: { id: string; data: Record<string, unknown> };
+  secret: string;
+} | null> {
+  for (const candidateSecret of secrets) {
+    const vaultId = await deriveVaultId(candidateSecret, assignmentId);
+    const vaultDoc = await firestoreGetDoc(
+      `examAnswerVaults/${encodeURIComponent(vaultId)}`,
+      idToken
+    );
+    if (vaultDoc) {
+      return { vaultId, vaultDoc, secret: candidateSecret };
+    }
+  }
+  return null;
+}
+
+async function hasExistingAttemptLock(
+  assignmentId: string,
+  studentId: string,
+  secrets: string[]
+): Promise<boolean> {
+  for (const candidateSecret of secrets) {
+    const lockId = await deriveAttemptLockId(
+      candidateSecret,
+      assignmentId,
+      studentId
+    );
+    const lockDoc = await firestoreGetDoc(
+      `examAttemptLocks/${encodeURIComponent(lockId)}`
+    );
+    if (lockDoc) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Firestore JSON Value Codec
@@ -1618,21 +1710,27 @@ export async function handleDeleteExamAssignment(
       { delete: firestoreDocPath(`examAssignments/${assignmentId}`) },
     ];
 
-    if (secret) {
-      const vaultId = await deriveVaultId(secret, assignmentId);
-      try {
-        const vaultDoc = await firestoreGetDoc(
-          `examAnswerVaults/${encodeURIComponent(vaultId)}`,
-          teacher.idToken
-        );
-        if (
-          vaultDoc &&
-          (teacher.isInisiator || vaultDoc.data.ownerUid === teacher.uid)
-        ) {
-          writes.push({ delete: firestoreDocPath(`examAnswerVaults/${vaultId}`) });
+    const candidateSecrets = resolveCandidateSecrets(env);
+    if (candidateSecrets.length > 0) {
+      const deletedVaultIds = new Set<string>();
+      for (const candidateSecret of candidateSecrets) {
+        const vaultId = await deriveVaultId(candidateSecret, assignmentId);
+        if (deletedVaultIds.has(vaultId)) continue;
+        deletedVaultIds.add(vaultId);
+        try {
+          const vaultDoc = await firestoreGetDoc(
+            `examAnswerVaults/${encodeURIComponent(vaultId)}`,
+            teacher.idToken
+          );
+          if (
+            vaultDoc &&
+            (teacher.isInisiator || vaultDoc.data.ownerUid === teacher.uid)
+          ) {
+            writes.push({ delete: firestoreDocPath(`examAnswerVaults/${vaultId}`) });
+          }
+        } catch (vaultErr) {
+          console.warn('Skipping vault lookup during assignment delete:', vaultErr);
         }
-      } catch (vaultErr) {
-        console.warn('Skipping vault lookup during assignment delete:', vaultErr);
       }
     }
 
@@ -1685,7 +1783,8 @@ export async function handleStudentEnterExam(
   body: unknown,
   env: ExamEnv
 ): Promise<ExamApiResult> {
-  const secret = resolveSigningSecret(env);
+  const candidateSecrets = resolveCandidateSecrets(env);
+  const secret = candidateSecrets[0] || null;
   if (!secret) {
     return {
       status: 503,
@@ -1788,15 +1887,12 @@ export async function handleStudentEnterExam(
     const singleAttempt = assignmentDoc.data.singleAttempt === true;
 
     if (singleAttempt) {
-      const lockId = await deriveAttemptLockId(
-        secret,
+      const alreadyLocked = await hasExistingAttemptLock(
         assignmentId,
-        matchedStudent.id
+        matchedStudent.id,
+        candidateSecrets
       );
-      const lockDoc = await firestoreGetDoc(
-        `examAttemptLocks/${encodeURIComponent(lockId)}`
-      );
-      if (lockDoc) {
+      if (alreadyLocked) {
         return {
           status: 409,
           body: {
@@ -1807,17 +1903,15 @@ export async function handleStudentEnterExam(
       }
     }
 
-    const vaultId = await deriveVaultId(secret, assignmentId);
-    const vaultDoc = await firestoreGetDoc(
-      `examAnswerVaults/${encodeURIComponent(vaultId)}`
-    );
+    const vaultHit = await findExistingVaultDoc(assignmentId, candidateSecrets);
+    const vaultDoc = vaultHit?.vaultDoc || null;
     if (!vaultDoc || !Array.isArray(vaultDoc.data.publicQuestions)) {
       return {
         status: 404,
         body: {
           code: 'QUESTIONS_NOT_READY',
           error:
-            'Soal kuis sedang disinkronkan. Mohon guru membuka Portal Guru sebentar agar kuis otomatis aktif, lalu muat ulang halaman ini.',
+            'Soal kuis ini sedang disiapkan otomatis oleh sistem. Mohon tunggu sebentar lalu tekan Mulai Kerjakan Kuis lagi.',
         },
       };
     }
@@ -1878,7 +1972,8 @@ export async function handleStudentSubmitExam(
   body: unknown,
   env: ExamEnv
 ): Promise<ExamApiResult> {
-  const secret = resolveSigningSecret(env);
+  const candidateSecrets = resolveCandidateSecrets(env);
+  const secret = candidateSecrets[0] || null;
   if (!secret) {
     return {
       status: 503,
@@ -1976,10 +2071,12 @@ export async function handleStudentSubmitExam(
 
     const lockId = await deriveAttemptLockId(secret, assignmentId, studentId);
     if (singleAttempt) {
-      const existingLock = await firestoreGetDoc(
-        `examAttemptLocks/${encodeURIComponent(lockId)}`
+      const alreadyLocked = await hasExistingAttemptLock(
+        assignmentId,
+        studentId,
+        candidateSecrets
       );
-      if (existingLock) {
+      if (alreadyLocked) {
         return {
           status: 409,
           body: {
@@ -1990,17 +2087,15 @@ export async function handleStudentSubmitExam(
       }
     }
 
-    const vaultId = await deriveVaultId(secret, assignmentId);
-    const vaultDoc = await firestoreGetDoc(
-      `examAnswerVaults/${encodeURIComponent(vaultId)}`
-    );
+    const vaultHit = await findExistingVaultDoc(assignmentId, candidateSecrets);
+    const vaultDoc = vaultHit?.vaultDoc || null;
     if (!vaultDoc || !Array.isArray(vaultDoc.data.answers)) {
       return {
         status: 404,
         body: {
           code: 'ANSWER_VAULT_NOT_FOUND',
           error:
-            'Kunci jawaban kuis sedang disinkronkan. Mohon guru membuka Portal Guru sebentar lalu coba kumpulkan ulang.',
+            'Kunci jawaban kuis sedang disiapkan otomatis oleh sistem. Silakan coba kumpulkan ulang sebentar lagi.',
         },
       };
     }

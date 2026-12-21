@@ -218,7 +218,7 @@ export function QuizTokenManager({
       if (currentUser && activeAssignments.length > 0) {
         void currentUser
           .getIdToken()
-          .then((idToken) => syncAllExamAssignmentsApi(idToken))
+          .then((idToken) => syncAllExamAssignmentsApi(idToken, { force: true }))
           .then((syncRes) => {
             if (syncRes.syncedAssignments.length > 0) {
               const syncMap = new Map(

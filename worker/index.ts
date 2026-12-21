@@ -11,6 +11,7 @@ import {
   handleDeleteExamAssignment,
   handleStudentEnterExam,
   handleStudentSubmitExam,
+  handleSyncAllExamAssignments,
   handleUpdateExamAssignment,
   type ExamEnv,
 } from '../backend/examService.ts';
@@ -73,6 +74,14 @@ export default {
 
       if (pathname === '/api/health' && request.method === 'GET') {
         const result = handleHealthCheck(resolvedEnv, 'cloudflare-workers');
+        return jsonResponse(result.status, result.body);
+      }
+
+      if (pathname === '/api/guru/assignments/sync-all' && request.method === 'POST') {
+        const result = await handleSyncAllExamAssignments(
+          request.headers.get('Authorization'),
+          resolvedEnv
+        );
         return jsonResponse(result.status, result.body);
       }
 

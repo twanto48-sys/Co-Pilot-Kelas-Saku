@@ -1940,6 +1940,7 @@ export function StudentModeView({
                     onClick={() => {
                       setHasFinishedReading(true);
                       setQuizLockedNotice(null);
+                      void refreshExamAssignments();
                     }}
                     className="inline-flex min-h-[46px] w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0F766E] transition-colors cursor-pointer"
                   >

@@ -147,10 +147,26 @@ export function StudentExamView({
     setIsEntering(true);
     setGateError(null);
     try {
-      const nextSession = await enterStudentExamApi({
-        assignmentId: selectedAssignmentId,
-        studentName: cleanName,
-      });
+      let nextSession: StudentExamSession;
+      try {
+        nextSession = await enterStudentExamApi({
+          assignmentId: selectedAssignmentId,
+          studentName: cleanName,
+        });
+      } catch (firstErr) {
+        if (
+          firstErr instanceof KelasSakuApiError &&
+          firstErr.code === 'QUESTIONS_NOT_READY'
+        ) {
+          await new Promise((resolve) => window.setTimeout(resolve, 600));
+          nextSession = await enterStudentExamApi({
+            assignmentId: selectedAssignmentId,
+            studentName: cleanName,
+          });
+        } else {
+          throw firstErr;
+        }
+      }
       setSession(nextSession);
       setAnswersByQuestionId({});
       setConfirmIncomplete(false);
