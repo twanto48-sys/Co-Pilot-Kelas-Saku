@@ -15,6 +15,14 @@ export interface ArchiveMaterialRow {
   updatedAtLabel: string;
 }
 
+export interface StudentQuestionArchiveItem {
+  studentName: string;
+  rombelName: string;
+  materialLabel: string;
+  question: string;
+  recordedAt: string;
+}
+
 export interface ArchiveExportPayload {
   schoolScopeLabel: string;
   teacherName: string;
@@ -24,6 +32,7 @@ export interface ArchiveExportPayload {
   quizzes: SavedQuiz[];
   assignments: ExamAssignmentRecord[];
   submissions: ExamSubmissionRecord[];
+  studentQuestions?: StudentQuestionArchiveItem[];
 }
 
 export type ArchiveExportFormat = 'doc' | 'pdf' | 'html' | 'csv';

@@ -15,7 +15,6 @@ import {
   Calendar,
   Check,
   ChevronDown,
-  Download,
   Eraser,
   Lightbulb,
   ListChecks,
@@ -76,8 +75,10 @@ import type {
   TeacherAccessRecord,
   TeacherSavedMaterial,
 } from '../types/kelasSaku';
-import { downloadStudentQuestionsPdf } from '../utils/archivePdf';
-import { ArchiveDownloadBar } from './teacher/ArchiveDownloadBar';
+import {
+  UnifiedPdfDownloadButton,
+  UnifiedPdfDownloadPanel,
+} from './teacher/UnifiedPdfDownloadControl';
 import { QuizTokenManager } from './teacher/QuizTokenManager';
 
 interface TeacherModeViewProps {
@@ -310,8 +311,8 @@ export function TeacherModeView({
   const [loadingRombelLogs, setLoadingRombelLogs] = useState(false);
   const [rombelLogsError, setRombelLogsError] = useState<string | null>(null);
   const [selectedQuestionMaterial, setSelectedQuestionMaterial] = useState<string>('ALL');
-  const [downloadingQuestionsPdf, setDownloadingQuestionsPdf] = useState(false);
-  const [questionsPdfNotice, setQuestionsPdfNotice] = useState<string | null>(null);
+  const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
+  const [pdfSelectedScope, setPdfSelectedScope] = useState<string>('ALL');
 
   // Lampiran error notice
   const [quizError, setQuizError] = useState<string | null>(null);
@@ -590,7 +591,6 @@ export function TeacherModeView({
 
   useEffect(() => {
     setSelectedQuestionMaterial('ALL');
-    setQuestionsPdfNotice(null);
   }, [activeAnalysisRombel?.id, activeAnalysisRombel?.name]);
 
   const fetchAnalysisRombelLogs = async (rombel: Rombel | null) => {
@@ -1413,19 +1413,41 @@ export function TeacherModeView({
     <div className="mx-auto max-w-5xl min-w-0 space-y-3.5 sm:space-y-5">
       {/* Bar Akun Guru & Menu Utama 5 Urutan (Ramah HP: Grid 2 kolom di HP, 5 kolom di desktop) */}
       <div className="space-y-2.5 sm:space-y-3">
-        {activeTeacherName && (
-          <div className="rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs text-[#0F2942] shadow-xs break-words">
-            <span className="font-bold text-[#1B4D8E]">
-              Akun {getTeacherRoleLabel(isInisiator ? 'inisiator' : teacherRecord?.role)}:
-            </span>{' '}
-            {activeTeacherName} ·{' '}
-            {isInisiator
-              ? 'Mengelola seluruh sekolah, rombel & akses guru'
-              : isSubjectAllClassesTeacher
-              ? `Terdaftar: ${assignedSchoolName || 'Sekolah Terdaftar'} · Akses Semua Kelas 1–6`
-              : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
-          </div>
-        )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          {activeTeacherName ? (
+            <div className="min-w-0 flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs text-[#0F2942] shadow-xs break-words">
+              <span className="font-bold text-[#1B4D8E]">
+                Akun {getTeacherRoleLabel(isInisiator ? 'inisiator' : teacherRecord?.role)}:
+              </span>{' '}
+              {activeTeacherName} ·{' '}
+              {isInisiator
+                ? 'Mengelola seluruh sekolah, rombel & akses guru'
+                : isSubjectAllClassesTeacher
+                ? `Terdaftar: ${assignedSchoolName || 'Sekolah Terdaftar'} · Akses Semua Kelas 1–6`
+                : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
+            </div>
+          ) : (
+            <div className="hidden sm:block" />
+          )}
+
+          <UnifiedPdfDownloadButton
+            isOpen={pdfMenuOpen}
+            onToggleOpen={() => setPdfMenuOpen((prev) => !prev)}
+            disabled={!activeUserUid}
+          />
+        </div>
+
+        <UnifiedPdfDownloadPanel
+          activeUserUid={activeUserUid}
+          activeTeacherName={activeTeacherName}
+          isInisiator={isInisiator}
+          publishedRombels={publishedRombels}
+          savedMaterials={savedMaterials}
+          isOpen={pdfMenuOpen}
+          onClose={() => setPdfMenuOpen(false)}
+          selectedScope={pdfSelectedScope}
+          onChangeScope={setPdfSelectedScope}
+        />
 
         <nav
           aria-label="Menu Utama Portal Guru SD"
@@ -2533,17 +2555,11 @@ export function TeacherModeView({
                   Aturan penghapusan otomatis sudah diperbarui: seluruh{' '}
                   <strong>materi, kelas, dan kuis</strong> yang diterbitkan kini otomatis terhapus setelah{' '}
                   <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari Materi Terdahulu), beserta{' '}
-                  <strong>rekap nilai siswa</strong> terkait. Silakan unduh arsip di bawah sebelum batas waktu berakhir.
+                  <strong>rekap nilai siswa</strong> terkait. Gunakan tombol{' '}
+                  <strong>Download PDF</strong> di bagian atas Portal Guru sebelum batas waktu berakhir.
                 </p>
               </div>
             </div>
-            <ArchiveDownloadBar
-              activeUserUid={activeUserUid}
-              activeTeacherName={activeTeacherName}
-              isInisiator={isInisiator}
-              publishedRombels={publishedRombels}
-              savedMaterials={savedMaterials}
-            />
             <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl border border-[#CBD5E1] bg-white p-1.5 sm:flex sm:w-auto sm:inline-flex">
               <button
                 type="button"
@@ -3501,53 +3517,6 @@ export function TeacherModeView({
                   (log) => extractMaterialLabelFromLog(log) === effectiveSelectedMaterial
                 );
 
-          const handleDownloadQuestionsPdf = async () => {
-            if (!activeAnalysisRombel || filteredStudentQuestions.length === 0) return;
-            setDownloadingQuestionsPdf(true);
-            setQuestionsPdfNotice(null);
-            setRombelLogsError(null);
-            try {
-              const slugClass = activeAnalysisRombel.name
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, '-')
-                .replace(/^-|-$/g, '') || 'kelas';
-              const slugMat =
-                effectiveSelectedMaterial === 'ALL'
-                  ? 'semua-materi'
-                  : effectiveSelectedMaterial
-                      .toLowerCase()
-                      .replace(/[^a-z0-9]+/g, '-')
-                      .replace(/^-|-$/g, '')
-                      .slice(0, 40) || 'materi';
-              await downloadStudentQuestionsPdf(
-                {
-                  rombelName: activeAnalysisRombel.name,
-                  teacherName: activeAnalysisRombel.teacherName || activeTeacherName || '-',
-                  schoolName: activeAnalysisRombel.schoolName || assignedSchoolName || undefined,
-                  selectedMaterialLabel:
-                    effectiveSelectedMaterial === 'ALL'
-                      ? 'Semua Materi Terbit'
-                      : effectiveSelectedMaterial,
-                  questions: filteredStudentQuestions.map((log) => ({
-                    studentName: log.studentName,
-                    rombelName: log.rombelName || activeAnalysisRombel.name,
-                    materialLabel: extractMaterialLabelFromLog(log),
-                    question: log.question,
-                    recordedAt: log.recordedAt,
-                  })),
-                },
-                `miskonsepsi-pertanyaan-${slugClass}-${slugMat}.pdf`
-              );
-              setQuestionsPdfNotice(
-                `PDF pertanyaan siswa (${filteredStudentQuestions.length} pertanyaan) berhasil diunduh.`
-              );
-            } catch {
-              setRombelLogsError('Gagal membuat file PDF pertanyaan siswa. Silakan coba lagi.');
-            } finally {
-              setDownloadingQuestionsPdf(false);
-            }
-          };
-
           return (
             <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5">
               {/* Filter Kelas Guru */}
@@ -3667,15 +3636,6 @@ export function TeacherModeView({
                 </div>
               )}
 
-              {questionsPdfNotice && (
-                <div
-                  role="status"
-                  className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] p-3 text-xs font-medium text-[#0F766E]"
-                >
-                  {questionsPdfNotice}
-                </div>
-              )}
-
               {loadingRombelLogs ? (
                 <div className="flex items-center gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] p-4 text-xs text-[#4B647D]">
                   <Loader2 className="h-4 w-4 animate-spin text-[#1B4D8E]" aria-hidden="true" />
@@ -3727,29 +3687,6 @@ export function TeacherModeView({
                   })}
                 </ul>
               )}
-
-              <button
-                type="button"
-                disabled={
-                  downloadingQuestionsPdf ||
-                  !activeAnalysisRombel ||
-                  filteredStudentQuestions.length === 0
-                }
-                onClick={() => void handleDownloadQuestionsPdf()}
-                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#B45309] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#92400E] disabled:opacity-50 cursor-pointer transition-colors"
-              >
-                {downloadingQuestionsPdf ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>Menyiapkan PDF...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    <span>Unduh PDF</span>
-                  </>
-                )}
-              </button>
             </div>
           );
         })()}

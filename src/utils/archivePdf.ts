@@ -136,11 +136,12 @@ export async function downloadArchivePdf(
     (sum, r) => sum + (r.students?.length || 0),
     0
   );
+  const studentQuestions = payload.studentQuestions || [];
   autoTable(doc, {
     startY: cursorY,
     margin: { left: marginX, right: marginX },
     theme: 'grid',
-    head: [['Materi', 'Kelas Terbit', 'Siswa Resmi', 'Kuis Terbit', 'Nilai Siswa']],
+    head: [['Materi', 'Kelas', 'Siswa', 'Kuis', 'Nilai', 'Miskonsepsi']],
     body: [
       [
         String(payload.materials.length),
@@ -148,6 +149,7 @@ export async function downloadArchivePdf(
         String(totalStudents),
         String(payload.assignments.length),
         String(payload.submissions.length),
+        String(studentQuestions.length),
       ],
     ],
     headStyles: {
@@ -527,6 +529,60 @@ export async function downloadArchivePdf(
       }
     },
   });
+
+  // BAGIAN 5: Miskonsepsi Pertanyaan Siswa
+  cursorY = getLastTableY() + 8;
+  drawSectionBanner(
+    `5. Miskonsepsi Pertanyaan Siswa (${studentQuestions.length})`,
+    [180, 83, 9],
+    true
+  );
+
+  if (studentQuestions.length === 0) {
+    drawWrappedText(
+      'Belum ada pertanyaan siswa dari materi terbit pada cakupan ini.',
+      {
+        color: [100, 116, 139],
+        fontSize: 9,
+      }
+    );
+  } else {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: marginX, right: marginX },
+      theme: 'grid',
+      head: [['No', 'Nama Siswa & Kelas', 'Materi Terkait', 'Pertanyaan Siswa', 'Waktu']],
+      body: studentQuestions.map((q, idx) => [
+        String(idx + 1),
+        cleanPdfText(`${q.studentName}\n(${q.rombelName})`),
+        cleanPdfText(q.materialLabel),
+        cleanPdfText(q.question),
+        cleanPdfText(q.recordedAt),
+      ]),
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center' },
+        1: { cellWidth: 34 },
+        2: { cellWidth: 34 },
+        4: { cellWidth: 26, halign: 'center', fontSize: 7.2 },
+      },
+      headStyles: {
+        fillColor: [254, 243, 199],
+        textColor: [146, 64, 14],
+        fontStyle: 'bold',
+        fontSize: 8,
+      },
+      bodyStyles: {
+        textColor: [15, 41, 66],
+        fontSize: 8,
+        cellPadding: 2,
+        valign: 'top',
+      },
+      styles: {
+        lineColor: [253, 230, 138],
+        lineWidth: 0.2,
+      },
+    });
+  }
 
   // Nomor halaman & footer resmi pada setiap halaman
   const totalPages = doc.getNumberOfPages();
