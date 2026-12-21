@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   Award,
   Check,
   Code2,
@@ -194,6 +195,7 @@ export function QuizTokenManager({
   const [quizNotice, setQuizNotice] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [assignNotice, setAssignNotice] = useState<string | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
 
   const loadTeacherExamData = async () => {
     if (!activeUserUid) return;
@@ -216,10 +218,16 @@ export function QuizTokenManager({
       setSubmissions(activeSubmissions);
 
       if (currentUser && activeAssignments.length > 0) {
+        setSyncWarning(null);
         void currentUser
           .getIdToken()
-          .then((idToken) => syncAllExamAssignmentsApi(idToken, { force: true }))
-          .then((syncRes) => {
+          .then(async (idToken) => {
+            const syncRes = await syncAllExamAssignmentsApi(idToken, {
+              force: true,
+            });
+            return { idToken, syncRes };
+          })
+          .then(async ({ idToken, syncRes }) => {
             if (syncRes.syncedAssignments.length > 0) {
               const syncMap = new Map(
                 syncRes.syncedAssignments.map((s) => [s.assignmentId, s])
@@ -249,6 +257,52 @@ export function QuizTokenManager({
                     )
                 )
               );
+            }
+
+            const skipped = syncRes.skippedDetails || [];
+            if (skipped.length > 0) {
+              const orphaned = skipped.filter(
+                (item) => item.reason === 'QUIZ_NOT_FOUND'
+              );
+              if (orphaned.length > 0) {
+                const removedIds = new Set<string>();
+                for (const item of orphaned) {
+                  try {
+                    await deleteExamAssignmentApi(idToken, item.assignmentId);
+                    removedIds.add(item.assignmentId);
+                  } catch {
+                    // Tetap laporkan jika penghapusan gagal
+                  }
+                }
+                if (removedIds.size > 0) {
+                  setAssignments((prev) =>
+                    prev.filter((a) => !removedIds.has(a.assignmentId))
+                  );
+                }
+              }
+
+              const unresolved = skipped.filter(
+                (item) => item.reason !== 'QUIZ_NOT_FOUND'
+              );
+              if (unresolved.length > 0) {
+                const reasonLabel = (reason: string) => {
+                  if (reason === 'QUIZ_READ_FORBIDDEN') return 'izin baca bank soal ditolak';
+                  if (reason === 'QUIZ_EMPTY') return 'soal di bank soal kosong';
+                  if (reason === 'COMMIT_FAILED') return 'gagal menyimpan ke database';
+                  if (reason === 'QUIZ_READ_FAILED') return 'gagal membaca bank soal';
+                  return 'data kuis tidak valid';
+                };
+                const detailsText = unresolved
+                  .slice(0, 3)
+                  .map(
+                    (u) =>
+                      `"${u.quizTitle}" (${u.rombelName}): ${reasonLabel(u.reason)}`
+                  )
+                  .join('; ');
+                setSyncWarning(
+                  `Sebagian kuis belum tersinkron otomatis — ${detailsText}.`
+                );
+              }
             }
           })
           .catch(() => {
@@ -1144,6 +1198,16 @@ export function QuizTokenManager({
               <span>Menyinkronkan bank soal...</span>
             </span>
           )}
+        </div>
+      )}
+
+      {syncWarning && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs font-medium text-[#92400E]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" aria-hidden="true" />
+          <span>{syncWarning}</span>
         </div>
       )}
 

@@ -2226,6 +2226,23 @@ export async function cleanupOrphanedAndExpiredExamData(params: {
     );
   }
 
+  const quizIdSet = new Set(quizzes.map((q) => q.id));
+  const missingQuizCheckCache = new Map<string, boolean>();
+  const isSourceQuizConfirmedMissing = async (quizId: string): Promise<boolean> => {
+    if (!quizId || quizIdSet.has(quizId)) return false;
+    const cached = missingQuizCheckCache.get(quizId);
+    if (typeof cached === 'boolean') return cached;
+    try {
+      const snap = await getDoc(doc(db, 'quizzes', quizId));
+      const missing = !snap.exists();
+      missingQuizCheckCache.set(quizId, missing);
+      return missing;
+    } catch {
+      missingQuizCheckCache.set(quizId, false);
+      return false;
+    }
+  };
+
   const expiredOrOrphanedAssignments: ExamAssignmentRecord[] = [];
   const activeAssignments: ExamAssignmentRecord[] = [];
   const expiredQuizIdCandidates = new Set<string>();
@@ -2239,8 +2256,13 @@ export async function cleanupOrphanedAndExpiredExamData(params: {
       rombelCheckSucceeded &&
       allExistingRombelIds.has(a.rombelId) &&
       !rombelsWithActiveMaterial.has(a.rombelId);
+    const quizConfirmedMissing =
+      !isExpired &&
+      !rombelMissing &&
+      !rombelHasNoActiveMaterial &&
+      (await isSourceQuizConfirmedMissing(a.quizId));
 
-    if (isExpired || rombelMissing || rombelHasNoActiveMaterial) {
+    if (isExpired || rombelMissing || rombelHasNoActiveMaterial || quizConfirmedMissing) {
       expiredOrOrphanedAssignments.push(a);
       if (isExpired) {
         expiredQuizIdCandidates.add(a.quizId);

@@ -410,11 +410,27 @@ export interface SyncedAssignmentSummary {
   totalMaxScore: number;
 }
 
+export interface SkippedAssignmentDetail {
+  assignmentId: string;
+  quizId: string;
+  quizTitle: string;
+  rombelName: string;
+  reason:
+    | 'INVALID_ID'
+    | 'QUIZ_NOT_FOUND'
+    | 'QUIZ_READ_FORBIDDEN'
+    | 'QUIZ_READ_FAILED'
+    | 'QUIZ_EMPTY'
+    | 'COMMIT_FAILED';
+  detail?: string;
+}
+
 type SyncAllResponse = {
   checkedCount: number;
   syncedCount: number;
   skippedCount: number;
   syncedAssignments: SyncedAssignmentSummary[];
+  skippedDetails?: SkippedAssignmentDetail[];
 };
 
 let syncAllInFlight: Promise<SyncAllResponse> | null = null;

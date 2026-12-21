@@ -1249,7 +1249,7 @@ service cloud.firestore {
       allow create: if isVerifiedAuth() &&
         isValidVaultId(vaultId) &&
         isValidExamAnswerVault(incoming()) &&
-        incoming().ownerUid == request.auth.uid &&
+        (incoming().ownerUid == request.auth.uid || isInisiator()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/quizzes/$(incoming().quizId)) &&

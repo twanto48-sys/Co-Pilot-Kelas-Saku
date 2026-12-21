@@ -71,6 +71,7 @@ export function StudentExamView({
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [isEntering, setIsEntering] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [gateErrorCode, setGateErrorCode] = useState<string | null>(null);
 
   const [session, setSession] = useState<StudentExamSession | null>(null);
   const [answersByQuestionId, setAnswersByQuestionId] = useState<
@@ -94,6 +95,7 @@ export function StudentExamView({
     setConfirmIncomplete(false);
     setSubmitError(null);
     setGateError(null);
+    setGateErrorCode(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
@@ -206,6 +208,7 @@ export function StudentExamView({
 
     setIsEntering(true);
     setGateError(null);
+    setGateErrorCode(null);
     try {
       let nextSession: StudentExamSession;
       try {
@@ -245,8 +248,10 @@ export function StudentExamView({
         ) {
           onQuizCompleted?.(selectedAssignmentId);
         }
+        setGateErrorCode(err.code);
         setGateError(err.message);
       } else {
+        setGateErrorCode(null);
         setGateError(
           'Gagal memverifikasi sesi kuis kelas ini. Periksa koneksi lalu coba lagi.'
         );
@@ -958,13 +963,31 @@ export function StudentExamView({
         {gateError && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs sm:text-sm font-medium text-[#991B1B]"
+            className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs sm:text-sm font-medium text-[#991B1B] space-y-2.5"
           >
-            <AlertCircle
-              className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]"
-              aria-hidden="true"
-            />
-            <span>{gateError}</span>
+            <div className="flex items-start gap-2.5">
+              <AlertCircle
+                className="h-4 w-4 shrink-0 mt-0.5 text-[#DC2626]"
+                aria-hidden="true"
+              />
+              <span>{gateError}</span>
+            </div>
+            {gateErrorCode === 'QUESTIONS_NOT_READY' && onRefreshLockedAssignments && (
+              <div className="pl-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGateError(null);
+                    setGateErrorCode(null);
+                    void onRefreshLockedAssignments();
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#FCA5A5] bg-white px-3 py-1.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2] transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Muat Ulang Daftar Kuis</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

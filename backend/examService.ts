@@ -1413,6 +1413,19 @@ function parseFirestoreTimestampMs(raw: unknown): number {
   return 0;
 }
 
+function clampRuleText(
+  raw: unknown,
+  fallback: string,
+  minLen: number,
+  maxLen: number
+): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const base = cleaned.length >= minLen ? cleaned : fallback;
+  return base.slice(0, maxLen);
+}
+
 // Endpoint Guru: Sinkronisasi Otomatis Seluruh Kuis Terbit & Pemulihan Vault yang Hilang
 export async function handleSyncAllExamAssignments(
   authHeader: string | null | undefined,
@@ -1471,13 +1484,37 @@ export async function handleSyncAllExamAssignments(
       questionCount: number;
       totalMaxScore: number;
     }> = [];
+    const skippedDetails: Array<{
+      assignmentId: string;
+      quizId: string;
+      quizTitle: string;
+      rombelName: string;
+      reason:
+        | 'INVALID_ID'
+        | 'QUIZ_NOT_FOUND'
+        | 'QUIZ_READ_FORBIDDEN'
+        | 'QUIZ_READ_FAILED'
+        | 'QUIZ_EMPTY'
+        | 'COMMIT_FAILED';
+      detail?: string;
+    }> = [];
     let skippedCount = 0;
 
     for (const doc of targetAssignments) {
       const assignmentId = String(doc.data.assignmentId || doc.id || '').trim();
       const quizId = String(doc.data.quizId || '').trim();
+      const fallbackTitle = String(doc.data.quizTitle || 'Kuis Kelas').trim();
+      const rombelName = String(doc.data.rombelName || 'Kelas SD').trim();
+
       if (!isValidAssignmentId(assignmentId) || !quizId) {
         skippedCount += 1;
+        skippedDetails.push({
+          assignmentId: assignmentId || doc.id,
+          quizId,
+          quizTitle: fallbackTitle,
+          rombelName,
+          reason: 'INVALID_ID',
+        });
         continue;
       }
 
@@ -1487,40 +1524,91 @@ export async function handleSyncAllExamAssignments(
           `quizzes/${encodeURIComponent(quizId)}`,
           teacher.idToken
         );
-      } catch {
+      } catch (readErr) {
+        const msg = readErr instanceof Error ? readErr.message : String(readErr);
+        const reason = msg.startsWith('FIRESTORE_GET_FAILED:403:')
+          ? 'QUIZ_READ_FORBIDDEN'
+          : 'QUIZ_READ_FAILED';
+        console.warn('Auto-sync quiz read failed:', assignmentId, quizId, msg);
         skippedCount += 1;
+        skippedDetails.push({
+          assignmentId,
+          quizId,
+          quizTitle: fallbackTitle,
+          rombelName,
+          reason,
+          detail: msg.slice(0, 180),
+        });
         continue;
       }
 
       if (!quizDoc) {
+        console.warn('Auto-sync skipped: source quiz missing:', assignmentId, quizId);
         skippedCount += 1;
+        skippedDetails.push({
+          assignmentId,
+          quizId,
+          quizTitle: fallbackTitle,
+          rombelName,
+          reason: 'QUIZ_NOT_FOUND',
+        });
         continue;
       }
 
       let sanitized: ReturnType<typeof sanitizeQuestions>;
       try {
         sanitized = sanitizeQuestions(quizDoc.data.questions);
-      } catch {
+      } catch (sanitizeErr) {
+        const msg =
+          sanitizeErr instanceof Error ? sanitizeErr.message : String(sanitizeErr);
+        console.warn('Auto-sync skipped: quiz empty/invalid:', assignmentId, quizId, msg);
         skippedCount += 1;
+        skippedDetails.push({
+          assignmentId,
+          quizId,
+          quizTitle: fallbackTitle,
+          rombelName,
+          reason: 'QUIZ_EMPTY',
+          detail: msg.slice(0, 180),
+        });
         continue;
       }
 
       if (sanitized.publicQuestions.length === 0) {
         skippedCount += 1;
+        skippedDetails.push({
+          assignmentId,
+          quizId,
+          quizTitle: fallbackTitle,
+          rombelName,
+          reason: 'QUIZ_EMPTY',
+        });
         continue;
       }
 
-      const nextQuizTitle = String(
-        quizDoc.data.title || doc.data.quizTitle || 'Kuis Kelas'
+      const nextQuizTitle = clampRuleText(
+        quizDoc.data.title || doc.data.quizTitle,
+        'Kuis Kelas',
+        2,
+        140
       );
-      const nextSubject = String(
-        quizDoc.data.subject || doc.data.subject || 'Tematik SD'
+      const nextSubject = clampRuleText(
+        quizDoc.data.subject || doc.data.subject,
+        'Tematik SD',
+        2,
+        60
       );
-      const nextGrade = String(
-        quizDoc.data.gradeLevel || doc.data.gradeLevel || 'Kelas SD'
+      const nextGrade = clampRuleText(
+        quizDoc.data.gradeLevel || doc.data.gradeLevel,
+        'Kelas SD',
+        2,
+        40
       );
       const nextQuestionCount = sanitized.publicQuestions.length;
-      const nextTotalMaxScore = sanitized.totalMaxScore;
+      const nextTotalMaxScore = Math.max(
+        1,
+        Math.min(3000, Math.round(sanitized.totalMaxScore || 10))
+      );
 
       const vaultId = await deriveVaultId(secret, assignmentId);
       const existingVaultDoc = await firestoreGetDoc(
@@ -1595,8 +1683,10 @@ export async function handleSyncAllExamAssignments(
           ],
         });
       } else {
+        const realOwnerUid = String(doc.data.ownerUid || teacher.uid).trim();
         const vaultCreatePayload = {
-          ownerUid: teacher.uid,
+          ownerUid:
+            teacher.isInisiator && realOwnerUid ? realOwnerUid : teacher.uid,
           assignmentId,
           quizId,
           publicQuestions: sanitized.publicQuestions,
@@ -1634,6 +1724,14 @@ export async function handleSyncAllExamAssignments(
           commitRes.text
         );
         skippedCount += 1;
+        skippedDetails.push({
+          assignmentId,
+          quizId,
+          quizTitle: nextQuizTitle,
+          rombelName,
+          reason: 'COMMIT_FAILED',
+          detail: `${commitRes.status}: ${commitRes.text.slice(0, 160)}`,
+        });
       }
     }
 
@@ -1644,6 +1742,7 @@ export async function handleSyncAllExamAssignments(
         syncedCount: syncedAssignments.length,
         skippedCount,
         syncedAssignments,
+        skippedDetails,
       },
     };
   } catch (err) {
