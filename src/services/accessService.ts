@@ -40,10 +40,11 @@ import type {
 } from '../types/kelasSaku';
 
 export const MATERIAL_HARI_INI_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
-export const MATERIAL_TERDAHULU_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+export const MATERIAL_TERDAHULU_WINDOW_MS = 1 * 24 * 60 * 60 * 1000;
 export const MATERIAL_TOTAL_RETENTION_MS =
   MATERIAL_HARI_INI_WINDOW_MS + MATERIAL_TERDAHULU_WINDOW_MS;
 export const MATERIAL_ACTIVE_WINDOW_MS = MATERIAL_HARI_INI_WINDOW_MS;
+export const PUBLISHED_ITEM_RETENTION_MS = MATERIAL_TOTAL_RETENTION_MS;
 
 export type MaterialLifecycleStage = 'hari_ini' | 'terdahulu' | 'expired';
 
@@ -70,6 +71,15 @@ export function isMaterialPermanentlyExpired(
   nowMs = Date.now()
 ): boolean {
   return getMaterialLifecycleStage(createdAtMs, nowMs) === 'expired';
+}
+
+export function isPublishedItemExpired(
+  timestamp: unknown,
+  nowMs = Date.now()
+): boolean {
+  const ms = typeof timestamp === 'number' ? timestamp : getTimestampMillis(timestamp);
+  if (!ms) return false;
+  return nowMs - ms > PUBLISHED_ITEM_RETENTION_MS;
 }
 
 export function isMaterialOlderThanThreeDays(
@@ -845,6 +855,7 @@ interface PendingExpiredMaterialCleanup {
   schoolName: string;
   expiredMaterialIds: string[];
   shouldSyncSummary: boolean;
+  shouldDeletePublishedRombel: boolean;
   nextActiveMaterial: RombelMaterialEntry | null;
 }
 
@@ -856,11 +867,17 @@ export async function flushExpiredMaterialsCleanup(options: {
   role?: TeacherRole | null;
   assignedSchoolName?: string;
   assignedClassName?: string;
+  deleteAssignmentFn?: (assignmentId: string) => Promise<void>;
 }): Promise<number> {
-  const { uid, isInisiator, role, assignedSchoolName = '', assignedClassName = '' } =
-    options;
+  const {
+    uid,
+    isInisiator,
+    role,
+    assignedSchoolName = '',
+    assignedClassName = '',
+    deleteAssignmentFn,
+  } = options;
   if (!uid || (!isInisiator && !role)) return 0;
-  if (pendingExpiredMaterialCleanups.length === 0) return 0;
 
   const queue = [...pendingExpiredMaterialCleanups];
   const remainingQueue: PendingExpiredMaterialCleanup[] = [];
@@ -889,6 +906,46 @@ export async function flushExpiredMaterialsCleanup(options: {
     }
 
     try {
+      if (item.shouldDeletePublishedRombel) {
+        const [stuSnap, logSnap, matSnap] = await Promise.all([
+          getDocs(query(collection(db, 'rombels', item.rombelId, 'students'), limit(100))).catch(() => null),
+          getDocs(query(collection(db, 'rombels', item.rombelId, 'studentLogs'), limit(150))).catch(() => null),
+          getDocs(query(collection(db, 'rombels', item.rombelId, 'materials'), limit(60))).catch(() => null),
+        ]);
+
+        const subDeletes: Array<Promise<unknown>> = [];
+        if (stuSnap) {
+          stuSnap.docs.forEach((d) =>
+            subDeletes.push(deleteDoc(doc(db, 'rombels', item.rombelId, 'students', d.id)).catch(() => {}))
+          );
+        }
+        if (logSnap) {
+          logSnap.docs.forEach((d) =>
+            subDeletes.push(deleteDoc(doc(db, 'rombels', item.rombelId, 'studentLogs', d.id)).catch(() => {}))
+          );
+        }
+        if (matSnap) {
+          matSnap.docs.forEach((d) =>
+            subDeletes.push(deleteDoc(doc(db, 'rombels', item.rombelId, 'materials', d.id)).catch(() => {}))
+          );
+        } else if (item.expiredMaterialIds.length > 0) {
+          item.expiredMaterialIds.forEach((matId) =>
+            subDeletes.push(deleteDoc(doc(db, 'rombels', item.rombelId, 'materials', matId)).catch(() => {}))
+          );
+        }
+
+        await Promise.all(subDeletes);
+        await deleteExamRecordsForFilter({
+          ownerUid: uid,
+          isInisiator: Boolean(isInisiator),
+          filter: { rombelId: item.rombelId },
+          deleteAssignmentFn,
+        }).catch(() => {});
+        await deleteDoc(doc(db, 'rombels', item.rombelId));
+        deletedCount += 1 + item.expiredMaterialIds.length;
+        continue;
+      }
+
       if (item.expiredMaterialIds.length > 0) {
         const batch = writeBatch(db);
         for (const matId of item.expiredMaterialIds) {
@@ -903,12 +960,36 @@ export async function flushExpiredMaterialsCleanup(options: {
           item.nextActiveMaterial
         );
       }
+      if (!item.nextActiveMaterial) {
+        await deleteExamRecordsForFilter({
+          ownerUid: uid,
+          isInisiator: Boolean(isInisiator),
+          filter: { rombelId: item.rombelId },
+          deleteAssignmentFn,
+        }).catch(() => {});
+      }
     } catch {
       // Abaikan jika gagal menghapus agar tidak mengganggu UI siswa/guru
     }
   }
 
   pendingExpiredMaterialCleanups = remainingQueue;
+
+  // Ikut bersihkan kuis terbit > 3 hari dan rekap nilai siswa yang sudah yatim/kedaluwarsa
+  try {
+    const examCleanup = await cleanupOrphanedAndExpiredExamData({
+      ownerUid: uid,
+      isInisiator: Boolean(isInisiator),
+      deleteAssignmentFn,
+    });
+    deletedCount +=
+      examCleanup.deletedAssignments +
+      examCleanup.deletedQuizzes +
+      examCleanup.deletedSubmissions;
+  } catch {
+    // Abaikan agar tidak mengganggu UI saat offline atau izin terbatas
+  }
+
   return deletedCount;
 }
 
@@ -1052,22 +1133,34 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
           (expiredMaterialIds.length > 0 &&
             (!nextActive ? !hasEmptyParentSummary : nextActive.title !== data.materialTitle));
 
-        if (expiredMaterialIds.length > 0 || summaryNeedsSync) {
+        const hasActiveMaterial = materials.length > 0;
+        const wasPublishedInDb =
+          typeof data.isPublished === 'boolean' ? data.isPublished : true;
+        const publishedExpired =
+          wasPublishedInDb &&
+          !hasActiveMaterial &&
+          (expiredMaterialIds.length > 0 ||
+            legacyExpired ||
+            isMaterialPermanentlyExpired(materialUpdatedAtMs, nowMs));
+
+        if (expiredMaterialIds.length > 0 || summaryNeedsSync || publishedExpired) {
           collectedCleanups.push({
             rombelId: d.id,
             ownerUid: data.ownerUid,
             name: data.name,
             schoolName: (data.schoolName || '').trim(),
             expiredMaterialIds,
-            shouldSyncSummary: summaryNeedsSync,
+            shouldSyncSummary: summaryNeedsSync && !publishedExpired,
+            shouldDeletePublishedRombel: publishedExpired,
             nextActiveMaterial: nextActive,
           });
         }
 
-        const hasActiveMaterial = materials.length > 0;
-        const isPublished =
-          hasActiveMaterial &&
-          (typeof data.isPublished === 'boolean' ? data.isPublished : true);
+        if (publishedExpired) {
+          return null;
+        }
+
+        const isPublished = hasActiveMaterial && wasPublishedInDb;
 
         return {
           id: d.id,
@@ -1088,7 +1181,9 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
     );
 
     pendingExpiredMaterialCleanups = collectedCleanups;
-    return rombels;
+    return rombels.filter(
+      (item): item is NonNullable<typeof item> => item !== null
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, rombelPath);
   }
@@ -1914,10 +2009,17 @@ export async function listActiveExamAssignments(): Promise<
       limit(60)
     );
     const snap = await getDocs(q);
-    const items = snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<ExamAssignmentRecord, 'id'>),
-    }));
+    const nowMs = Date.now();
+    const items = snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ExamAssignmentRecord, 'id'>),
+      }))
+      .filter((item) => {
+        const ts =
+          getTimestampMillis(item.updatedAt) || getTimestampMillis(item.createdAt);
+        return !isPublishedItemExpired(ts, nowMs);
+      });
     items.sort(
       (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
     );
@@ -1957,6 +2059,280 @@ export async function deleteExamSubmission(submissionId: string): Promise<void> 
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+async function deleteDocIdsInBatches(
+  collectionName: string,
+  ids: string[]
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  let deleted = 0;
+  for (let i = 0; i < uniqueIds.length; i += 400) {
+    const chunk = uniqueIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((id) => batch.delete(doc(db, collectionName, id)));
+    await batch.commit();
+    deleted += chunk.length;
+  }
+  return deleted;
+}
+
+/**
+ * Menghapus penerbitan kuis & rekap nilai siswa yang terikat pada
+ * assignmentId, quizId, atau rombelId tertentu (cascading delete).
+ */
+export async function deleteExamRecordsForFilter(params: {
+  ownerUid: string;
+  isInisiator: boolean;
+  filter: {
+    assignmentId?: string;
+    quizId?: string;
+    rombelId?: string;
+  };
+  deleteAssignmentFn?: (assignmentId: string) => Promise<void>;
+}): Promise<{ deletedAssignments: number; deletedSubmissions: number }> {
+  const { ownerUid, isInisiator, filter, deleteAssignmentFn } = params;
+  if (!filter.assignmentId && !filter.quizId && !filter.rombelId) {
+    return { deletedAssignments: 0, deletedSubmissions: 0 };
+  }
+
+  let deletedAssignments = 0;
+  let deletedSubmissions = 0;
+
+  try {
+    const [allAssignments, allSubmissions] = await Promise.all([
+      listExamAssignments(ownerUid, isInisiator).catch(() => [] as ExamAssignmentRecord[]),
+      listExamSubmissions(ownerUid, isInisiator).catch(() => [] as ExamSubmissionRecord[]),
+    ]);
+
+    const matchedAssignmentIds = new Set<string>();
+    if (filter.assignmentId) matchedAssignmentIds.add(filter.assignmentId);
+
+    const assignmentsToDelete =
+      filter.quizId || filter.rombelId
+        ? allAssignments.filter((a) => {
+            const matchQuiz = filter.quizId ? a.quizId === filter.quizId : false;
+            const matchRombel = filter.rombelId ? a.rombelId === filter.rombelId : false;
+            return matchQuiz || matchRombel;
+          })
+        : [];
+
+    assignmentsToDelete.forEach((a) => matchedAssignmentIds.add(a.assignmentId));
+
+    for (const a of assignmentsToDelete) {
+      try {
+        if (deleteAssignmentFn) {
+          await deleteAssignmentFn(a.assignmentId);
+        } else {
+          await deleteDoc(doc(db, 'examAssignments', a.assignmentId));
+        }
+        deletedAssignments += 1;
+      } catch {
+        try {
+          await deleteDoc(doc(db, 'examAssignments', a.assignmentId));
+          deletedAssignments += 1;
+        } catch {
+          // Abaikan bila dokumen sudah tidak ada atau tidak punya izin
+        }
+      }
+    }
+
+    const submissionIdsToDelete = allSubmissions
+      .filter((s) => {
+        if (matchedAssignmentIds.has(s.assignmentId)) return true;
+        if (filter.quizId && s.quizId === filter.quizId) return true;
+        if (filter.rombelId && s.rombelId === filter.rombelId) return true;
+        return false;
+      })
+      .map((s) => s.id);
+
+    if (submissionIdsToDelete.length > 0) {
+      deletedSubmissions = await deleteDocIdsInBatches(
+        'examSubmissions',
+        submissionIdsToDelete
+      ).catch(() => 0);
+    }
+  } catch {
+    // Abaikan kegagalan cleanup sementara
+  }
+
+  return { deletedAssignments, deletedSubmissions };
+}
+
+/**
+ * Membersihkan otomatis kuis terbit > 3 hari, kuis yang kelas/materinya sudah
+ * tidak ada, dan rekap nilai siswa yang sudah tidak memiliki materi/kuis aktif
+ * atau berumur > 3 hari.
+ */
+export async function cleanupOrphanedAndExpiredExamData(params: {
+  ownerUid: string;
+  isInisiator: boolean;
+  deleteAssignmentFn?: (assignmentId: string) => Promise<void>;
+}): Promise<{
+  activeQuizzes: SavedQuiz[];
+  activeAssignments: ExamAssignmentRecord[];
+  activeSubmissions: ExamSubmissionRecord[];
+  deletedAssignments: number;
+  deletedQuizzes: number;
+  deletedSubmissions: number;
+}> {
+  const { ownerUid, isInisiator, deleteAssignmentFn } = params;
+  const nowMs = Date.now();
+
+  const [quizzes, assignments, submissions, rombelSnap] = await Promise.all([
+    listQuizzes(ownerUid, isInisiator),
+    listExamAssignments(ownerUid, isInisiator),
+    listExamSubmissions(ownerUid, isInisiator),
+    getDocs(query(collection(db, 'rombels'), limit(60))).catch(() => null),
+  ]);
+
+  // Kumpulkan rombel yang masih memiliki materi aktif (tidak kosong & tidak kedaluwarsa > 3 hari)
+  const rombelsWithActiveMaterial = new Set<string>();
+  const allExistingRombelIds = new Set<string>();
+  const rombelCheckSucceeded = Boolean(rombelSnap);
+
+  if (rombelSnap) {
+    await Promise.all(
+      rombelSnap.docs.map(async (d) => {
+        allExistingRombelIds.add(d.id);
+        const rData = d.data() as {
+          materialTitle?: string;
+          createdAt?: unknown;
+          updatedAt?: unknown;
+        };
+        const parentTs =
+          getTimestampMillis(rData.updatedAt) ||
+          getTimestampMillis(rData.createdAt) ||
+          0;
+        const matSnap = await getDocs(
+          query(collection(db, 'rombels', d.id, 'materials'), limit(40))
+        ).catch(() => null);
+
+        if (matSnap && matSnap.docs.length > 0) {
+          const hasNonExpired = matSnap.docs.some((m) => {
+            const mData = m.data() as { createdAt?: unknown };
+            const mTs = getTimestampMillis(mData.createdAt) || parentTs;
+            return !isMaterialPermanentlyExpired(mTs, nowMs);
+          });
+          if (hasNonExpired) rombelsWithActiveMaterial.add(d.id);
+        } else if (
+          rData.materialTitle &&
+          rData.materialTitle !== EMPTY_ROMBEL_MATERIAL_TITLE &&
+          !isMaterialPermanentlyExpired(parentTs, nowMs)
+        ) {
+          rombelsWithActiveMaterial.add(d.id);
+        }
+      })
+    );
+  }
+
+  const expiredOrOrphanedAssignments: ExamAssignmentRecord[] = [];
+  const activeAssignments: ExamAssignmentRecord[] = [];
+  const expiredQuizIdCandidates = new Set<string>();
+
+  for (const a of assignments) {
+    const assignTs = getTimestampMillis(a.updatedAt) || getTimestampMillis(a.createdAt);
+    const isExpired = isPublishedItemExpired(assignTs, nowMs);
+    const rombelMissing =
+      rombelCheckSucceeded && !allExistingRombelIds.has(a.rombelId);
+    const rombelHasNoActiveMaterial =
+      rombelCheckSucceeded &&
+      allExistingRombelIds.has(a.rombelId) &&
+      !rombelsWithActiveMaterial.has(a.rombelId);
+
+    if (isExpired || rombelMissing || rombelHasNoActiveMaterial) {
+      expiredOrOrphanedAssignments.push(a);
+      if (isExpired) {
+        expiredQuizIdCandidates.add(a.quizId);
+      }
+    } else {
+      activeAssignments.push(a);
+    }
+  }
+
+  const activeAssignmentIdSet = new Set(
+    activeAssignments.map((a) => a.assignmentId)
+  );
+  const activeAssignmentQuizIdSet = new Set(
+    activeAssignments.map((a) => a.quizId)
+  );
+
+  // Hapus kuis yang seluruh penerbitannya sudah melewati 3 hari
+  const quizzesToDelete = quizzes.filter(
+    (q) =>
+      expiredQuizIdCandidates.has(q.id) &&
+      !activeAssignmentQuizIdSet.has(q.id) &&
+      isPublishedItemExpired(q.updatedAt || q.createdAt, nowMs)
+  );
+  const deletedQuizIdSet = new Set(quizzesToDelete.map((q) => q.id));
+  const activeQuizzes = quizzes.filter((q) => !deletedQuizIdSet.has(q.id));
+  const activeQuizIdSet = new Set(activeQuizzes.map((q) => q.id));
+
+  // Hapus rekap nilai siswa jika > 3 hari, kuis/assignment dihapus, atau materi/kelas sudah tidak ada
+  const submissionsToDelete: ExamSubmissionRecord[] = [];
+  const activeSubmissions: ExamSubmissionRecord[] = [];
+
+  for (const s of submissions) {
+    const isExpired = isPublishedItemExpired(s.submittedAt, nowMs);
+    const assignmentMissing = !activeAssignmentIdSet.has(s.assignmentId);
+    const quizMissing = !activeQuizIdSet.has(s.quizId);
+    const rombelWithoutMaterial =
+      rombelCheckSucceeded && !rombelsWithActiveMaterial.has(s.rombelId);
+
+    if (isExpired || assignmentMissing || quizMissing || rombelWithoutMaterial) {
+      submissionsToDelete.push(s);
+    } else {
+      activeSubmissions.push(s);
+    }
+  }
+
+  let deletedAssignments = 0;
+  let deletedQuizzes = 0;
+  let deletedSubmissions = 0;
+
+  // Eksekusi penghapusan assignment yang kedaluwarsa/yatim
+  for (const a of expiredOrOrphanedAssignments) {
+    try {
+      if (deleteAssignmentFn) {
+        await deleteAssignmentFn(a.assignmentId);
+      } else {
+        await deleteDoc(doc(db, 'examAssignments', a.assignmentId));
+      }
+      deletedAssignments += 1;
+    } catch {
+      try {
+        await deleteDoc(doc(db, 'examAssignments', a.assignmentId));
+        deletedAssignments += 1;
+      } catch {
+        // Abaikan bila dokumen sudah terhapus atau tanpa izin
+      }
+    }
+  }
+
+  // Eksekusi penghapusan rekap nilai siswa yang kedaluwarsa/yatim
+  if (submissionsToDelete.length > 0) {
+    deletedSubmissions = await deleteDocIdsInBatches(
+      'examSubmissions',
+      submissionsToDelete.map((s) => s.id)
+    ).catch(() => 0);
+  }
+
+  // Eksekusi penghapusan bank soal terbit yang sudah lewat 3 hari
+  if (quizzesToDelete.length > 0) {
+    deletedQuizzes = await deleteDocIdsInBatches(
+      'quizzes',
+      quizzesToDelete.map((q) => q.id)
+    ).catch(() => 0);
+  }
+
+  return {
+    activeQuizzes,
+    activeAssignments,
+    activeSubmissions,
+    deletedAssignments,
+    deletedQuizzes,
+    deletedSubmissions,
+  };
 }
 
 const INITIATOR_INFO_DOC_ID = 'initiatorInfo';

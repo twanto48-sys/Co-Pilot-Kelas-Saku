@@ -48,6 +48,7 @@ import {
   resolveUserRole,
   saveTeacherWorkspaceMateri,
 } from './services/accessService';
+import { deleteExamAssignmentApi } from './services/kelasSakuApi';
 import type {
   AppMode,
   MateriGuru,
@@ -238,6 +239,14 @@ export default function App() {
           role: roleInfo.record?.role || (roleInfo.isInisiator ? 'inisiator' : null),
           assignedSchoolName: roleInfo.record?.schoolName || '',
           assignedClassName: roleInfo.record?.schoolClass || '',
+          deleteAssignmentFn: async (assignmentId) => {
+            const idToken = await targetUser.getIdToken();
+            await deleteExamAssignmentApi(idToken, assignmentId);
+          },
+        }).then((deletedCount) => {
+          if (deletedCount > 0) {
+            void refreshRombels();
+          }
         });
       }
     } catch {
@@ -552,7 +561,7 @@ export default function App() {
                     </p>
                   ) : studentTab === 'terdahulu' ? (
                     <p className="mt-1.5 max-w-md text-xs sm:text-sm font-medium leading-relaxed text-[#334155]">
-                      Arsip materi kelas selama 2 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus permanen.
+                      Arsip materi kelas selama 1 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus otomatis.
                     </p>
                   ) : (
                     <p className="mt-1.5 max-w-md text-xs sm:text-sm font-medium leading-relaxed text-[#334155]">

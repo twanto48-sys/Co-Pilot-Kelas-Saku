@@ -26,7 +26,7 @@ export interface ArchiveExportPayload {
   submissions: ExamSubmissionRecord[];
 }
 
-export type ArchiveExportFormat = 'doc' | 'html' | 'csv';
+export type ArchiveExportFormat = 'doc' | 'pdf' | 'html' | 'csv';
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')

@@ -2,16 +2,14 @@ import { useState } from 'react';
 import {
   Check,
   Download,
+  FileDown,
   FileSpreadsheet,
   FileText,
   Loader2,
-  Printer,
 } from 'lucide-react';
-import {
-  listExamAssignments,
-  listExamSubmissions,
-  listQuizzes,
-} from '../../services/accessService';
+import { auth } from '../../firebase';
+import { cleanupOrphanedAndExpiredExamData } from '../../services/accessService';
+import { deleteExamAssignmentApi } from '../../services/kelasSakuApi';
 import type { Rombel, TeacherSavedMaterial } from '../../types/kelasSaku';
 import {
   buildArchiveCsv,
@@ -55,11 +53,21 @@ export function ArchiveDownloadBar({
     setError(null);
 
     try {
-      const [allQuizzes, allAssignments, allSubmissions] = await Promise.all([
-        listQuizzes(activeUserUid, isInisiator),
-        listExamAssignments(activeUserUid, isInisiator),
-        listExamSubmissions(activeUserUid, isInisiator),
-      ]);
+      const currentUser = auth.currentUser;
+      const {
+        activeQuizzes: allQuizzes,
+        activeAssignments: allAssignments,
+        activeSubmissions: allSubmissions,
+      } = await cleanupOrphanedAndExpiredExamData({
+        ownerUid: activeUserUid,
+        isInisiator,
+        deleteAssignmentFn: currentUser
+          ? async (assignmentId) => {
+              const idToken = await currentUser.getIdToken();
+              await deleteExamAssignmentApi(idToken, assignmentId);
+            }
+          : undefined,
+      });
 
       const scopedRombels =
         effectiveScope === 'ALL'
@@ -128,6 +136,9 @@ export function ArchiveDownloadBar({
           filename,
           'application/msword;charset=utf-8'
         );
+      } else if (format === 'pdf') {
+        const { downloadArchivePdf } = await import('../../utils/archivePdf');
+        await downloadArchivePdf(payload, filename);
       } else if (format === 'html') {
         const htmlPage = buildArchiveDocumentHtml(payload, false);
         triggerArchiveDownload(htmlPage, filename, 'text/html;charset=utf-8');
@@ -199,15 +210,15 @@ export function ArchiveDownloadBar({
             <button
               type="button"
               disabled={!activeUserUid || Boolean(downloadingFormat)}
-              onClick={() => void handleDownload('html')}
+              onClick={() => void handleDownload('pdf')}
               className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold text-white hover:bg-[#0D9488] disabled:opacity-60 cursor-pointer transition-colors"
             >
-              {downloadingFormat === 'html' ? (
+              {downloadingFormat === 'pdf' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
               ) : (
-                <Printer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <FileDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               )}
-              <span className="truncate">PDF / Cetak</span>
+              <span className="truncate">Download PDF</span>
             </button>
 
             <button

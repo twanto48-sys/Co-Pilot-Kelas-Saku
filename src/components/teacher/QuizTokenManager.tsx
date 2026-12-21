@@ -23,11 +23,10 @@ import {
 } from 'lucide-react';
 import { auth } from '../../firebase';
 import {
+  cleanupOrphanedAndExpiredExamData,
+  deleteExamRecordsForFilter,
   deleteExamSubmission,
   deleteQuizFromBank,
-  listExamAssignments,
-  listExamSubmissions,
-  listQuizzes,
   saveQuizToBank,
 } from '../../services/accessService';
 import {
@@ -198,23 +197,30 @@ export function QuizTokenManager({
     if (!activeUserUid) return;
     setIsLoadingBank(true);
     try {
-      const [quizzes, publishedList, subs] = await Promise.all([
-        listQuizzes(activeUserUid, isInisiator),
-        listExamAssignments(activeUserUid, isInisiator),
-        listExamSubmissions(activeUserUid, isInisiator),
-      ]);
-      setSavedQuizzes(quizzes);
-      setAssignments(publishedList);
-      setSubmissions(subs);
+      const currentUser = auth.currentUser;
+      const { activeQuizzes, activeAssignments, activeSubmissions } =
+        await cleanupOrphanedAndExpiredExamData({
+          ownerUid: activeUserUid,
+          isInisiator,
+          deleteAssignmentFn: currentUser
+            ? async (assignmentId) => {
+                const idToken = await currentUser.getIdToken();
+                await deleteExamAssignmentApi(idToken, assignmentId);
+              }
+            : undefined,
+        });
+      setSavedQuizzes(activeQuizzes);
+      setAssignments(activeAssignments);
+      setSubmissions(activeSubmissions);
 
-      if (quizzes.length > 0 && !selectedQuizIdForAssign) {
+      if (activeQuizzes.length > 0 && !selectedQuizIdForAssign) {
         if (viewScope === 'create') {
-          const firstDraft = quizzes.find(
-            (q) => !publishedList.some((a) => a.quizId === q.id)
+          const firstDraft = activeQuizzes.find(
+            (q) => !activeAssignments.some((a) => a.quizId === q.id)
           );
           setSelectedQuizIdForAssign(firstDraft?.id || '');
         } else {
-          setSelectedQuizIdForAssign(quizzes[0].id);
+          setSelectedQuizIdForAssign(activeQuizzes[0].id);
         }
       }
     } catch {
@@ -615,16 +621,40 @@ export function QuizTokenManager({
     setDeletingQuizId(quiz.id);
     try {
       await deleteQuizFromBank(quiz.id);
+      if (activeUserUid) {
+        const currentUser = auth.currentUser;
+        await deleteExamRecordsForFilter({
+          ownerUid: activeUserUid,
+          isInisiator,
+          filter: { quizId: quiz.id },
+          deleteAssignmentFn: currentUser
+            ? async (assignmentId) => {
+                const idToken = await currentUser.getIdToken();
+                await deleteExamAssignmentApi(idToken, assignmentId);
+              }
+            : undefined,
+        }).catch(() => {});
+      }
       if (editingQuizId === quiz.id) {
         setEditingQuizId(undefined);
       }
+      const nextAssignments = assignments.filter((a) => a.quizId !== quiz.id);
+      const removedAssignmentIds = new Set(
+        assignments.filter((a) => a.quizId === quiz.id).map((a) => a.assignmentId)
+      );
+      setAssignments(nextAssignments);
+      setSubmissions((prev) =>
+        prev.filter(
+          (s) => s.quizId !== quiz.id && !removedAssignmentIds.has(s.assignmentId)
+        )
+      );
       setDirtyQuizIds((prev) => prev.filter((id) => id !== quiz.id));
       setSavedQuizzes((prev) => {
         const remaining = prev.filter((item) => item.id !== quiz.id);
         if (selectedQuizIdForAssign === quiz.id) {
           if (viewScope === 'create') {
             const nextDraft = remaining.find(
-              (item) => !assignments.some((a) => a.quizId === item.id)
+              (item) => !nextAssignments.some((a) => a.quizId === item.id)
             );
             setSelectedQuizIdForAssign(nextDraft?.id || '');
           } else {
@@ -633,7 +663,7 @@ export function QuizTokenManager({
         }
         return remaining;
       });
-      setQuizNotice(`Bank soal "${quiz.title}" dihapus.`);
+      setQuizNotice(`Bank soal "${quiz.title}" beserta kuis terbit dan rekap nilainya dihapus.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Missing or insufficient permissions')) {
@@ -930,10 +960,22 @@ export function QuizTokenManager({
     setAssignNotice(null);
     try {
       await deleteExamAssignmentApi(idToken, item.assignmentId);
+      if (activeUserUid) {
+        await deleteExamRecordsForFilter({
+          ownerUid: activeUserUid,
+          isInisiator,
+          filter: { assignmentId: item.assignmentId },
+        }).catch(() => {});
+      }
       setAssignments((prev) =>
         prev.filter((a) => a.assignmentId !== item.assignmentId)
       );
-      setAssignNotice(`Kuis "${item.quizTitle}" untuk ${item.rombelName} berhasil dihapus.`);
+      setSubmissions((prev) =>
+        prev.filter((s) => s.assignmentId !== item.assignmentId)
+      );
+      setAssignNotice(
+        `Kuis "${item.quizTitle}" untuk ${item.rombelName} beserta rekap nilainya berhasil dihapus.`
+      );
     } catch (err) {
       setAssignError(
         err instanceof KelasSakuApiError ? err.message : 'Gagal menghapus kuis kelas.'
@@ -2138,6 +2180,10 @@ export function QuizTokenManager({
                 </button>
               </div>
             </div>
+
+            <p className="rounded-xl border border-[#DCEAF6] bg-[#F8FBFE] px-3 py-2 text-[11px] text-[#475569] leading-snug">
+              Materi, kelas, dan kuis yang diterbitkan terhapus otomatis setelah <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari Materi Terdahulu). Rekap nilai siswa ikut terhapus otomatis jika materi atau kuisnya dihapus.
+            </p>
 
             {filteredSubmissions.length > 0 && (
               <div className="grid grid-cols-3 gap-2 sm:gap-2.5">

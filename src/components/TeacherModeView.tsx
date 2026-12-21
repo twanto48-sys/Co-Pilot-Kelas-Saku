@@ -40,11 +40,13 @@ import {
   PHASE_GRADES_MAP,
   type KurikulumMerdekaPhaseId,
 } from '../data/kelasSakuPresets';
+import { auth } from '../firebase';
 import {
   activateTeacherSavedMaterial,
   addRombelStudentLog,
   addRombelStudents,
   createRombel,
+  deleteExamRecordsForFilter,
   deleteMisconceptionAnalysis,
   deleteRombel,
   deleteRombelMaterialEntry,
@@ -71,6 +73,7 @@ import {
 } from '../services/accessService';
 import {
   analyzeClassMisconceptions,
+  deleteExamAssignmentApi,
   KelasSakuApiError,
 } from '../services/kelasSakuApi';
 import type {
@@ -1306,6 +1309,20 @@ export function TeacherModeView({
         ),
       ]);
       await deleteRombel(rombel.id);
+      if (activeUserUid) {
+        const currentUser = auth.currentUser;
+        await deleteExamRecordsForFilter({
+          ownerUid: activeUserUid,
+          isInisiator,
+          filter: { rombelId: rombel.id },
+          deleteAssignmentFn: currentUser
+            ? async (assignmentId) => {
+                const idToken = await currentUser.getIdToken();
+                await deleteExamAssignmentApi(idToken, assignmentId);
+              }
+            : undefined,
+        }).catch(() => {});
+      }
       setConfirmDeleteRombelId(null);
       setConfirmDeleteMaterialId(null);
       setEditingRombelId(null);
@@ -1315,7 +1332,7 @@ export function TeacherModeView({
       await commitLocalRombelUpdate((prev) =>
         prev.filter((r) => r.id !== rombel.id)
       );
-      setRombelNotice(`Kelas "${rombel.name}" beserta materinya berhasil dihapus.`);
+      setRombelNotice(`Kelas "${rombel.name}" beserta materi, kuis, dan rekap nilainya berhasil dihapus.`);
     } catch {
       setRombelError('Gagal menghapus kelas ini.');
     } finally {
@@ -1339,6 +1356,20 @@ export function TeacherModeView({
         await deleteRombelMaterialEntry(rombel.id, mat.id);
       }
       await syncRombelSummaryAfterMaterialDelete(rombel.id, remaining[0] || null);
+      if (remaining.length === 0 && activeUserUid) {
+        const currentUser = auth.currentUser;
+        await deleteExamRecordsForFilter({
+          ownerUid: activeUserUid,
+          isInisiator,
+          filter: { rombelId: rombel.id },
+          deleteAssignmentFn: currentUser
+            ? async (assignmentId) => {
+                const idToken = await currentUser.getIdToken();
+                await deleteExamAssignmentApi(idToken, assignmentId);
+              }
+            : undefined,
+        }).catch(() => {});
+      }
       setConfirmDeleteMaterialId(null);
       await commitLocalRombelUpdate((prev) =>
         prev.map((r) => {
@@ -1361,7 +1392,7 @@ export function TeacherModeView({
       setRombelNotice(
         remaining.length > 0
           ? `Materi "${mat.title}" dihapus dari kelas ${rombel.name}.`
-          : `Materi "${mat.title}" dihapus. Kelas ${rombel.name} menjadi draf hingga materi baru diterapkan.`
+          : `Materi "${mat.title}" dihapus beserta kuis dan rekap nilainya. Kelas ${rombel.name} kembali menjadi draf hingga materi baru diterapkan.`
       );
     } catch {
       setRombelError('Gagal menghapus materi ini. Pastikan Anda memiliki akses pengelola kelas.');
@@ -3277,7 +3308,7 @@ export function TeacherModeView({
                               </p>
                             )}
 
-                            {/* Riwayat Materi Kelas (0–2 Hari Ini, 2–4 Terdahulu, >4 Terhapus Permanen) */}
+                            {/* Riwayat Materi Kelas (0–2 Hari Ini, 2–3 Terdahulu, >3 Terhapus Otomatis) */}
                             {(() => {
                               const visibleHistoryMaterials = rombel.materials.filter(
                                 (mat) => !isMaterialPermanentlyExpired(mat.createdAtMs)
@@ -3295,7 +3326,7 @@ export function TeacherModeView({
                                   </h5>
                                 </div>
                                 <span className="text-[11px] text-[#4B647D]">
-                                  0–2 hari Hari Ini · 2–4 hari Terdahulu · &gt; 4 hari Terhapus
+                                  0–2 hari Hari Ini · 2–3 hari Terdahulu · &gt; 3 hari Terhapus
                                 </span>
                               </div>
 

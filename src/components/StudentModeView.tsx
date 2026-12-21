@@ -607,7 +607,7 @@ export function StudentModeView({
                     : activeSchoolObj
                     ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
                     : currentBucket === 'terdahulu'
-                    ? 'Materi Terdahulu (Hari ke-3 s.d. ke-4) · Pilih Sekolah'
+                    ? 'Materi Terdahulu (Hari ke-3) · Pilih Sekolah'
                     : 'Materi Hari Ini (2 Hari) · Pilih Sekolah'}
                 </h2>
                 <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-[#475569] break-words">
@@ -620,7 +620,7 @@ export function StudentModeView({
                     : activeSchoolObj
                     ? 'Klik pilihan kelasmu terlebih dahulu untuk melihat daftar rombel.'
                     : currentBucket === 'terdahulu'
-                    ? 'Materi tersimpan di sini selama 2 hari setelah menu Hari Ini, lalu terhapus permanen.'
+                    ? 'Materi tersimpan di sini selama 1 hari setelah menu Hari Ini, lalu terhapus otomatis.'
                     : 'Klik nama sekolahmu untuk melihat materi terbaru (tampil selama 2 hari sebelum masuk ke Materi Terdahulu).'}
                 </p>
               </div>
@@ -706,7 +706,7 @@ export function StudentModeView({
                   <div className="rounded-2xl border-2 border-dashed border-[#BAE6FD] bg-[#F8FBFE] p-6 text-center space-y-3">
                     <p className="text-xs sm:text-sm font-medium text-[#4B647D]">
                       {currentBucket === 'terdahulu'
-                        ? 'Belum ada materi di menu Terdahulu. Materi di Materi Hari Ini (2 hari) otomatis pindah ke sini selama 2 hari sebelum terhapus permanen.'
+                        ? 'Belum ada materi di menu Terdahulu. Materi di Materi Hari Ini (2 hari) otomatis pindah ke sini selama 1 hari sebelum terhapus otomatis.'
                         : 'Belum ada materi terbaru dalam 2 hari terakhir. Materi yang melewati 2 hari otomatis pindah ke Materi Terdahulu.'}
                     </p>
                     <button
