@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Download,
@@ -8,9 +8,16 @@ import {
   Loader2,
 } from 'lucide-react';
 import { auth } from '../../firebase';
-import { cleanupOrphanedAndExpiredExamData } from '../../services/accessService';
+import {
+  cleanupOrphanedAndExpiredExamData,
+  listExamAssignments,
+} from '../../services/accessService';
 import { deleteExamAssignmentApi } from '../../services/kelasSakuApi';
-import type { Rombel, TeacherSavedMaterial } from '../../types/kelasSaku';
+import type {
+  ExamAssignmentRecord,
+  Rombel,
+  TeacherSavedMaterial,
+} from '../../types/kelasSaku';
 import {
   buildArchiveCsv,
   buildArchiveDocumentHtml,
@@ -19,6 +26,10 @@ import {
   triggerArchiveDownload,
   type ArchiveExportFormat,
 } from '../../utils/archiveExport';
+import {
+  normalizeSubjectKey,
+  scoreQuizTitleAgainstMaterial,
+} from '../../utils/quizMaterialMatch';
 
 interface ArchiveDownloadBarProps {
   activeUserUid?: string;
@@ -26,6 +37,39 @@ interface ArchiveDownloadBarProps {
   isInisiator: boolean;
   publishedRombels: Rombel[];
   savedMaterials: TeacherSavedMaterial[];
+}
+
+function shortenLabel(text: string, maxLen = 36): string {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function findMatchingMaterialTitleForAssignment(
+  assignment: ExamAssignmentRecord,
+  rombel: Rombel | undefined
+): string {
+  if (!rombel || !Array.isArray(rombel.materials) || rombel.materials.length === 0) {
+    return rombel?.materialTitle && rombel.materialTitle.trim()
+      ? rombel.materialTitle.trim()
+      : '';
+  }
+
+  const targetSubject = normalizeSubjectKey(assignment.subject);
+  let bestTitle = '';
+  let bestScore = -1;
+
+  for (const mat of rombel.materials) {
+    const titleScore = scoreQuizTitleAgainstMaterial(assignment.quizTitle, mat.title);
+    const subjectBonus = normalizeSubjectKey(mat.subject) === targetSubject ? 5 : 0;
+    const totalScore = titleScore + subjectBonus;
+    if (totalScore > bestScore) {
+      bestScore = totalScore;
+      bestTitle = mat.title;
+    }
+  }
+
+  return bestTitle;
 }
 
 export function ArchiveDownloadBar({
@@ -36,15 +80,70 @@ export function ArchiveDownloadBar({
   savedMaterials,
 }: ArchiveDownloadBarProps) {
   const [selectedScope, setSelectedScope] = useState<string>('ALL');
+  const [availableAssignments, setAvailableAssignments] = useState<
+    ExamAssignmentRecord[]
+  >([]);
   const [downloadingFormat, setDownloadingFormat] =
     useState<ArchiveExportFormat | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const effectiveScope =
-    selectedScope === 'ALL' || publishedRombels.some((r) => r.id === selectedScope)
-      ? selectedScope
-      : 'ALL';
+  const rombelIdsKey = publishedRombels.map((r) => r.id).join('|');
+
+  useEffect(() => {
+    if (!activeUserUid) {
+      setAvailableAssignments([]);
+      return;
+    }
+    let cancelled = false;
+    void listExamAssignments(activeUserUid, isInisiator)
+      .then((list) => {
+        if (!cancelled) {
+          setAvailableAssignments(list);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAvailableAssignments([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserUid, isInisiator, rombelIdsKey]);
+
+  const rombelById = useMemo(() => {
+    const map = new Map<string, Rombel>();
+    for (const r of publishedRombels) {
+      map.set(r.id, r);
+    }
+    return map;
+  }, [publishedRombels]);
+
+  const assignmentsByRombelId = useMemo(() => {
+    const map = new Map<string, ExamAssignmentRecord[]>();
+    for (const a of availableAssignments) {
+      const list = map.get(a.rombelId) || [];
+      list.push(a);
+      map.set(a.rombelId, list);
+    }
+    return map;
+  }, [availableAssignments]);
+
+  const validScopeValues = useMemo(() => {
+    const set = new Set<string>(['ALL']);
+    for (const r of publishedRombels) {
+      set.add(`rombel:${r.id}`);
+    }
+    for (const a of availableAssignments) {
+      set.add(`assignment:${a.assignmentId}`);
+    }
+    return set;
+  }, [publishedRombels, availableAssignments]);
+
+  const effectiveScope = validScopeValues.has(selectedScope)
+    ? selectedScope
+    : 'ALL';
 
   const handleDownload = async (format: ArchiveExportFormat) => {
     if (!activeUserUid || downloadingFormat) return;
@@ -69,45 +168,99 @@ export function ArchiveDownloadBar({
           : undefined,
       });
 
-      const scopedRombels =
-        effectiveScope === 'ALL'
-          ? publishedRombels
-          : publishedRombels.filter((r) => r.id === effectiveScope);
+      setAvailableAssignments(allAssignments);
 
-      const scopedRombelIdSet = new Set(scopedRombels.map((r) => r.id));
+      const isAssignmentScope = effectiveScope.startsWith('assignment:');
+      const isRombelScope = effectiveScope.startsWith('rombel:');
+      const targetId = isAssignmentScope
+        ? effectiveScope.slice('assignment:'.length)
+        : isRombelScope
+        ? effectiveScope.slice('rombel:'.length)
+        : '';
 
-      const scopedAssignments =
-        effectiveScope === 'ALL'
-          ? allAssignments
-          : allAssignments.filter((a) => scopedRombelIdSet.has(a.rombelId));
+      let scopedRombels = publishedRombels;
+      let scopedAssignments = allAssignments;
+      let scopedSubmissions = allSubmissions;
+      let schoolScopeLabel = 'Semua Kelas Diterbitkan';
+      let materials = collectArchiveMaterials({
+        rombels: publishedRombels,
+        savedMaterials,
+        includeAllSavedMaterials: true,
+      });
+
+      if (isRombelScope) {
+        scopedRombels = publishedRombels.filter((r) => r.id === targetId);
+        const rombelIdSet = new Set(scopedRombels.map((r) => r.id));
+        scopedAssignments = allAssignments.filter((a) =>
+          rombelIdSet.has(a.rombelId)
+        );
+        scopedSubmissions = allSubmissions.filter((s) =>
+          rombelIdSet.has(s.rombelId)
+        );
+        materials = collectArchiveMaterials({
+          rombels: scopedRombels,
+          savedMaterials,
+          includeAllSavedMaterials: false,
+        });
+        const targetRombel = scopedRombels[0];
+        const firstMat = materials[0]?.title || '';
+        const firstQuiz = scopedAssignments[0]?.quizTitle || '';
+        const details = [firstMat && `Materi: ${firstMat}`, firstQuiz && `Kuis: ${firstQuiz}`]
+          .filter(Boolean)
+          .join(' - ');
+        schoolScopeLabel = targetRombel
+          ? `${targetRombel.name}${details ? ` (${details})` : ''}`
+          : 'Kelas Terpilih';
+      } else if (isAssignmentScope) {
+        const targetAssignment = allAssignments.find(
+          (a) => a.assignmentId === targetId
+        );
+        if (!targetAssignment) {
+          setError(
+            'Kuis yang dipilih sudah tidak tersedia atau telah terhapus otomatis.'
+          );
+          return;
+        }
+        scopedAssignments = [targetAssignment];
+        scopedRombels = publishedRombels.filter(
+          (r) => r.id === targetAssignment.rombelId
+        );
+        scopedSubmissions = allSubmissions.filter(
+          (s) => s.assignmentId === targetAssignment.assignmentId
+        );
+
+        const targetRombel = scopedRombels[0];
+        const matchedTitle = findMatchingMaterialTitleForAssignment(
+          targetAssignment,
+          targetRombel
+        );
+        const allRombelMaterials = collectArchiveMaterials({
+          rombels: scopedRombels,
+          savedMaterials,
+          includeAllSavedMaterials: false,
+        });
+        const matchedOnly = matchedTitle
+          ? allRombelMaterials.filter(
+              (m) => m.title.trim().toLowerCase() === matchedTitle.trim().toLowerCase()
+            )
+          : [];
+        materials = matchedOnly.length > 0 ? matchedOnly : allRombelMaterials;
+
+        schoolScopeLabel = `${targetAssignment.rombelName} - ${targetAssignment.quizTitle}${
+          matchedTitle ? ` (${matchedTitle})` : ''
+        }`;
+      }
 
       const publishedQuizIdSet = new Set(scopedAssignments.map((a) => a.quizId));
       const scopedQuizzes = allQuizzes.filter((q) => publishedQuizIdSet.has(q.id));
 
-      const scopedSubmissions = (
-        effectiveScope === 'ALL'
-          ? allSubmissions
-          : allSubmissions.filter((s) => scopedRombelIdSet.has(s.rombelId))
-      )
-        .slice()
-        .sort((a, b) => {
-          const cmpClass = a.rombelName.localeCompare(b.rombelName, 'id');
-          if (cmpClass !== 0) return cmpClass;
-          const cmpQuiz = a.quizTitle.localeCompare(b.quizTitle, 'id');
-          if (cmpQuiz !== 0) return cmpQuiz;
-          return a.studentName.localeCompare(b.studentName, 'id');
-        });
-
-      const materials = collectArchiveMaterials({
-        rombels: scopedRombels,
-        savedMaterials,
-        includeAllSavedMaterials: effectiveScope === 'ALL',
+      scopedSubmissions = scopedSubmissions.slice().sort((a, b) => {
+        const cmpClass = a.rombelName.localeCompare(b.rombelName, 'id');
+        if (cmpClass !== 0) return cmpClass;
+        const cmpQuiz = a.quizTitle.localeCompare(b.quizTitle, 'id');
+        if (cmpQuiz !== 0) return cmpQuiz;
+        return a.studentName.localeCompare(b.studentName, 'id');
       });
-
-      const schoolScopeLabel =
-        effectiveScope === 'ALL'
-          ? 'Semua Kelas Diterbitkan'
-          : scopedRombels[0]?.name || 'Kelas Terpilih';
 
       const generatedAtLabel = new Intl.DateTimeFormat('id-ID', {
         day: '2-digit',
@@ -172,27 +325,90 @@ export function ArchiveDownloadBar({
             </h3>
           </div>
           <p className="text-[11px] text-[#475569] leading-snug">
-            Gabungan Materi terbit, Kelas &amp; daftar siswa, Kuis beserta kunci jawaban, serta Rekap <strong>Nama &amp; Nilai Siswa</strong> dalam satu file.
+            Gabungan Materi terbit, Kelas &amp; daftar siswa, Kuis beserta kunci jawaban, serta Rekap <strong>Nama, Nilai &amp; Percobaan Keluar Siswa</strong> dalam satu file.
           </p>
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center shrink-0">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center min-w-0">
           <select
-            aria-label="Pilih cakupan kelas untuk diunduh"
+            aria-label="Pilih cakupan kelas, materi, atau kuis untuk diunduh"
             value={effectiveScope}
             disabled={Boolean(downloadingFormat)}
             onChange={(e) => setSelectedScope(e.target.value)}
-            className="min-h-[42px] rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] focus:border-[#334155] focus:bg-white focus:outline-none disabled:opacity-60"
+            className="min-h-[42px] w-full sm:w-auto sm:max-w-[380px] rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] focus:border-[#334155] focus:bg-white focus:outline-none disabled:opacity-60"
           >
-            <option value="ALL">Semua Arsip ({publishedRombels.length} kelas terbit)</option>
-            {publishedRombels.map((rombel) => (
-              <option key={rombel.id} value={rombel.id}>
-                Kelas: {rombel.name} ({rombel.students.length} siswa)
-              </option>
-            ))}
+            <option value="ALL">
+              Semua Arsip ({publishedRombels.length} kelas · {availableAssignments.length} kuis)
+            </option>
+
+            {publishedRombels.length > 0 && (
+              <optgroup label="Per Kelas (beserta Materi & Kuis)">
+                {publishedRombels.map((rombel) => {
+                  const matTitles = Array.from(
+                    new Set(
+                      (rombel.materials || [])
+                        .map((m) => m.title.trim())
+                        .filter(Boolean)
+                    )
+                  );
+                  if (matTitles.length === 0 && rombel.materialTitle?.trim()) {
+                    matTitles.push(rombel.materialTitle.trim());
+                  }
+                  const rombelQuizzes = assignmentsByRombelId.get(rombel.id) || [];
+                  const matText =
+                    matTitles.length === 0
+                      ? ''
+                      : matTitles.length === 1
+                      ? shortenLabel(matTitles[0], 30)
+                      : `${shortenLabel(matTitles[0], 22)} +${matTitles.length - 1}`;
+                  const quizText =
+                    rombelQuizzes.length === 0
+                      ? ''
+                      : rombelQuizzes.length === 1
+                      ? shortenLabel(rombelQuizzes[0].quizTitle, 28)
+                      : `${shortenLabel(rombelQuizzes[0].quizTitle, 20)} +${rombelQuizzes.length - 1}`;
+                  const extraParts = [
+                    matText ? `Materi: ${matText}` : '',
+                    quizText ? `Kuis: ${quizText}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <option key={`rombel-${rombel.id}`} value={`rombel:${rombel.id}`}>
+                      Kelas: {rombel.name} ({rombel.students.length} siswa)
+                      {extraParts ? ` — ${extraParts}` : ''}
+                    </option>
+                  );
+                })}
+              </optgroup>
+            )}
+
+            {availableAssignments.length > 0 && (
+              <optgroup label="Per Materi & Kuis Spesifik">
+                {availableAssignments.map((assignment) => {
+                  const rombel = rombelById.get(assignment.rombelId);
+                  const studentCount = rombel?.students.length ?? 0;
+                  const matchedMat = findMatchingMaterialTitleForAssignment(
+                    assignment,
+                    rombel
+                  );
+                  return (
+                    <option
+                      key={`assignment-${assignment.assignmentId}`}
+                      value={`assignment:${assignment.assignmentId}`}
+                    >
+                      {assignment.rombelName} ({studentCount} siswa) — Kuis:{' '}
+                      {shortenLabel(assignment.quizTitle, 28)}
+                      {matchedMat ? ` · Materi: ${shortenLabel(matchedMat, 26)}` : ''}
+                    </option>
+                  );
+                })}
+              </optgroup>
+            )}
           </select>
 
-          <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center">
+          <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center shrink-0">
             <button
               type="button"
               disabled={!activeUserUid || Boolean(downloadingFormat)}

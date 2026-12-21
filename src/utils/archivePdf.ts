@@ -467,16 +467,24 @@ export async function downloadArchivePdf(
     body:
       payload.submissions.length === 0
         ? [['-', 'Belum ada siswa yang mengumpulkan jawaban kuis.', '', '', '', '', '', '']]
-        : payload.submissions.map((sub, idx) => [
-            String(idx + 1),
-            cleanPdfText(sub.studentName),
-            cleanPdfText(sub.rombelName),
-            cleanPdfText(sub.quizTitle),
-            `${sub.correctCount}/${sub.totalQuestions}`,
-            `${sub.totalScore}/${sub.maxScore}`,
-            String(sub.percentage),
-            cleanPdfText(formatArchiveTimestamp(sub.submittedAt)),
-          ]),
+        : payload.submissions.map((sub, idx) => {
+            const exitNote =
+              typeof sub.exitAttemptCount === 'number'
+                ? sub.exitAttemptCount > 0
+                  ? `\n(Mencoba keluar: ${sub.exitAttemptCount}x)`
+                  : '\n(Tetap fokus: 0x keluar)'
+                : '';
+            return [
+              String(idx + 1),
+              cleanPdfText(`${sub.studentName}${exitNote}`),
+              cleanPdfText(sub.rombelName),
+              cleanPdfText(sub.quizTitle),
+              `${sub.correctCount}/${sub.totalQuestions}`,
+              `${sub.totalScore}/${sub.maxScore}`,
+              String(sub.percentage),
+              cleanPdfText(formatArchiveTimestamp(sub.submittedAt)),
+            ];
+          }),
     columnStyles: {
       0: { cellWidth: 9, halign: 'center' },
       2: { cellWidth: 20 },

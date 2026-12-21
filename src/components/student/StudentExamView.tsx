@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -83,6 +83,9 @@ export function StudentExamView({
     useState<StudentExamSubmitResult | null>(null);
   const [returnCountdownSec, setReturnCountdownSec] = useState(5);
   const [autoReturnPaused, setAutoReturnPaused] = useState(false);
+  const [quizExitCount, setQuizExitCount] = useState(0);
+  const lastQuizExitAtRef = useRef(0);
+  const wasQuizFullscreenRef = useRef(false);
 
   useEffect(() => {
     setSession(null);
@@ -93,7 +96,64 @@ export function StudentExamView({
     setGateError(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
+    setQuizExitCount(0);
+    lastQuizExitAtRef.current = 0;
   }, [lockedRombel.id, verifiedStudentName]);
+
+  // Hitung percobaan keluar aplikasi khusus selama siswa aktif mengerjakan kuis
+  useEffect(() => {
+    if (!session || submitResult) return;
+
+    wasQuizFullscreenRef.current = Boolean(document.fullscreenElement);
+
+    const recordExitAttempt = () => {
+      const now = Date.now();
+      if (now - lastQuizExitAtRef.current < 800) return;
+      lastQuizExitAtRef.current = now;
+      setQuizExitCount((prev) => Math.min(999, prev + 1));
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        recordExitAttempt();
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      if (active) {
+        wasQuizFullscreenRef.current = true;
+      } else if (wasQuizFullscreenRef.current) {
+        wasQuizFullscreenRef.current = false;
+        recordExitAttempt();
+      }
+    };
+
+    const handlePopState = () => {
+      recordExitAttempt();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        ['t', 'n', 'w', 'l'].includes(e.key.toLowerCase())
+      ) {
+        recordExitAttempt();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [session, submitResult]);
 
   useEffect(() => {
     if (assignments.length === 0) {
@@ -172,6 +232,8 @@ export function StudentExamView({
       setConfirmIncomplete(false);
       setSubmitError(null);
       setSubmitResult(null);
+      setQuizExitCount(0);
+      lastQuizExitAtRef.current = 0;
     } catch (err) {
       if (err instanceof KelasSakuApiError) {
         const lowerMsg = err.message.toLowerCase();
@@ -227,6 +289,7 @@ export function StudentExamView({
           questionId: q.id,
           answer: (answersByQuestionId[q.id] || '').trim(),
         })),
+        exitAttemptCount: quizExitCount,
       });
       setSubmitResult(result);
       setReturnCountdownSec(5);
@@ -252,6 +315,8 @@ export function StudentExamView({
     setGateError(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
+    setQuizExitCount(0);
+    lastQuizExitAtRef.current = 0;
     void onRefreshLockedAssignments?.();
   };
 
@@ -264,6 +329,8 @@ export function StudentExamView({
     setGateError(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
+    setQuizExitCount(0);
+    lastQuizExitAtRef.current = 0;
     onExitToStudentHome?.();
   };
 

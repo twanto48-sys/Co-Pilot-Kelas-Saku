@@ -325,19 +325,25 @@ export function buildArchiveDocumentHtml(
     payload.submissions.length === 0
       ? '<tr><td colspan="8" class="muted center">Belum ada siswa yang mengumpulkan jawaban kuis pada cakupan ini.</td></tr>'
       : payload.submissions
-          .map(
-            (sub, idx) => `
+          .map((sub, idx) => {
+            const exitLabel =
+              typeof sub.exitAttemptCount === 'number'
+                ? sub.exitAttemptCount > 0
+                  ? `<div style="font-size:10px;color:#b45309;font-weight:700;margin-top:2px;">Mencoba keluar aplikasi: ${sub.exitAttemptCount}x</div>`
+                  : `<div style="font-size:10px;color:#0f766e;margin-top:2px;">Tetap fokus (0x keluar)</div>`
+                : '';
+            return `
         <tr>
           <td class="center num">${idx + 1}</td>
-          <td><strong>${escapeHtml(sub.studentName)}</strong></td>
+          <td><strong>${escapeHtml(sub.studentName)}</strong>${exitLabel}</td>
           <td>${escapeHtml(sub.rombelName)}</td>
           <td>${escapeHtml(sub.quizTitle)}</td>
           <td class="center num">${sub.correctCount}/${sub.totalQuestions}</td>
           <td class="center num">${sub.totalScore}/${sub.maxScore}</td>
           <td class="center num ${sub.percentage >= 75 ? 'score-good' : 'score-warn'}"><strong>${sub.percentage}</strong></td>
           <td class="center">${escapeHtml(formatArchiveTimestamp(sub.submittedAt))}</td>
-        </tr>`
-          )
+        </tr>`;
+          })
           .join('');
 
   const gradeSummaryHtml =
@@ -757,6 +763,7 @@ export function buildArchiveCsv(payload: ArchiveExportPayload): string {
     'Nama Siswa',
     'Kelas',
     'Judul Kuis',
+    'Mencoba Keluar (x)',
     'Benar',
     'Total Soal',
     'Skor',
@@ -765,7 +772,7 @@ export function buildArchiveCsv(payload: ArchiveExportPayload): string {
     'Waktu Kumpul',
   ]);
   if (payload.submissions.length === 0) {
-    pushRow(['-', 'Belum ada nilai siswa', '', '', '', '', '', '', '', '']);
+    pushRow(['-', 'Belum ada nilai siswa', '', '', '', '', '', '', '', '', '']);
   } else {
     payload.submissions.forEach((sub, idx) => {
       pushRow([
@@ -773,6 +780,7 @@ export function buildArchiveCsv(payload: ArchiveExportPayload): string {
         sub.studentName,
         sub.rombelName,
         sub.quizTitle,
+        typeof sub.exitAttemptCount === 'number' ? sub.exitAttemptCount : '-',
         sub.correctCount,
         sub.totalQuestions,
         sub.totalScore,

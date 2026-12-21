@@ -862,6 +862,10 @@
         "answers": {
           "type": "array"
         },
+        "exitAttemptCount": {
+          "type": "number",
+          "description": "Jumlah percobaan siswa keluar dari aplikasi saat mengerjakan kuis."
+        },
         "submittedAt": {
           "type": "string",
           "format": "date-time"

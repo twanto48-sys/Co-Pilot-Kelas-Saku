@@ -243,6 +243,7 @@ export interface ExamSubmissionRecord {
   correctCount: number;
   totalQuestions: number;
   answers: ExamSubmissionAnswerItem[];
+  exitAttemptCount?: number;
   submittedAt?: unknown;
 }
 

@@ -1062,12 +1062,14 @@ export function QuizTokenManager({
 
   const handleCopyRecapCsv = async () => {
     if (filteredSubmissions.length === 0) return;
-    const header = 'Nama Siswa,Kelas,Judul Kuis,Benar,Total Soal,Skor,Skor Maks,Nilai (0-100)';
+    const header =
+      'Nama Siswa,Kelas,Judul Kuis,Mencoba Keluar (x),Benar,Total Soal,Skor,Skor Maks,Nilai (0-100)';
     const rows = filteredSubmissions.map((s) =>
       [
         `"${s.studentName.replace(/"/g, '""')}"`,
         `"${s.rombelName.replace(/"/g, '""')}"`,
         `"${s.quizTitle.replace(/"/g, '""')}"`,
+        typeof s.exitAttemptCount === 'number' ? s.exitAttemptCount : '-',
         s.correctCount,
         s.totalQuestions,
         s.totalScore,
@@ -2329,13 +2331,30 @@ export function QuizTokenManager({
                       className="rounded-xl border border-[#D8E6F3] bg-white p-3 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-0.5">
                           <p className="text-xs font-bold text-[#0F2942] break-words">
                             {sub.studentName}
                           </p>
                           <p className="text-[11px] text-[#4B647D]">
                             {sub.rombelName} · {sub.quizTitle}
                           </p>
+                          {typeof sub.exitAttemptCount === 'number' ? (
+                            <p
+                              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                sub.exitAttemptCount > 0
+                                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                                  : 'bg-[#F0FDFA] text-[#0F766E]'
+                              }`}
+                            >
+                              {sub.exitAttemptCount > 0
+                                ? `Mencoba keluar aplikasi: ${sub.exitAttemptCount}x`
+                                : 'Tetap fokus (0x keluar)'}
+                            </p>
+                          ) : (
+                            <p className="text-[10px] text-[#64748B]">
+                              Keluar aplikasi: belum tercatat
+                            </p>
+                          )}
                         </div>
                         <span
                           className={`inline-block shrink-0 rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
@@ -2386,9 +2405,26 @@ export function QuizTokenManager({
                     <tbody className="divide-y divide-[#E5EFF8]">
                       {filteredSubmissions.map((sub) => (
                         <tr key={sub.id} className="hover:bg-[#F8FBFE]">
-                          <td className="px-3.5 py-2.5">
+                          <td className="px-3.5 py-2.5 space-y-0.5">
                             <p className="font-bold text-[#0F2942]">{sub.studentName}</p>
                             <p className="text-[11px] text-[#4B647D]">{sub.rombelName}</p>
+                            {typeof sub.exitAttemptCount === 'number' ? (
+                              <span
+                                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                  sub.exitAttemptCount > 0
+                                    ? 'bg-[#FEF3C7] text-[#B45309]'
+                                    : 'bg-[#F0FDFA] text-[#0F766E]'
+                                }`}
+                              >
+                                {sub.exitAttemptCount > 0
+                                  ? `Mencoba keluar aplikasi: ${sub.exitAttemptCount}x`
+                                  : 'Tetap fokus (0x keluar)'}
+                              </span>
+                            ) : (
+                              <span className="block text-[10px] text-[#64748B]">
+                                Keluar aplikasi: belum tercatat
+                              </span>
+                            )}
                           </td>
                           <td className="px-3 py-2.5">
                             <p className="font-semibold text-[#1B4D8E] truncate max-w-[180px]">

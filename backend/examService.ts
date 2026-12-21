@@ -1989,12 +1989,19 @@ export async function handleStudentSubmitExam(
     studentId: rawStudentId,
     studentName: rawStudentName,
     answers: rawAnswers,
+    exitAttemptCount: rawExitAttemptCount,
   } = (body && typeof body === 'object' ? body : {}) as {
     assignmentId?: unknown;
     studentId?: unknown;
     studentName?: unknown;
     answers?: unknown;
+    exitAttemptCount?: unknown;
   };
+
+  const parsedExitCount = Number(rawExitAttemptCount);
+  const exitAttemptCount = Number.isFinite(parsedExitCount)
+    ? Math.max(0, Math.min(999, Math.round(parsedExitCount)))
+    : 0;
 
   const assignmentId =
     typeof rawAssignmentId === 'string' ? rawAssignmentId.trim() : '';
@@ -2178,6 +2185,7 @@ export async function handleStudentSubmitExam(
       correctCount,
       totalQuestions: gradedResults.length,
       answers: storedAnswers,
+      exitAttemptCount,
     });
 
     const writes: Array<Record<string, unknown>> = [

@@ -489,6 +489,7 @@ export async function submitStudentExamApi(payload: {
   studentId: string;
   studentName: string;
   answers: Array<{ questionId: string; answer: string }>;
+  exitAttemptCount?: number;
 }): Promise<StudentExamSubmitResult> {
   const response = await fetch('/api/ujian/submit', {
     method: 'POST',

@@ -719,6 +719,7 @@ service cloud.firestore {
           'correctCount',
           'totalQuestions',
           'answers',
+          'exitAttemptCount',
           'submittedAt'
         ]) &&
         data.assignmentId is string &&
@@ -760,6 +761,11 @@ service cloud.firestore {
         data.answers.size() >= 1 &&
         data.answers.size() <= 30 &&
         data.answers[0] is map &&
+        (!('exitAttemptCount' in data) || (
+          data.exitAttemptCount is number &&
+          data.exitAttemptCount >= 0 &&
+          data.exitAttemptCount <= 999
+        )) &&
         data.submittedAt is timestamp;
     }
 
