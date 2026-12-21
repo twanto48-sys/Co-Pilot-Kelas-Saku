@@ -2671,9 +2671,29 @@ export function TeacherModeView({
           </div>
         )}
 
-        {/* Sub-navigasi Arsip: Unduh 1 File + Tab Materi, Kelas, Kuis & Nilai */}
+        {/* Sub-navigasi Arsip: Peringatan 3 Hari + Unduh 1 File + Tab Materi, Kelas, Kuis & Nilai */}
         {activeTab === 'arsip' && (
           <div className="px-3.5 pt-3.5 sm:px-5 sm:pt-5 space-y-3">
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#F59E0B]/60 bg-[#FFFBEB] px-3.5 py-3 text-xs text-[#92400E] shadow-xs"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 space-y-0.5 leading-relaxed">
+                <p className="font-bold text-[#78350F]">
+                  Peringatan Penghapusan Otomatis (3 Hari)
+                </p>
+                <p>
+                  Aturan penghapusan otomatis sudah diperbarui: seluruh{' '}
+                  <strong>materi, kelas, dan kuis</strong> yang diterbitkan kini otomatis terhapus setelah{' '}
+                  <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari Materi Terdahulu), beserta{' '}
+                  <strong>rekap nilai siswa</strong> terkait. Silakan unduh arsip di bawah sebelum batas waktu berakhir.
+                </p>
+              </div>
+            </div>
             <ArchiveDownloadBar
               activeUserUid={activeUserUid}
               activeTeacherName={activeTeacherName}
