@@ -545,3 +545,164 @@ export async function downloadArchivePdf(
 
   doc.save(filename);
 }
+
+export interface StudentQuestionPdfItem {
+  studentName: string;
+  rombelName: string;
+  materialLabel: string;
+  question: string;
+  recordedAt: string;
+}
+
+export interface StudentQuestionsPdfPayload {
+  rombelName: string;
+  teacherName: string;
+  schoolName?: string;
+  selectedMaterialLabel: string;
+  questions: StudentQuestionPdfItem[];
+}
+
+export async function downloadStudentQuestionsPdf(
+  payload: StudentQuestionsPdfPayload,
+  filename: string
+): Promise<void> {
+  const [{ jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  const autoTable = autoTableModule.default;
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 14;
+  const contentWidth = pageWidth - marginX * 2;
+
+  // Header Banner
+  doc.setFillColor(180, 83, 9); // Amber 700
+  doc.roundedRect(marginX, 14, contentWidth, 24, 3, 3, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(255, 255, 255);
+  doc.text('MISKONSEPSI PERTANYAAN SISWA', marginX + 6, 24);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(254, 243, 199);
+  doc.text(
+    cleanPdfText('Daftar pertanyaan siswa dari materi terbit untuk dibahas di kelas'),
+    marginX + 6,
+    31
+  );
+
+  // Info Kelas & Materi
+  const nowStr = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date());
+
+  autoTable(doc, {
+    startY: 43,
+    margin: { left: marginX, right: marginX },
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      textColor: [15, 41, 66],
+      lineColor: [226, 232, 240],
+      lineWidth: 0.2,
+    },
+    columnStyles: {
+      0: { cellWidth: 40, fontStyle: 'bold', fillColor: [255, 251, 235] },
+      1: { cellWidth: contentWidth - 40 },
+    },
+    body: [
+      ['Kelas / Rombel', cleanPdfText(payload.rombelName)],
+      ['Guru', cleanPdfText(payload.teacherName || '-')],
+      ...(payload.schoolName ? [['Sekolah', cleanPdfText(payload.schoolName)]] : []),
+      ['Filter Materi', cleanPdfText(payload.selectedMaterialLabel)],
+      ['Jumlah Pertanyaan', `${payload.questions.length} pertanyaan`],
+      ['Waktu Unduh', `${cleanPdfText(nowStr)} WIB`],
+    ],
+  });
+
+  const withAutoTable = doc as unknown as {
+    lastAutoTable?: { finalY?: number };
+  };
+  const nextStartY = (withAutoTable.lastAutoTable?.finalY ?? 80) + 8;
+
+  // Tabel Pertanyaan Siswa
+  autoTable(doc, {
+    startY: nextStartY,
+    margin: { left: marginX, right: marginX, bottom: 18 },
+    head: [['No', 'Nama Siswa', 'Materi', 'Pertanyaan Siswa', 'Waktu']],
+    body: payload.questions.map((item, idx) => [
+      String(idx + 1),
+      cleanPdfText(item.studentName),
+      cleanPdfText(item.materialLabel),
+      cleanPdfText(item.question),
+      cleanPdfText(item.recordedAt),
+    ]),
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.5,
+      cellPadding: 3,
+      valign: 'top',
+      textColor: [15, 41, 66],
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
+      overflow: 'linebreak',
+    },
+    headStyles: {
+      fillColor: [27, 77, 142],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8.5,
+    },
+    alternateRowStyles: {
+      fillColor: [248, 251, 254],
+    },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 32 },
+      2: { cellWidth: 42 },
+      3: { cellWidth: contentWidth - 108 },
+      4: { cellWidth: 24, halign: 'center' },
+    },
+  });
+
+  // Footer resmi & nomor halaman
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pageHeight - 12, marginX + contentWidth, pageHeight - 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      'Co-Pilot Kelas Saku SD | Versi 2.0 | Inisiator: TRISWANTO, S.I.P.',
+      marginX,
+      pageHeight - 8
+    );
+    doc.text(
+      `Halaman ${p} dari ${totalPages}`,
+      marginX + contentWidth,
+      pageHeight - 8,
+      { align: 'right' }
+    );
+  }
+
+  doc.save(filename);
+}
+
