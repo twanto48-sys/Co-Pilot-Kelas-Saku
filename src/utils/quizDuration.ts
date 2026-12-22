@@ -20,12 +20,14 @@ export function getQuizDurationMinutes(
   const count = Math.max(1, Math.round(Number(questionCount) || 1));
   const isPgOnly = questionType === 'Pilihan Ganda';
 
-  if (count <= 3) return isPgOnly ? 3 : 5;
-  if (count <= 5) return isPgOnly ? 4 : 6;
-  if (count <= 10) return isPgOnly ? 8 : 10;
-  if (count <= 15) return isPgOnly ? 12 : 15;
+  if (count <= 3) return isPgOnly ? 2 : 4;
+  if (count <= 5) return isPgOnly ? 3 : 5;
+  if (count <= 10) return isPgOnly ? 6 : 8;
+  if (count <= 15) return isPgOnly ? 8 : 10;
 
-  return isPgOnly ? Math.ceil(count * 0.8) : count;
+  return isPgOnly
+    ? Math.max(8, Math.ceil((count * 8) / 15))
+    : Math.max(10, Math.ceil((count * 10) / 15));
 }
 
 export function getQuizDurationFromQuestions(

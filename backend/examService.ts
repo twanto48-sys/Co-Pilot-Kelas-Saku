@@ -2042,23 +2042,23 @@ export async function handleStudentEnterExam(
     const durationMinutes =
       qCount <= 3
         ? isPgOnly
-          ? 3
-          : 5
+          ? 2
+          : 4
         : qCount <= 5
         ? isPgOnly
-          ? 4
-          : 6
+          ? 3
+          : 5
         : qCount <= 10
+        ? isPgOnly
+          ? 6
+          : 8
+        : qCount <= 15
         ? isPgOnly
           ? 8
           : 10
-        : qCount <= 15
-        ? isPgOnly
-          ? 12
-          : 15
         : isPgOnly
-        ? Math.ceil(qCount * 0.8)
-        : qCount;
+        ? Math.max(8, Math.ceil((qCount * 8) / 15))
+        : Math.max(10, Math.ceil((qCount * 10) / 15));
 
     return {
       status: 200,
