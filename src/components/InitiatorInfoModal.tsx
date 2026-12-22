@@ -150,7 +150,7 @@ export function InitiatorInfoModal({
   const appVersion =
     typeof __APP_VERSION__ === 'string' && __APP_VERSION__
       ? __APP_VERSION__
-      : '2.0';
+      : '2.1';
   const appUpdatedAt =
     typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__
       ? __APP_UPDATED_AT__

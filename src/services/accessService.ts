@@ -35,6 +35,7 @@ import type {
   SavedQuizQuestion,
   StudentErrorLog,
   TeacherAccessRecord,
+  TeacherMasterStudent,
   TeacherRole,
   TeacherSavedMaterial,
 } from '../types/kelasSaku';
@@ -675,6 +676,145 @@ export async function deleteTeacherSavedMaterial(
   const path = `teacherWorkspaces/${uid}/materials/${materialId}`;
   try {
     await deleteDoc(doc(db, 'teacherWorkspaces', uid, 'materials', materialId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function listTeacherMasterStudents(
+  uid: string
+): Promise<TeacherMasterStudent[]> {
+  const path = `teacherWorkspaces/${uid}/masterStudents`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerUid', '==', uid),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => {
+      const data = d.data() as Partial<TeacherMasterStudent>;
+      return {
+        id: d.id,
+        ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : uid,
+        studentName: typeof data.studentName === 'string' ? data.studentName : '',
+        classLabel: typeof data.classLabel === 'string' ? data.classLabel : '',
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      };
+    });
+    items.sort((a, b) => {
+      const classCmp = (a.classLabel || '').localeCompare(b.classLabel || '', 'id');
+      if (classCmp !== 0) return classCmp;
+      return a.studentName.localeCompare(b.studentName, 'id');
+    });
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveTeacherMasterStudentsBatch(
+  uid: string,
+  entries: Array<{ studentName: string; classLabel?: string }>
+): Promise<TeacherMasterStudent[]> {
+  const path = `teacherWorkspaces/${uid}/masterStudents`;
+  const cleanEntries = entries
+    .map((entry) => ({
+      studentName: entry.studentName.replace(/\s+/g, ' ').trim().slice(0, 80),
+      classLabel: (entry.classLabel || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    }))
+    .filter((entry) => entry.studentName.length >= 2);
+
+  if (cleanEntries.length === 0) return [];
+
+  const baseTs = Date.now();
+  const created: TeacherMasterStudent[] = [];
+  const CHUNK_SIZE = 400;
+
+  try {
+    for (let offset = 0; offset < cleanEntries.length; offset += CHUNK_SIZE) {
+      const chunk = cleanEntries.slice(offset, offset + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((entry, idx) => {
+        const globalIdx = offset + idx;
+        const randSuffix = Math.random().toString(36).slice(2, 6);
+        const studentId = `ms-${baseTs}-${globalIdx}-${randSuffix}`;
+        const ref = doc(db, 'teacherWorkspaces', uid, 'masterStudents', studentId);
+        batch.set(ref, {
+          ownerUid: uid,
+          studentName: entry.studentName,
+          classLabel: entry.classLabel,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        created.push({
+          id: studentId,
+          ownerUid: uid,
+          studentName: entry.studentName,
+          classLabel: entry.classLabel,
+        });
+      });
+      await batch.commit();
+    }
+    return created;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTeacherMasterStudent(
+  uid: string,
+  studentId: string,
+  payload: { studentName: string; classLabel?: string }
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/masterStudents/${studentId}`;
+  const cleanName = payload.studentName.replace(/\s+/g, ' ').trim().slice(0, 80);
+  const cleanClass = (payload.classLabel || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (cleanName.length < 2) {
+    throw new Error('Nama siswa minimal 2 huruf.');
+  }
+  try {
+    await updateDoc(doc(db, 'teacherWorkspaces', uid, 'masterStudents', studentId), {
+      studentName: cleanName,
+      classLabel: cleanClass,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTeacherMasterStudent(
+  uid: string,
+  studentId: string
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/masterStudents/${studentId}`;
+  try {
+    await deleteDoc(doc(db, 'teacherWorkspaces', uid, 'masterStudents', studentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteTeacherMasterStudentsBatch(
+  uid: string,
+  studentIds: string[]
+): Promise<void> {
+  const path = `teacherWorkspaces/${uid}/masterStudents`;
+  const uniqueIds = Array.from(new Set(studentIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+
+  const CHUNK_SIZE = 400;
+  try {
+    for (let offset = 0; offset < uniqueIds.length; offset += CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(offset, offset + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const studentId of chunk) {
+        batch.delete(doc(db, 'teacherWorkspaces', uid, 'masterStudents', studentId));
+      }
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

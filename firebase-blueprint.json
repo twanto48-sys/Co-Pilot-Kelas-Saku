@@ -234,6 +234,44 @@
         "updatedAt"
       ]
     },
+    "TeacherMasterStudent": {
+      "title": "TeacherMasterStudent",
+      "description": "Daftar induk nama siswa milik masing-masing guru pada menu Input Siswa untuk dipakai ulang di whitelist kelas.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID guru pemilik daftar siswa."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nama lengkap siswa resmi."
+        },
+        "classLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Label kelas opsional untuk pengelompokan daftar siswa."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "studentName",
+        "classLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "TeacherStudentLog": {
       "title": "TeacherStudentLog",
       "description": "Catatan log pertanyaan dan kesalahan siswa milik masing-masing guru.",
@@ -988,6 +1026,10 @@
     "/teacherWorkspaces/{uid}/studentLogs/{logId}": {
       "schema": { "$ref": "#/entities/TeacherStudentLog" },
       "description": "Menyimpan log kesalahan siswa pada ruang kerja masing-masing guru."
+    },
+    "/teacherWorkspaces/{uid}/masterStudents/{studentId}": {
+      "schema": { "$ref": "#/entities/TeacherMasterStudent" },
+      "description": "Menyimpan daftar induk nama siswa (Input Siswa) milik masing-masing guru agar dapat dipilih ulang pada whitelist Buat Kelas."
     },
     "/teacherWorkspaces/{uid}/misconceptionAnalyses/{analysisId}": {
       "schema": { "$ref": "#/entities/TeacherMisconceptionAnalysis" },

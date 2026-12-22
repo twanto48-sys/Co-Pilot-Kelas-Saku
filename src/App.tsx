@@ -713,12 +713,12 @@ export default function App() {
         ) : (
           /* PORTAL GURU: Hanya muncul jika diakses lewat /guru, #guru, ?akses=guru, Ctrl+Shift+G, atau triple-click logo */
           <>
-            <section className="flex flex-col gap-3 rounded-2xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+            <section className="flex flex-col gap-2 rounded-xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-2.5">
               <div className="min-w-0">
-                <h1 className="font-display text-lg font-bold tracking-tight text-[#0F2942] sm:text-2xl text-balance">
+                <h1 className="font-display text-sm font-bold leading-snug tracking-tight text-[#0F2942] sm:text-base">
                   Portal Guru SD · Ruang Kerja &amp; Kuis Terstruktur
                 </h1>
-                <p className="mt-1 text-xs sm:text-sm text-[#4B647D] break-words">
+                <p className="mt-0.5 text-[11px] sm:text-xs text-[#4B647D] break-words">
                   Materi aktif:{' '}
                   <span className="font-semibold text-[#1B4D8E]">{materi.title}</span>
                   {' · '}
@@ -876,7 +876,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer ringkas dengan tanggal pembaruan, Versi 2.0, dan nama Inisiator */}
+      {/* Footer ringkas dengan tanggal pembaruan, Versi 2.1, dan nama Inisiator */}
       <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 space-y-1.5">
           <div className="flex flex-col items-center justify-between gap-1.5 text-xs text-[#4B647D] sm:flex-row">
@@ -902,7 +902,7 @@ export default function App() {
                 ·
               </span>
               <span className="font-medium text-[#1B4D8E] tabular-nums">
-                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0'}
+                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.1'}
               </span>
             </div>
           </div>

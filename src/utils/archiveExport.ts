@@ -636,7 +636,7 @@ export function buildArchiveDocumentHtml(
     </table>
 
     <div class="footer-note">
-      Co-Pilot Kelas Saku SD · Versi 2.0 · Inisiator: TRISWANTO, S.I.P.
+      Co-Pilot Kelas Saku SD · Versi 2.1 · Inisiator: TRISWANTO, S.I.P.
     </div>
   </div>
 </body>

@@ -2382,7 +2382,7 @@ export function QuizTokenManager({
             </div>
 
             <p className="rounded-xl border border-[#DCEAF6] bg-[#F8FBFE] px-3 py-2 text-[11px] text-[#475569] leading-snug">
-              Materi, kelas, dan kuis yang diterbitkan terhapus otomatis setelah <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari Materi Terdahulu). Rekap nilai siswa ikut terhapus otomatis jika materi atau kuisnya dihapus.
+              Materi, kelas, dan kuis yang diterbitkan terhapus otomatis setelah <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari Materi Terdahulu). Rekap nilai siswa ikut terhapus otomatis jika materi atau kuisnya dihapus — gunakan tombol <strong>Download PDF</strong> di atas menu Arsip sebelum batas waktu berakhir.
             </p>
 
             {filteredSubmissions.length > 0 && (

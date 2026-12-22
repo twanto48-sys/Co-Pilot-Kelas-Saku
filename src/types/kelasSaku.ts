@@ -84,6 +84,15 @@ export interface TeacherSavedMaterial {
   updatedAt?: unknown;
 }
 
+export interface TeacherMasterStudent {
+  id: string;
+  ownerUid: string;
+  studentName: string;
+  classLabel: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface StudentChatMessage {
   id: string;
   role: 'user' | 'model';

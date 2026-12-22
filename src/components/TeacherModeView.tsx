@@ -55,6 +55,7 @@ import {
   isAllClassesSubjectRole,
   isMaterialPermanentlyExpired,
   listRombelStudentLogs,
+  listTeacherMasterStudents,
   listTeacherSavedMaterials,
   removeRombelStudent,
   saveTeacherSavedMaterial,
@@ -73,12 +74,18 @@ import type {
   SavedQuiz,
   StudentErrorLog,
   TeacherAccessRecord,
+  TeacherMasterStudent,
   TeacherSavedMaterial,
 } from '../types/kelasSaku';
 import {
   UnifiedPdfDownloadButton,
   UnifiedPdfDownloadPanel,
 } from './teacher/UnifiedPdfDownloadControl';
+import {
+  MasterStudentManager,
+  MasterStudentToggleButton,
+} from './teacher/MasterStudentManager';
+import { RombelMasterStudentPicker } from './teacher/RombelMasterStudentPicker';
 import { QuizTokenManager } from './teacher/QuizTokenManager';
 
 interface TeacherModeViewProps {
@@ -313,6 +320,10 @@ export function TeacherModeView({
   const [selectedQuestionMaterial, setSelectedQuestionMaterial] = useState<string>('ALL');
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
   const [pdfSelectedScope, setPdfSelectedScope] = useState<string>('ALL');
+  const [inputSiswaOpen, setInputSiswaOpen] = useState(false);
+  const [masterStudents, setMasterStudents] = useState<TeacherMasterStudent[]>([]);
+  const [loadingMasterStudents, setLoadingMasterStudents] = useState(false);
+  const masterSectionRef = useRef<HTMLDivElement>(null);
 
   // Lampiran error notice
   const [quizError, setQuizError] = useState<string | null>(null);
@@ -376,6 +387,51 @@ export function TeacherModeView({
       alive = false;
     };
   }, [activeUserUid]);
+
+  const refreshMasterStudents = async () => {
+    if (!activeUserUid) {
+      setMasterStudents([]);
+      return;
+    }
+    setLoadingMasterStudents(true);
+    try {
+      const items = await listTeacherMasterStudents(activeUserUid);
+      setMasterStudents(items);
+    } catch {
+      setMasterStudents([]);
+    } finally {
+      setLoadingMasterStudents(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeUserUid) {
+      setMasterStudents([]);
+      return;
+    }
+    let alive = true;
+    setLoadingMasterStudents(true);
+    listTeacherMasterStudents(activeUserUid)
+      .then((items) => {
+        if (alive) setMasterStudents(items);
+      })
+      .catch(() => {
+        if (alive) setMasterStudents([]);
+      })
+      .finally(() => {
+        if (alive) setLoadingMasterStudents(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeUserUid]);
+
+  const handleOpenMasterStudentPanel = () => {
+    setInputSiswaOpen(true);
+    setTimeout(() => {
+      masterSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const activeSavedMaterial = savedMaterials.find((m) => m.isActive) || null;
 
@@ -1104,6 +1160,57 @@ export function TeacherModeView({
     }
   };
 
+  const handleAddMasterStudentsToRombel = async (
+    rombel: Rombel,
+    selectedNames: string[]
+  ): Promise<boolean> => {
+    if (!canManageRombel(rombel) || !activeUserUid) return false;
+    const existingSet = new Set(
+      rombel.students.map((s) => s.studentName.trim().toLowerCase())
+    );
+    const uniqueNames = selectedNames
+      .map((name) => name.replace(/\s+/g, ' ').trim())
+      .filter((name) => name.length >= 2 && name.length <= 80)
+      .filter((name) => !existingSet.has(name.toLowerCase()));
+
+    if (uniqueNames.length === 0) {
+      setRombelError('Semua siswa yang dipilih sudah terdaftar di kelas ini.');
+      return false;
+    }
+
+    setRombelBusy(true);
+    setRombelError(null);
+    setRombelNotice(null);
+    try {
+      const createdStudents = await addRombelStudents(
+        rombel.id,
+        uniqueNames,
+        activeUserUid
+      );
+      await commitLocalRombelUpdate((prev) =>
+        prev.map((r) =>
+          r.id === rombel.id
+            ? {
+                ...r,
+                students: [...r.students, ...createdStudents].sort((a, b) =>
+                  a.studentName.localeCompare(b.studentName, 'id')
+                ),
+              }
+            : r
+        )
+      );
+      setRombelNotice(
+        `${uniqueNames.length} siswa dari Data Siswa ditambahkan ke kelas ${rombel.name}.`
+      );
+      return true;
+    } catch {
+      setRombelError('Gagal menambahkan siswa terpilih ke kelas ini.');
+      return false;
+    } finally {
+      setRombelBusy(false);
+    }
+  };
+
   const handleDeleteStudent = async (
     rombel: Rombel,
     studentId: string,
@@ -1413,9 +1520,9 @@ export function TeacherModeView({
     <div className="mx-auto max-w-5xl min-w-0 space-y-3.5 sm:space-y-5">
       {/* Bar Akun Guru & Menu Utama 5 Urutan (Ramah HP: Grid 2 kolom di HP, 5 kolom di desktop) */}
       <div className="space-y-2.5 sm:space-y-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          {activeTeacherName ? (
-            <div className="min-w-0 flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2.5 text-xs text-[#0F2942] shadow-xs break-words">
+        <div className="flex flex-col gap-2">
+          {activeTeacherName && (
+            <div className="min-w-0 rounded-xl border border-[#CFE2F3] bg-white px-3.5 py-2 text-xs text-[#0F2942] shadow-xs break-words">
               <span className="font-bold text-[#1B4D8E]">
                 Akun {getTeacherRoleLabel(isInisiator ? 'inisiator' : teacherRecord?.role)}:
               </span>{' '}
@@ -1426,28 +1533,28 @@ export function TeacherModeView({
                 ? `Terdaftar: ${assignedSchoolName || 'Sekolah Terdaftar'} · Akses Semua Kelas 1–6`
                 : `Terdaftar: ${[assignedSchoolName, assignedClassName].filter(Boolean).join(' · ') || 'Belum ditetapkan'}`}
             </div>
-          ) : (
-            <div className="hidden sm:block" />
           )}
 
-          <UnifiedPdfDownloadButton
-            isOpen={pdfMenuOpen}
-            onToggleOpen={() => setPdfMenuOpen((prev) => !prev)}
-            disabled={!activeUserUid}
-          />
-        </div>
+          <div ref={masterSectionRef} className="space-y-2">
+            <MasterStudentToggleButton
+              count={masterStudents.length}
+              isLoading={loadingMasterStudents}
+              isOpen={inputSiswaOpen}
+              onToggleOpen={() => setInputSiswaOpen((prev) => !prev)}
+              disabled={!activeUserUid}
+            />
 
-        <UnifiedPdfDownloadPanel
-          activeUserUid={activeUserUid}
-          activeTeacherName={activeTeacherName}
-          isInisiator={isInisiator}
-          publishedRombels={publishedRombels}
-          savedMaterials={savedMaterials}
-          isOpen={pdfMenuOpen}
-          onClose={() => setPdfMenuOpen(false)}
-          selectedScope={pdfSelectedScope}
-          onChangeScope={setPdfSelectedScope}
-        />
+            <MasterStudentManager
+              activeUserUid={activeUserUid}
+              students={masterStudents}
+              isLoading={loadingMasterStudents}
+              isOpen={inputSiswaOpen}
+              onClose={() => setInputSiswaOpen(false)}
+              onRefresh={refreshMasterStudents}
+              onStudentsChange={setMasterStudents}
+            />
+          </div>
+        </div>
 
         <nav
           aria-label="Menu Utama Portal Guru SD"
@@ -2552,13 +2659,36 @@ export function TeacherModeView({
                   Peringatan Penghapusan Otomatis (3 Hari)
                 </p>
                 <p>
-                  Aturan penghapusan otomatis sudah diperbarui: seluruh{' '}
-                  <strong>materi, kelas, dan kuis</strong> yang diterbitkan kini otomatis terhapus setelah{' '}
-                  <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari Materi Terdahulu), beserta{' '}
-                  <strong>rekap nilai siswa</strong> terkait. Gunakan tombol{' '}
-                  <strong>Download PDF</strong> di bagian atas Portal Guru sebelum batas waktu berakhir.
+                  Seluruh <strong>materi, kelas, dan kuis</strong> yang diterbitkan otomatis
+                  terhapus setelah <strong>3 hari</strong> (2 hari Materi Hari Ini + 1 hari
+                  Materi Terdahulu), beserta <strong>rekap nilai siswa</strong> terkait.
+                  Sebelum batas waktu berakhir, unduh cadangan melalui menu{' '}
+                  <strong>Download PDF</strong> di bawah ini (mencakup{' '}
+                  <strong>Arsip Materi, Kuis, Nilai dan Miskonsepsi</strong>).
                 </p>
               </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center">
+                <UnifiedPdfDownloadButton
+                  isOpen={pdfMenuOpen}
+                  onToggleOpen={() => setPdfMenuOpen((prev) => !prev)}
+                  disabled={!activeUserUid}
+                />
+              </div>
+
+              <UnifiedPdfDownloadPanel
+                activeUserUid={activeUserUid}
+                activeTeacherName={activeTeacherName}
+                isInisiator={isInisiator}
+                publishedRombels={publishedRombels}
+                savedMaterials={savedMaterials}
+                isOpen={pdfMenuOpen}
+                onClose={() => setPdfMenuOpen(false)}
+                selectedScope={pdfSelectedScope}
+                onChangeScope={setPdfSelectedScope}
+              />
             </div>
             <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl border border-[#CBD5E1] bg-white p-1.5 sm:flex sm:w-auto sm:inline-flex">
               <button
@@ -3320,43 +3450,65 @@ export function TeacherModeView({
                             })()}
 
                             {canManage && (
-                              <form
-                                onSubmit={(e) =>
-                                  void handleAddStudentsToRombel(e, rombel)
-                                }
-                                className="space-y-2"
-                              >
-                                <label
-                                  htmlFor={`rombel-student-names-${rombel.id}`}
-                                  className="block text-xs font-semibold text-[#0F2942]"
-                                >
-                                  Daftarkan Nama Siswa Resmi (Whitelist) di {rombel.name}
-                                </label>
-                                <p className="text-[11px] text-[#4B647D]">
-                                  Ketik satu nama atau beberapa nama sekaligus dipisahkan
-                                  koma atau baris baru.
-                                </p>
-                                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                                  <textarea
-                                    id={`rombel-student-names-${rombel.id}`}
-                                    rows={2}
-                                    value={studentNamesInput}
-                                    onChange={(e) =>
-                                      setStudentNamesInput(e.target.value)
-                                    }
-                                    placeholder="Contoh: Raka Pratama, Sinta Wulandari, Budi Santoso"
-                                    className="flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
-                                  />
-                                  <button
-                                    type="submit"
-                                    disabled={rombelBusy}
-                                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
-                                  >
-                                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Daftarkan Siswa</span>
-                                  </button>
+                              <div className="space-y-3">
+                                <div className="space-y-1">
+                                  <p className="text-xs font-semibold text-[#0F2942]">
+                                    Daftarkan Nama Siswa Resmi (Whitelist) di {rombel.name}
+                                  </p>
+                                  <p className="text-[11px] text-[#4B647D]">
+                                    Ambil langsung dari <strong>Data Siswa</strong> (menu Input Siswa) atau ketik manual di bawah ini.
+                                  </p>
                                 </div>
-                              </form>
+
+                                <RombelMasterStudentPicker
+                                  rombel={rombel}
+                                  masterStudents={masterStudents}
+                                  isLoadingMaster={loadingMasterStudents}
+                                  rombelBusy={rombelBusy}
+                                  onAddSelectedNames={(names) =>
+                                    handleAddMasterStudentsToRombel(rombel, names)
+                                  }
+                                  onOpenMasterInput={handleOpenMasterStudentPanel}
+                                />
+
+                                <form
+                                  onSubmit={(e) =>
+                                    void handleAddStudentsToRombel(e, rombel)
+                                  }
+                                  className="space-y-2 rounded-xl border border-[#D8E6F3] bg-white p-3"
+                                >
+                                  <label
+                                    htmlFor={`rombel-student-names-${rombel.id}`}
+                                    className="block text-xs font-semibold text-[#0F2942]"
+                                  >
+                                    Input Manual Nama Siswa
+                                  </label>
+                                  <p className="text-[11px] text-[#4B647D]">
+                                    Ketik satu nama atau beberapa nama sekaligus dipisahkan
+                                    koma atau baris baru.
+                                  </p>
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                                    <textarea
+                                      id={`rombel-student-names-${rombel.id}`}
+                                      rows={2}
+                                      value={studentNamesInput}
+                                      onChange={(e) =>
+                                        setStudentNamesInput(e.target.value)
+                                      }
+                                      placeholder="Contoh: Raka Pratama, Sinta Wulandari, Budi Santoso"
+                                      className="flex-1 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs text-[#0F2942] focus:border-[#1B4D8E] focus:outline-none"
+                                    />
+                                    <button
+                                      type="submit"
+                                      disabled={rombelBusy}
+                                      className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer transition-colors"
+                                    >
+                                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>Daftarkan Siswa</span>
+                                    </button>
+                                  </div>
+                                </form>
+                              </div>
                             )}
 
                             {/* Daftar Siswa Terdaftar */}

@@ -595,7 +595,7 @@ export async function downloadArchivePdf(
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      'Co-Pilot Kelas Saku SD | Versi 2.0 | Inisiator: TRISWANTO, S.I.P.',
+      'Co-Pilot Kelas Saku SD | Versi 2.1 | Inisiator: TRISWANTO, S.I.P.',
       marginX,
       pageHeight - 8
     );
@@ -755,7 +755,7 @@ export async function downloadStudentQuestionsPdf(
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      'Co-Pilot Kelas Saku SD | Versi 2.0 | Inisiator: TRISWANTO, S.I.P.',
+      'Co-Pilot Kelas Saku SD | Versi 2.1 | Inisiator: TRISWANTO, S.I.P.',
       marginX,
       pageHeight - 8
     );
