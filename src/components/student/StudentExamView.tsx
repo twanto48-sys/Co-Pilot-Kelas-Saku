@@ -96,7 +96,10 @@ export function StudentExamView({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] =
     useState<StudentExamSubmitResult | null>(null);
-  const [returnCountdownSec, setReturnCountdownSec] = useState(5);
+  const RESULT_AUTO_RETURN_SECONDS = 18;
+  const [returnCountdownSec, setReturnCountdownSec] = useState(
+    RESULT_AUTO_RETURN_SECONDS
+  );
   const [autoReturnPaused, setAutoReturnPaused] = useState(false);
   const [quizExitCount, setQuizExitCount] = useState(0);
   const lastQuizExitAtRef = useRef(0);
@@ -132,7 +135,7 @@ export function StudentExamView({
       setGateError(null);
       setGateErrorCode(null);
       setOfflineQueuedNotice(null);
-      setReturnCountdownSec(5);
+      setReturnCountdownSec(RESULT_AUTO_RETURN_SECONDS);
       setAutoReturnPaused(false);
       setTimeExpiredTriggered(false);
       autoSubmittedSessionKeyRef.current = null;
@@ -147,7 +150,7 @@ export function StudentExamView({
     setGateError(null);
     setGateErrorCode(null);
     setOfflineQueuedNotice(null);
-    setReturnCountdownSec(5);
+    setReturnCountdownSec(RESULT_AUTO_RETURN_SECONDS);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
     lastQuizExitAtRef.current = 0;
@@ -434,7 +437,7 @@ export function StudentExamView({
       clearExamDraft(lockedRombel.id, verifiedStudentName);
       setOfflineQueuedNotice(null);
       setSubmitResult(result);
-      setReturnCountdownSec(5);
+      setReturnCountdownSec(RESULT_AUTO_RETURN_SECONDS);
       setAutoReturnPaused(false);
       onQuizCompleted?.(session.assignmentId);
     } catch (err) {
@@ -493,7 +496,7 @@ export function StudentExamView({
     setOfflineQueuedNotice(null);
     setGateError(null);
     setGateErrorCode(null);
-    setReturnCountdownSec(5);
+    setReturnCountdownSec(RESULT_AUTO_RETURN_SECONDS);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
     lastQuizExitAtRef.current = 0;
@@ -514,7 +517,7 @@ export function StudentExamView({
     setSubmitError(null);
     setGateError(null);
     setGateErrorCode(null);
-    setReturnCountdownSec(5);
+    setReturnCountdownSec(RESULT_AUTO_RETURN_SECONDS);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
     lastQuizExitAtRef.current = 0;
@@ -639,8 +642,8 @@ export function StudentExamView({
                   'Kembali otomatis dijeda agar kamu bisa membaca pembahasan.'
                 ) : (
                   <>
-                    Kuis selesai! Kembali otomatis ke tampilan awal{' '}
-                    <strong>Ruang Belajar Siswa SD</strong> dalam{' '}
+                    Silakan lihat skor, jawaban &amp; pembahasanmu. Kembali
+                    otomatis ke <strong>Ruang Belajar Siswa SD</strong> dalam{' '}
                     <strong className="text-[#1B4D8E] tabular-nums">
                       {returnCountdownSec}
                     </strong>{' '}
