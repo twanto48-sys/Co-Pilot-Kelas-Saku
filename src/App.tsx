@@ -584,7 +584,14 @@ export default function App() {
   const headerTeacherLabel = user ? activeTeacherName || 'Akun Guru' : null;
 
   return (
-    <div id="top" className="min-h-screen overflow-x-hidden bg-[#F4F8FB] text-[#0F2942] flex flex-col">
+    <div
+      id="top"
+      className={`min-h-screen overflow-x-hidden flex flex-col ${
+        portalView === 'guru'
+          ? 'guru-soft-theme bg-[#E6EAEF] text-[#162A3F]'
+          : 'bg-[#F4F8FB] text-[#0F2942]'
+      }`}
+    >
       <HeaderBar
         portalView={portalView}
         isAuthorizedTeacher={isAuthorizedTeacher}

@@ -40,3 +40,225 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* =========================================================================
+   Portal Guru SD — Tema Putih Abu-Abu Lembut (.guru-soft-theme)
+   Aktif hanya saat portalView === 'guru' agar bebas silau & tetap selaras.
+   ========================================================================= */
+.guru-soft-theme {
+  color-scheme: light;
+  background-color: #e6eaef;
+  color: #162a3f;
+}
+
+/* Header & Footer */
+.guru-soft-theme header,
+.guru-soft-theme footer {
+  background-color: rgba(239, 242, 246, 0.96);
+  border-color: #cfd7e1;
+}
+
+/* Gradient banner & modal headers (putih abu-abu lembut menyatu) */
+.guru-soft-theme .from-\[\#EFF6FF\] {
+  background-image: linear-gradient(
+    90deg,
+    #e5ecf4 0%,
+    #eff2f6 52%,
+    #e4efee 100%
+  );
+  border-color: #c8d2df;
+}
+
+/* Permukaan putih pekat -> putih sedikit abu-abu lembut */
+.guru-soft-theme .bg-white,
+.guru-soft-theme .bg-white\/95,
+.guru-soft-theme .bg-white\/90,
+.guru-soft-theme .bg-white\/85,
+.guru-soft-theme .bg-white\/80,
+.guru-soft-theme .bg-white\/75 {
+  background-color: #f2f4f7;
+}
+
+.guru-soft-theme .hover\:bg-white:hover,
+.guru-soft-theme .focus\:bg-white:focus {
+  background-color: #e9edf2;
+}
+
+/* Permukaan netral terang -> abu-abu lembut bertingkat */
+.guru-soft-theme .bg-\[\#F8FBFF\],
+.guru-soft-theme .bg-\[\#F8FBFF\]\/60,
+.guru-soft-theme .bg-\[\#F8FBFF\]\/75,
+.guru-soft-theme .bg-\[\#F8FBFF\]\/80,
+.guru-soft-theme .bg-\[\#F8FBFE\],
+.guru-soft-theme .bg-\[\#F8FAFC\],
+.guru-soft-theme .bg-\[\#F4F8FB\],
+.guru-soft-theme .bg-\[\#F0F7FC\] {
+  background-color: #e9edf2;
+}
+
+.guru-soft-theme .bg-\[\#E2E8F0\] {
+  background-color: #dce2ea;
+}
+
+.guru-soft-theme .hover\:bg-\[\#F1F5F9\]:hover,
+.guru-soft-theme .hover\:bg-\[\#F8FAFC\]:hover,
+.guru-soft-theme .hover\:bg-\[\#F8FBFF\]:hover,
+.guru-soft-theme .hover\:bg-\[\#F8FBFE\]:hover {
+  background-color: #e1e6ed;
+}
+
+/* Permukaan aksen pastel -> lembut ber-tint abu-abu halus */
+.guru-soft-theme .bg-\[\#EFF6FF\],
+.guru-soft-theme .bg-\[\#F0F7FF\]\/80,
+.guru-soft-theme .bg-\[\#E0F2FE\],
+.guru-soft-theme .bg-\[\#E0F2FE\]\/40,
+.guru-soft-theme .bg-\[\#E0F2FE\]\/55,
+.guru-soft-theme .bg-\[\#DBEAFE\] {
+  background-color: #e5ecf4;
+}
+
+.guru-soft-theme .hover\:bg-\[\#EFF6FF\]:hover,
+.guru-soft-theme .hover\:bg-\[\#EFF6FF\]\/70:hover,
+.guru-soft-theme .hover\:bg-\[\#E0F0FF\]:hover,
+.guru-soft-theme .hover\:bg-\[\#E0F2FE\]\/50:hover,
+.guru-soft-theme .hover\:bg-\[\#E0F2FE\]\/60:hover,
+.guru-soft-theme .hover\:bg-\[\#BAE6FD\]\/70:hover {
+  background-color: #dae4ef;
+}
+
+.guru-soft-theme .bg-\[\#F0FDFA\],
+.guru-soft-theme .bg-\[\#F0FDFA\]\/45,
+.guru-soft-theme .bg-\[\#F0FDFA\]\/55,
+.guru-soft-theme .bg-\[\#F0FDFA\]\/60,
+.guru-soft-theme .bg-\[\#F0FDFA\]\/70,
+.guru-soft-theme .bg-\[\#F0FDFA\]\/80,
+.guru-soft-theme .bg-\[\#CCFBF1\] {
+  background-color: #e3efee;
+}
+
+.guru-soft-theme .hover\:bg-\[\#CCFBF1\]:hover,
+.guru-soft-theme .hover\:bg-\[\#CCFBF1\]\/70:hover {
+  background-color: #d6e7e5;
+}
+
+.guru-soft-theme .bg-\[\#EEF2FF\],
+.guru-soft-theme .bg-\[\#EEF2FF\]\/45,
+.guru-soft-theme .bg-\[\#EEF2FF\]\/70,
+.guru-soft-theme .bg-\[\#E0E7FF\] {
+  background-color: #e8e9f4;
+}
+
+.guru-soft-theme .hover\:bg-\[\#E0E7FF\]:hover {
+  background-color: #dcdfee;
+}
+
+.guru-soft-theme .bg-\[\#F0FDF4\] {
+  background-color: #e4efe7;
+}
+
+.guru-soft-theme .bg-\[\#FFFBEB\],
+.guru-soft-theme .bg-\[\#FFFBEB\]\/55,
+.guru-soft-theme .bg-\[\#FFFBEB\]\/65,
+.guru-soft-theme .bg-\[\#FEF3C7\] {
+  background-color: #f3ede0;
+}
+
+.guru-soft-theme .hover\:bg-\[\#FEF3C7\]:hover {
+  background-color: #ebe1ce;
+}
+
+.guru-soft-theme .bg-\[\#FEF2F2\],
+.guru-soft-theme .bg-\[\#FEF2F2\]\/45,
+.guru-soft-theme .bg-\[\#FEE2E2\] {
+  background-color: #f3e6e7;
+}
+
+.guru-soft-theme .hover\:bg-\[\#FEF2F2\]:hover,
+.guru-soft-theme .hover\:bg-\[\#FEE2E2\]:hover {
+  background-color: #ebd8da;
+}
+
+/* Border lembut */
+.guru-soft-theme .border-\[\#CFE2F3\],
+.guru-soft-theme .border-\[\#D8E6F3\],
+.guru-soft-theme .border-\[\#DCEAF6\],
+.guru-soft-theme .border-\[\#DCEAF8\],
+.guru-soft-theme .border-\[\#E2E8F0\],
+.guru-soft-theme .border-\[\#E5EFF8\],
+.guru-soft-theme .border-\[\#CBD5E1\],
+.guru-soft-theme .border-\[\#BFD7ED\],
+.guru-soft-theme .border-\[\#BFDBFE\],
+.guru-soft-theme .border-\[\#DBEAFE\],
+.guru-soft-theme .border-\[\#BAE6FD\] {
+  border-color: #c8d2df;
+}
+
+.guru-soft-theme .border-\[\#99F6E4\],
+.guru-soft-theme .border-\[\#BCE3E0\],
+.guru-soft-theme .border-\[\#CCFBF1\] {
+  border-color: #b6d4d1;
+}
+
+.guru-soft-theme .border-\[\#A5B4FC\],
+.guru-soft-theme .border-\[\#C7D2FE\] {
+  border-color: #c5c8e3;
+}
+
+.guru-soft-theme .border-\[\#BBF7D0\] {
+  border-color: #b8d7c0;
+}
+
+.guru-soft-theme .border-\[\#FCD34D\],
+.guru-soft-theme .border-\[\#FDE68A\],
+.guru-soft-theme .border-\[\#F59E0B\],
+.guru-soft-theme .border-\[\#F59E0B\]\/60 {
+  border-color: #dbc79a;
+}
+
+.guru-soft-theme .border-\[\#FECACA\],
+.guru-soft-theme .border-\[\#F87171\] {
+  border-color: #dfb9bc;
+}
+
+/* Form controls (input, select, textarea) */
+.guru-soft-theme input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.guru-soft-theme select,
+.guru-soft-theme textarea {
+  background-color: #f7f8fa;
+  border-color: #c4cdd8;
+  color: #162a3f;
+}
+
+.guru-soft-theme input::placeholder,
+.guru-soft-theme textarea::placeholder {
+  color: #6f7f91;
+}
+
+.guru-soft-theme input:focus,
+.guru-soft-theme select:focus,
+.guru-soft-theme textarea:focus {
+  background-color: #fbfcfd;
+  border-color: #1b4d8e;
+}
+
+/* Tipografi gelap lembut yang tajam & mudah dibaca */
+.guru-soft-theme .text-\[\#0F2942\] {
+  color: #162a3f;
+}
+
+.guru-soft-theme .text-\[\#334155\],
+.guru-soft-theme .text-\[\#475569\],
+.guru-soft-theme .text-\[\#4B647D\] {
+  color: #36485c;
+}
+
+.guru-soft-theme .text-\[\#64748B\] {
+  color: #56687c;
+}
+
+/* Logo header tetap menyatu di bar putih abu-abu lembut */
+.guru-soft-theme header img[alt="Logo Co-Pilot Kelas Saku"] {
+  background-color: #e6ebf1;
+  border-color: #c5d0dc;
+}
+
