@@ -7,6 +7,7 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   GraduationCap,
   Loader2,
   Lock,
@@ -27,6 +28,19 @@ import type {
   StudentExamSession,
   StudentExamSubmitResult,
 } from '../../types/kelasSaku';
+import {
+  formatCountdownMmSs,
+  getQuizDurationFromQuestions,
+} from '../../utils/quizDuration';
+import { setAutoUpdateDeferred } from '../../utils/autoUpdate';
+import {
+  clearExamDraft,
+  enqueuePendingSubmission,
+  isLikelyNetworkOfflineError,
+  loadExamDraft,
+  removePendingSubmission,
+  saveExamDraft,
+} from '../../utils/offlineExamQueue';
 import { APP_LOGO_SRC } from '../PWAInstallButton';
 
 interface StudentExamViewProps {
@@ -87,8 +101,44 @@ export function StudentExamView({
   const [quizExitCount, setQuizExitCount] = useState(0);
   const lastQuizExitAtRef = useRef(0);
   const wasQuizFullscreenRef = useRef(false);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [sessionDurationMinutes, setSessionDurationMinutes] = useState<number>(0);
+  const [timeExpiredTriggered, setTimeExpiredTriggered] = useState(false);
+  const quizDeadlineMsRef = useRef<number | null>(null);
+  const autoSubmittedSessionKeyRef = useRef<string | null>(null);
+  const [offlineQueuedNotice, setOfflineQueuedNotice] = useState<string | null>(
+    null
+  );
+
+  // Tunda auto-update selama siswa aktif mengerjakan kuis agar jawaban tidak hilang
+  useEffect(() => {
+    const active = Boolean(session && !submitResult);
+    setAutoUpdateDeferred(active);
+    return () => {
+      setAutoUpdateDeferred(false);
+    };
+  }, [session, submitResult]);
 
   useEffect(() => {
+    const savedDraft = loadExamDraft(lockedRombel.id, verifiedStudentName);
+    if (savedDraft) {
+      setSession(savedDraft.session);
+      setAnswersByQuestionId(savedDraft.answersByQuestionId);
+      setQuizExitCount(savedDraft.quizExitCount);
+      quizDeadlineMsRef.current = savedDraft.deadlineMs;
+      setSubmitResult(null);
+      setConfirmIncomplete(false);
+      setSubmitError(null);
+      setGateError(null);
+      setGateErrorCode(null);
+      setOfflineQueuedNotice(null);
+      setReturnCountdownSec(5);
+      setAutoReturnPaused(false);
+      setTimeExpiredTriggered(false);
+      autoSubmittedSessionKeyRef.current = null;
+      return;
+    }
+
     setSession(null);
     setSubmitResult(null);
     setAnswersByQuestionId({});
@@ -96,10 +146,16 @@ export function StudentExamView({
     setSubmitError(null);
     setGateError(null);
     setGateErrorCode(null);
+    setOfflineQueuedNotice(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
     lastQuizExitAtRef.current = 0;
+    setRemainingSeconds(null);
+    setSessionDurationMinutes(0);
+    setTimeExpiredTriggered(false);
+    quizDeadlineMsRef.current = null;
+    autoSubmittedSessionKeyRef.current = null;
   }, [lockedRombel.id, verifiedStudentName]);
 
   // Hitung percobaan keluar aplikasi khusus selama siswa aktif mengerjakan kuis
@@ -156,6 +212,76 @@ export function StudentExamView({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [session, submitResult]);
+
+  // Hitung mundur waktu pengerjaan kuis berbasis deadline agar akurat walau tab berpindah
+  useEffect(() => {
+    if (!session || submitResult) {
+      quizDeadlineMsRef.current = null;
+      return;
+    }
+
+    const computedMinutes =
+      typeof session.durationMinutes === 'number' && session.durationMinutes > 0
+        ? session.durationMinutes
+        : getQuizDurationFromQuestions(session.questions).durationMinutes;
+
+    const totalSec = Math.max(60, Math.round(computedMinutes * 60));
+    setSessionDurationMinutes(computedMinutes);
+    setTimeExpiredTriggered(false);
+    autoSubmittedSessionKeyRef.current = null;
+
+    // Gunakan deadline tersimpan jika siswa memulihkan sesi dari mode offline/reload
+    const existingDeadline = quizDeadlineMsRef.current;
+    const deadlineMs =
+      typeof existingDeadline === 'number' && existingDeadline > 0
+        ? existingDeadline
+        : Date.now() + totalSec * 1000;
+    quizDeadlineMsRef.current = deadlineMs;
+
+    const initialRemaining = Math.max(
+      0,
+      Math.ceil((deadlineMs - Date.now()) / 1000)
+    );
+    setRemainingSeconds(initialRemaining);
+    if (initialRemaining === 0) {
+      setTimeExpiredTriggered(true);
+    }
+
+    const tick = () => {
+      if (quizDeadlineMsRef.current === null) return;
+      const nextRemaining = Math.max(
+        0,
+        Math.ceil((quizDeadlineMsRef.current - Date.now()) / 1000)
+      );
+      setRemainingSeconds(nextRemaining);
+      if (nextRemaining === 0) {
+        setTimeExpiredTriggered(true);
+      }
+    };
+
+    const timer = window.setInterval(tick, 500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [session, submitResult]);
+
+  // Simpan otomatis progres jawaban siswa ke perangkat setiap kali ada perubahan
+  useEffect(() => {
+    if (!session || submitResult) return;
+    saveExamDraft(lockedRombel.id, verifiedStudentName, {
+      session,
+      answersByQuestionId,
+      deadlineMs: quizDeadlineMsRef.current,
+      quizExitCount,
+    });
+  }, [
+    lockedRombel.id,
+    verifiedStudentName,
+    session,
+    submitResult,
+    answersByQuestionId,
+    quizExitCount,
+  ]);
 
   useEffect(() => {
     if (assignments.length === 0) {
@@ -230,6 +356,10 @@ export function StudentExamView({
           throw firstErr;
         }
       }
+      quizDeadlineMsRef.current = null;
+      autoSubmittedSessionKeyRef.current = null;
+      setOfflineQueuedNotice(null);
+      setTimeExpiredTriggered(false);
       setSession(nextSession);
       setAnswersByQuestionId({});
       setConfirmIncomplete(false);
@@ -284,23 +414,41 @@ export function StudentExamView({
 
     setIsSubmitting(true);
     setSubmitError(null);
+    setOfflineQueuedNotice(null);
     setConfirmIncomplete(false);
+    const payload = {
+      assignmentId: session.assignmentId,
+      studentId: session.studentId,
+      studentName: session.studentName,
+      answers: session.questions.map((q) => ({
+        questionId: q.id,
+        answer: (answersByQuestionId[q.id] || '').trim(),
+      })),
+      exitAttemptCount: quizExitCount,
+    };
+    const queueId = `${session.assignmentId}:${session.studentId}`;
+
     try {
-      const result = await submitStudentExamApi({
-        assignmentId: session.assignmentId,
-        studentId: session.studentId,
-        studentName: session.studentName,
-        answers: session.questions.map((q) => ({
-          questionId: q.id,
-          answer: (answersByQuestionId[q.id] || '').trim(),
-        })),
-        exitAttemptCount: quizExitCount,
-      });
+      const result = await submitStudentExamApi(payload);
+      removePendingSubmission(queueId);
+      clearExamDraft(lockedRombel.id, verifiedStudentName);
+      setOfflineQueuedNotice(null);
       setSubmitResult(result);
       setReturnCountdownSec(5);
       setAutoReturnPaused(false);
       onQuizCompleted?.(session.assignmentId);
     } catch (err) {
+      if (isLikelyNetworkOfflineError(err)) {
+        enqueuePendingSubmission({
+          ...payload,
+          quizTitle: session.quizTitle,
+          rombelName: session.rombelName,
+        });
+        setOfflineQueuedNotice(
+          'Sinyal sedang hilang, namun seluruh jawabanmu sudah AMAN tersimpan di perangkat ini. Begitu sinyal kembali, jawaban otomatis dikirim ke guru.'
+        );
+        return;
+      }
       setSubmitError(
         err instanceof KelasSakuApiError
           ? err.message
@@ -311,31 +459,70 @@ export function StudentExamView({
     }
   };
 
+  // Kirim otomatis jika sinyal pulih saat siswa masih berada di layar kuis dengan jawaban tertunda
+  useEffect(() => {
+    if (!session || submitResult || !offlineQueuedNotice) return;
+    const handleOnlineRetry = () => {
+      if (navigator.onLine !== false && !isSubmitting) {
+        void handleSubmitExam(true);
+      }
+    };
+    window.addEventListener('online', handleOnlineRetry);
+    return () => {
+      window.removeEventListener('online', handleOnlineRetry);
+    };
+  }, [session, submitResult, offlineQueuedNotice, isSubmitting]);
+
+  useEffect(() => {
+    if (!session || submitResult || !timeExpiredTriggered || isSubmitting || offlineQueuedNotice) {
+      return;
+    }
+    const key = `${session.assignmentId}:${session.studentId}`;
+    if (autoSubmittedSessionKeyRef.current === key) return;
+    autoSubmittedSessionKeyRef.current = key;
+    void handleSubmitExam(true);
+  }, [session, submitResult, timeExpiredTriggered, isSubmitting, offlineQueuedNotice]);
+
   const handleResetToGate = () => {
+    clearExamDraft(lockedRombel.id, verifiedStudentName);
     setSession(null);
     setSubmitResult(null);
     setAnswersByQuestionId({});
     setConfirmIncomplete(false);
     setSubmitError(null);
+    setOfflineQueuedNotice(null);
     setGateError(null);
+    setGateErrorCode(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
     lastQuizExitAtRef.current = 0;
+    setRemainingSeconds(null);
+    setSessionDurationMinutes(0);
+    setTimeExpiredTriggered(false);
+    quizDeadlineMsRef.current = null;
+    autoSubmittedSessionKeyRef.current = null;
     void onRefreshLockedAssignments?.();
   };
 
   const handleExitToHome = () => {
+    clearExamDraft(lockedRombel.id, verifiedStudentName);
     setSession(null);
     setSubmitResult(null);
     setAnswersByQuestionId({});
     setConfirmIncomplete(false);
     setSubmitError(null);
     setGateError(null);
+    setGateErrorCode(null);
     setReturnCountdownSec(5);
     setAutoReturnPaused(false);
     setQuizExitCount(0);
     lastQuizExitAtRef.current = 0;
+    setRemainingSeconds(null);
+    setSessionDurationMinutes(0);
+    setTimeExpiredTriggered(false);
+    quizDeadlineMsRef.current = null;
+    autoSubmittedSessionKeyRef.current = null;
     onExitToStudentHome?.();
   };
 
@@ -566,9 +753,50 @@ export function StudentExamView({
     ).length;
     const totalCount = session.questions.length;
     const unansweredCount = totalCount - answeredCount;
+    const fallbackDurationMinutes =
+      typeof session.durationMinutes === 'number' && session.durationMinutes > 0
+        ? session.durationMinutes
+        : getQuizDurationFromQuestions(session.questions).durationMinutes;
+    const displayMinutes =
+      sessionDurationMinutes > 0 ? sessionDurationMinutes : fallbackDurationMinutes;
+    const displayRemaining =
+      remainingSeconds !== null ? remainingSeconds : displayMinutes * 60;
+    const isUrgent = displayRemaining <= 60;
 
     return (
       <div className="mx-auto max-w-3xl space-y-5">
+        {/* Bilah Hitung Mundur Tetap di Atas Saat Siswa Mengerjakan Kuis */}
+        <div
+          role="timer"
+          aria-live="polite"
+          aria-label={`Sisa waktu mengerjakan kuis ${formatCountdownMmSs(displayRemaining)}`}
+          className={`sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 shadow-sm backdrop-blur-sm ${
+            timeExpiredTriggered
+              ? 'border-[#FCA5A5] bg-[#FEF2F2]/95 text-[#991B1B]'
+              : isUrgent
+              ? 'border-[#FCD34D] bg-[#FFFBEB]/95 text-[#92400E]'
+              : 'border-[#99F6E4] bg-[#F0FDFA]/95 text-[#0F766E]'
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
+            <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="tabular-nums">
+              {timeExpiredTriggered
+                ? 'Waktu habis · Mengumpulkan otomatis...'
+                : `Sisa waktu: ${formatCountdownMmSs(displayRemaining)}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold">
+            <span className="tabular-nums opacity-85">
+              Durasi {displayMinutes} menit
+            </span>
+            <span className="opacity-50">·</span>
+            <span className="tabular-nums">
+              Terjawab {answeredCount}/{totalCount}
+            </span>
+          </div>
+        </div>
+
         <section className="rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/75 via-white to-[#F0FDFA] p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -661,7 +889,7 @@ export function StudentExamView({
                             name={`question-${q.id}`}
                             value={opt}
                             checked={isSelected}
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || timeExpiredTriggered}
                             onChange={() => handleSetAnswer(q.id, opt)}
                             className="h-4 w-4 accent-[#0D9488] shrink-0"
                           />
@@ -682,7 +910,7 @@ export function StudentExamView({
                       id={`short-answer-${q.id}`}
                       type="text"
                       value={currentAnswer}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || timeExpiredTriggered}
                       onChange={(e) => handleSetAnswer(q.id, e.target.value)}
                       placeholder="Ketik jawaban singkatmu di sini..."
                       className="mt-1.5 w-full min-h-[46px] rounded-xl border border-[#CFE2F3] bg-[#F8FBFE] px-3.5 py-2 text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0D9488] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
@@ -695,6 +923,33 @@ export function StudentExamView({
         </div>
 
         <section className="rounded-2xl border border-[#CFE2F3] bg-white p-5 space-y-3">
+          {offlineQueuedNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-4 py-3 text-xs sm:text-sm font-medium text-[#0F766E] space-y-2"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 mt-0.5 text-[#0D9488]"
+                  aria-hidden="true"
+                />
+                <span>{offlineQueuedNotice}</span>
+              </div>
+              <div className="pl-6">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleSubmitExam(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#5EEAD4] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#CCFBF1] cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kirim Ulang Sekarang</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {submitError && (
             <div
               role="alert"

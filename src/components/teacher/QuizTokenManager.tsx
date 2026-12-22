@@ -21,6 +21,10 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import {
+  getQuizDurationFromQuestions,
+  getQuizDurationMinutes,
+} from '../../utils/quizDuration';
 import { auth } from '../../firebase';
 import {
   cleanupOrphanedAndExpiredExamData,
@@ -1267,13 +1271,33 @@ export function QuizTokenManager({
                   onChange={(e) => setTotalQuestions(Number(e.target.value))}
                   className="mt-1 w-full rounded-xl border border-[#CFE2F3] bg-white px-3 py-2.5 text-sm font-semibold text-[#0F2942] tabular-nums focus:border-[#1B4D8E] focus:outline-none disabled:opacity-60"
                 >
-                  <option value={3}>3 soal (1 Mudah · 1 Sedang · 1 Tantangan)</option>
-                  <option value={5}>5 soal (2 Mudah · 2 Sedang · 1 Tantangan)</option>
-                  <option value={10}>10 soal (3 Mudah · 4 Sedang · 3 Tantangan)</option>
-                  <option value={15}>15 soal (5 Mudah · 5 Sedang · 5 Tantangan)</option>
+                  <option value={3}>
+                    3 soal (1 Mudah · 1 Sedang · 1 Tantangan) — {getQuizDurationMinutes(quizType, 3)} menit
+                  </option>
+                  <option value={5}>
+                    5 soal (2 Mudah · 2 Sedang · 1 Tantangan) — {getQuizDurationMinutes(quizType, 5)} menit
+                  </option>
+                  <option value={10}>
+                    10 soal (3 Mudah · 4 Sedang · 3 Tantangan) — {getQuizDurationMinutes(quizType, 10)} menit
+                  </option>
+                  <option value={15}>
+                    15 soal (5 Mudah · 5 Sedang · 5 Tantangan) — {getQuizDurationMinutes(quizType, 15)} menit
+                  </option>
                 </select>
               </div>
             </div>
+
+            <p className="rounded-lg border border-[#D8E6F3] bg-white px-3 py-2 text-[11px] sm:text-xs font-medium text-[#334155]">
+              Waktu pengerjaan siswa untuk{' '}
+              <strong className="text-[#0F2942]">
+                {quizType === 'Campuran' ? 'Campuran (PG & Isian)' : quizType} ({totalQuestions} soal)
+              </strong>
+              :{' '}
+              <strong className="text-[#0F766E] tabular-nums">
+                {getQuizDurationMinutes(quizType, totalQuestions)} menit
+              </strong>{' '}
+              (otomatis berlaku untuk kuis baru &amp; kuis yang sudah terbit).
+            </p>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
@@ -1771,7 +1795,8 @@ export function QuizTokenManager({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-[#4B647D] tabular-nums">
-                        {quiz.subject} · {quiz.gradeLevel} · {quiz.questions.length} soal · Skor Maks{' '}
+                        {quiz.subject} · {quiz.gradeLevel} · {quiz.questions.length} soal ·{' '}
+                        {getQuizDurationFromQuestions(quiz.questions).durationMinutes} menit · Skor Maks{' '}
                         <strong>{quiz.totalMaxScore}</strong>
                       </p>
                     </div>
@@ -2223,8 +2248,11 @@ export function QuizTokenManager({
                           {item.quizTitle}
                         </p>
                         <p className="text-xs text-[#4B647D] tabular-nums">
-                          {item.subject} · {item.gradeLevel} · {item.questionCount} soal · Skor
-                          Maks {item.totalMaxScore}
+                          {item.subject} · {item.gradeLevel} · {item.questionCount} soal
+                          {matchedSourceQuiz
+                            ? ` · ${getQuizDurationFromQuestions(matchedSourceQuiz.questions).durationMinutes} menit`
+                            : ''}{' '}
+                          · Skor Maks {item.totalMaxScore}
                         </p>
                         {sourceQuizMissing && (
                           <p className="mt-1 text-[11px] font-medium text-[#991B1B]">

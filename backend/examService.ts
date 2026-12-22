@@ -2035,6 +2035,31 @@ export async function handleStudentEnterExam(
       };
     });
 
+    const hasPg = safeQuestions.some((q) => q.type !== 'Isian Singkat');
+    const hasShort = safeQuestions.some((q) => q.type === 'Isian Singkat');
+    const isPgOnly = hasPg && !hasShort;
+    const qCount = safeQuestions.length;
+    const durationMinutes =
+      qCount <= 3
+        ? isPgOnly
+          ? 3
+          : 5
+        : qCount <= 5
+        ? isPgOnly
+          ? 4
+          : 6
+        : qCount <= 10
+        ? isPgOnly
+          ? 8
+          : 10
+        : qCount <= 15
+        ? isPgOnly
+          ? 12
+          : 15
+        : isPgOnly
+        ? Math.ceil(qCount * 0.8)
+        : qCount;
+
     return {
       status: 200,
       body: {
@@ -2050,6 +2075,7 @@ export async function handleStudentEnterExam(
           studentName: officialStudentName,
           singleAttempt,
           totalMaxScore: Number(assignmentDoc.data.totalMaxScore || 0),
+          durationMinutes,
           questions: safeQuestions,
         },
       },

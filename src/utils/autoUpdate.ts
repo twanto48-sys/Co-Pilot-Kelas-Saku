@@ -22,6 +22,26 @@ interface RemoteVersionPayload {
 
 let isStarted = false;
 let isReloading = false;
+let isDeferredByActiveQuiz = false;
+let pendingRefreshOptions: {
+  targetId: string;
+  version?: string;
+  unregisterSw?: boolean;
+  immediate?: boolean;
+} | null = null;
+
+/**
+ * Menunda reload pembaruan otomatis selama siswa aktif mengerjakan kuis
+ * agar jawaban tidak hilang, lalu otomatis menerapkannya setelah kuis selesai.
+ */
+export function setAutoUpdateDeferred(deferred: boolean): void {
+  isDeferredByActiveQuiz = deferred;
+  if (!deferred && pendingRefreshOptions && !isReloading) {
+    const next = pendingRefreshOptions;
+    pendingRefreshOptions = null;
+    void triggerAutoRefresh(next);
+  }
+}
 
 function getCurrentBuildId(): string {
   return typeof __APP_BUILD_ID__ === 'string' ? __APP_BUILD_ID__.trim() : '';
@@ -102,6 +122,7 @@ function notifyUpdating(version?: string): void {
 
 async function clearAppCaches(): Promise<void> {
   if (typeof caches === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     const keys = await caches.keys();
     await Promise.all(keys.map((key) => caches.delete(key)));
@@ -140,6 +161,18 @@ async function triggerAutoRefresh(options: {
   const { targetId, version, unregisterSw = false, immediate = false } = options;
   if (isReloading) return;
   if (wasRecentlyReloadedFor(targetId)) return;
+
+  // Jangan memutus koneksi atau menghapus cache saat perangkat offline
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    pendingRefreshOptions = options;
+    return;
+  }
+
+  // Jangan memuat ulang saat siswa sedang aktif mengerjakan kuis
+  if (isDeferredByActiveQuiz) {
+    pendingRefreshOptions = options;
+    return;
+  }
 
   isReloading = true;
   writeReloadState(targetId);

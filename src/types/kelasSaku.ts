@@ -259,6 +259,7 @@ export interface StudentExamSession {
   studentName: string;
   singleAttempt: boolean;
   totalMaxScore: number;
+  durationMinutes?: number;
   questions: PublicExamQuestion[];
 }
 

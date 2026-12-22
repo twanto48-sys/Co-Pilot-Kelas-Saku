@@ -5,16 +5,21 @@ import {
   enableNetwork,
   getDocFromServer,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-// Gunakan auto-detect long polling agar tetap terhubung saat WebChannel diblokir proxy/jaringan sekolah
+// Gunakan auto-detect long polling & cache lokal IndexedDB agar tetap lancar saat jaringan sekolah terputus
 export const db = initializeFirestore(
   app,
   {
     experimentalAutoDetectLongPolling: true,
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
   },
   firebaseConfig.firestoreDatabaseId
 );
