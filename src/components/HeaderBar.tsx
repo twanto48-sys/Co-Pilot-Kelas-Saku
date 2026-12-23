@@ -37,8 +37,8 @@ export function HeaderBar({
   // Workspace Mode Guru, Pengaturan, dan Aturan AI tetap disembunyikan dari siswa.
   if (portalView === 'siswa') {
     return (
-      <header className="sticky top-0 z-30 border-b border-[#D8E6F3] bg-white/95 backdrop-blur-sm">
-        <div className="h-1 w-full bg-gradient-to-r from-[#1B4D8E] via-[#0EA5E9] via-55% to-[#0D9488]" />
+      <header className="sticky top-0 z-30 border-b border-[#BFDBFE]/75 bg-white/90 backdrop-blur-md shadow-[0_2px_12px_-6px_rgba(37,99,235,0.18)]">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#2563EB] via-[#06B6D4] via-45% via-[#10B981] to-[#F59E0B]" />
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-2 sm:gap-6 px-3 py-2 sm:px-6 sm:py-2.5 lg:px-8">
           {/* Zone 1: Logo & wordmark dwifungsi selaras warna logo */}
           <a

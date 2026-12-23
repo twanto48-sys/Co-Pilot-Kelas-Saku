@@ -2522,7 +2522,7 @@ export function TeacherModeView({
                     </p>
                     <p className="mt-0.5 text-[#4B647D]">
                       Kelas Anda dikonfirmasi langsung dari pendaftaran Inisiator dan muncul
-                      otomatis di Ruang Belajar Siswa SD.
+                      otomatis di Ruang Belajar Siswa.
                     </p>
                   </>
                 )}

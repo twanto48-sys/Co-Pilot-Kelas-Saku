@@ -75,27 +75,10 @@ const INITIAL_WELCOME_MESSAGE: StudentChatMessage = {
   timestamp: 'Siap membantu',
 };
 
-function detectInitialPortalView(): AppMode {
-  if (typeof window === 'undefined') return 'siswa';
-  const path = window.location.pathname.toLowerCase();
-  const search = new URLSearchParams(window.location.search);
-  const hash = window.location.hash.toLowerCase();
-  if (
-    path === '/guru' ||
-    path.startsWith('/guru/') ||
-    search.get('akses') === 'guru' ||
-    hash === '#guru'
-  ) {
-    return 'guru';
-  }
-  return 'siswa';
-}
-
 export default function App() {
-  const [portalView, setPortalView] = useState<AppMode>(detectInitialPortalView);
-  const [showSplash, setShowSplash] = useState<boolean>(
-    () => detectInitialPortalView() === 'siswa'
-  );
+  // Aplikasi selalu dibuka pada Mode Siswa (termasuk saat reload atau dari bookmark)
+  const [portalView, setPortalView] = useState<AppMode>('siswa');
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [studentTab, setStudentTab] = useState<StudentPortalTab>('hari_ini');
   const [materi, setMateri] = useState<MateriGuru>(PRESET_MATERI_GURU[0]);
   const [messages, setMessages] = useState<StudentChatMessage[]>([
@@ -161,6 +144,27 @@ export default function App() {
   }, [portalView, showSplash]);
 
   useEffect(() => {
+    // Bersihkan penanda URL Portal Guru saat aplikasi pertama dibuka agar selalu mulai di Mode Siswa
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      const lowerPath = path.toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      const isGuruPath = lowerPath === '/guru' || lowerPath.startsWith('/guru/');
+      const isGuruParam = params.get('akses') === 'guru';
+      const isGuruHash = window.location.hash.toLowerCase() === '#guru';
+      if (isGuruPath || isGuruParam || isGuruHash) {
+        if (isGuruParam) params.delete('akses');
+        const nextQuery = params.toString();
+        const nextPath = isGuruPath ? '/' : path;
+        const nextUrl = `${nextPath}${nextQuery ? `?${nextQuery}` : ''}`;
+        try {
+          window.history.replaceState(null, '', nextUrl);
+        } catch {
+          // Abaikan jika browser membatasi history.replaceState
+        }
+      }
+    }
+
     return () => {
       if (publishNoticeTimerRef.current !== null) {
         window.clearTimeout(publishNoticeTimerRef.current);
@@ -598,7 +602,7 @@ export default function App() {
       className={`min-h-screen overflow-x-hidden flex flex-col ${
         portalView === 'guru'
           ? 'guru-soft-theme bg-[#E6EAEF] text-[#162A3F]'
-          : 'bg-[#F4F8FB] text-[#0F2942]'
+          : 'siswa-modern-theme bg-[#F4F9FF] text-[#0F2942]'
       }`}
     >
       <HeaderBar
@@ -635,9 +639,9 @@ export default function App() {
                 studentTab === selectedSessionBucket
                   ? 'max-w-[1280px]'
                   : 'max-w-3xl'
-              } rounded-[24px] bg-[linear-gradient(125deg,#38BDF8_0%,#60A5FA_45%,#FCD34D_100%)] p-[2px] shadow-[0_8px_24px_-12px_rgba(37,99,235,0.28)]`}
+              } rounded-[24px] bg-[linear-gradient(120deg,#2563EB_0%,#06B6D4_38%,#10B981_68%,#F59E0B_100%)] p-[2px] shadow-[0_12px_30px_-14px_rgba(37,99,235,0.34)]`}
             >
-              <section className="relative overflow-hidden rounded-[22px] bg-[linear-gradient(95deg,#D5ECFF_0%,#EDF7FF_50%,#FFF1B8_100%)]">
+              <section className="relative overflow-hidden rounded-[22px] bg-[linear-gradient(100deg,#CBE8FF_0%,#E6F9FF_48%,#FEF3C7_100%)]">
                 {/* Generated student illustration smoothly blended on the right */}
                 <div
                   aria-hidden="true"
@@ -648,15 +652,15 @@ export default function App() {
                     alt=""
                     className="h-full w-auto max-w-none translate-x-3 sm:translate-x-2 object-cover object-[72%_20%]"
                   />
-                  <div className="absolute inset-y-0 left-0 w-16 sm:w-28 bg-gradient-to-r from-[#EBF6FF] via-[#F4FAFF]/70 to-transparent" />
+                  <div className="absolute inset-y-0 left-0 w-16 sm:w-28 bg-gradient-to-r from-[#E6F9FF] via-[#E6F9FF]/75 to-transparent" />
                 </div>
 
                 <div className="relative z-10 flex min-h-[112px] sm:min-h-[136px] flex-col justify-center px-4 py-4 pr-[124px] sm:px-7 sm:py-5 sm:pr-[245px]">
                   <h1 className="flex items-center gap-2 sm:gap-2.5 font-display text-lg font-extrabold tracking-tight text-[#0F2942] sm:text-[28px] sm:leading-tight text-balance">
-                    <span className="inline-flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#0EA5E9] text-white shadow-[0_4px_10px_-3px_rgba(37,99,235,0.5)]">
+                    <span className="inline-flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] via-[#0284C7] to-[#0D9488] text-white shadow-[0_6px_14px_-4px_rgba(2,132,199,0.55)]">
                       <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
                     </span>
-                    <span>Ruang Belajar Siswa SD</span>
+                    <span>Ruang Belajar Siswa</span>
                   </h1>
                   {confirmedStudentName &&
                   selectedRombel &&
@@ -869,7 +873,13 @@ export default function App() {
       </main>
 
       {/* Footer ringkas dengan tanggal pembaruan, Versi 2.2, dan nama Inisiator */}
-      <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
+      <footer
+        className={`mt-6 py-3.5 ${
+          portalView === 'siswa'
+            ? 'border-t border-[#BFDBFE]/75 bg-white/80 backdrop-blur-sm'
+            : 'border-t border-[#D8E6F3] bg-white/90'
+        }`}
+      >
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 space-y-1.5">
           <div className="flex flex-col items-center justify-between gap-1.5 text-xs text-[#4B647D] sm:flex-row">
             <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">

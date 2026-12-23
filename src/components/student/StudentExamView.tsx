@@ -668,7 +668,7 @@ export function StudentExamView({
                 ) : (
                   <>
                     Silakan lihat skor, jawaban &amp; pembahasanmu. Kembali
-                    otomatis ke <strong>Ruang Belajar Siswa SD</strong> dalam{' '}
+                    otomatis ke <strong>Ruang Belajar Siswa</strong> dalam{' '}
                     <strong className="text-[#1B4D8E] tabular-nums">
                       {returnCountdownSec}
                     </strong>{' '}

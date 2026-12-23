@@ -374,11 +374,42 @@ export function StudentModeView({
     void submitStudentQuestionToTeacher();
   };
 
-  const rombelEmblemTones = [
-    'bg-[#E0F2FE] text-[#1B4D8E] border-[#BAE6FD]',
-    'bg-[#CCFBF1] text-[#0D9488] border-[#99F6E4]',
-    'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
-    'bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]',
+  const studentCardPalettes = [
+    {
+      card: 'border-[#7DD3FC] bg-[linear-gradient(135deg,#FFFFFF_0%,#F0F9FF_100%)] hover:border-[#0284C7] hover:shadow-[0_10px_22px_-12px_rgba(2,132,199,0.4)]',
+      emblem: 'bg-gradient-to-br from-[#2563EB] to-[#0EA5E9] text-white border-[#38BDF8]/40',
+      arrow: 'bg-gradient-to-br from-[#2563EB] to-[#0284C7]',
+      meta: 'text-[#0369A1]',
+      icon: 'text-[#0284C7]',
+    },
+    {
+      card: 'border-[#5EEAD4] bg-[linear-gradient(135deg,#FFFFFF_0%,#F0FDFA_100%)] hover:border-[#0D9488] hover:shadow-[0_10px_22px_-12px_rgba(13,148,136,0.4)]',
+      emblem: 'bg-gradient-to-br from-[#0D9488] to-[#10B981] text-white border-[#34D399]/40',
+      arrow: 'bg-gradient-to-br from-[#0D9488] to-[#059669]',
+      meta: 'text-[#0F766E]',
+      icon: 'text-[#0D9488]',
+    },
+    {
+      card: 'border-[#FCD34D] bg-[linear-gradient(135deg,#FFFFFF_0%,#FFFBEB_100%)] hover:border-[#D97706] hover:shadow-[0_10px_22px_-12px_rgba(217,119,6,0.38)]',
+      emblem: 'bg-gradient-to-br from-[#F59E0B] to-[#EA580C] text-white border-[#FBBF24]/40',
+      arrow: 'bg-gradient-to-br from-[#F59E0B] to-[#EA580C]',
+      meta: 'text-[#B45309]',
+      icon: 'text-[#D97706]',
+    },
+    {
+      card: 'border-[#C4B5FD] bg-[linear-gradient(135deg,#FFFFFF_0%,#F5F3FF_100%)] hover:border-[#7C3AED] hover:shadow-[0_10px_22px_-12px_rgba(124,58,237,0.36)]',
+      emblem: 'bg-gradient-to-br from-[#6366F1] to-[#8B5CF6] text-white border-[#A78BFA]/40',
+      arrow: 'bg-gradient-to-br from-[#6366F1] to-[#7C3AED]',
+      meta: 'text-[#5B21B6]',
+      icon: 'text-[#7C3AED]',
+    },
+    {
+      card: 'border-[#FDA4AF] bg-[linear-gradient(135deg,#FFFFFF_0%,#FFF1F2_100%)] hover:border-[#E11D48] hover:shadow-[0_10px_22px_-12px_rgba(225,29,72,0.34)]',
+      emblem: 'bg-gradient-to-br from-[#F43F5E] to-[#EC4899] text-white border-[#FB7185]/40',
+      arrow: 'bg-gradient-to-br from-[#F43F5E] to-[#E11D48]',
+      meta: 'text-[#BE123C]',
+      icon: 'text-[#E11D48]',
+    },
   ];
 
   const getAssignmentsForRombelIds = (rombelIds: string[]) => {
@@ -483,7 +514,7 @@ export function StudentModeView({
     <div
       role="tablist"
       aria-label="Pilihan periode materi siswa"
-      className="mx-auto mb-4 grid w-full max-w-3xl grid-cols-2 gap-1.5 rounded-2xl border border-[#CFE2F3] bg-white p-1.5 shadow-[0_6px_18px_-10px_rgba(15,41,66,0.18)]"
+      className="mx-auto mb-4 grid w-full max-w-3xl grid-cols-2 gap-1.5 rounded-2xl border border-[#BAE6FD] bg-white/95 p-1.5 shadow-[0_8px_22px_-12px_rgba(14,116,144,0.28)]"
     >
       <button
         type="button"
@@ -500,8 +531,8 @@ export function StudentModeView({
           isFocusLocked && activeTab !== 'hari_ini' ? 'opacity-50' : ''
         } ${
           activeTab === 'hari_ini'
-            ? 'bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] text-white shadow-[0_4px_12px_-2px_rgba(37,99,235,0.45)]'
-            : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#1D4ED8]'
+            ? 'bg-gradient-to-r from-[#2563EB] via-[#0284C7] to-[#0D9488] text-white shadow-[0_6px_14px_-4px_rgba(2,132,199,0.5)]'
+            : 'text-[#334155] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]'
         }`}
       >
         <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -522,8 +553,8 @@ export function StudentModeView({
           isFocusLocked && activeTab !== 'terdahulu' ? 'opacity-50' : ''
         } ${
           activeTab === 'terdahulu'
-            ? 'bg-gradient-to-r from-[#D97706] to-[#B45309] text-white shadow-[0_4px_12px_-2px_rgba(217,119,6,0.4)]'
-            : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#B45309]'
+            ? 'bg-gradient-to-r from-[#F59E0B] via-[#F97316] to-[#EA580C] text-white shadow-[0_6px_14px_-4px_rgba(234,88,12,0.48)]'
+            : 'text-[#334155] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
         }`}
       >
         <History className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -902,13 +933,25 @@ export function StudentModeView({
     return (
       <div>
         {studentTabSwitcher}
-        <div className="mx-auto max-w-3xl rounded-[24px] bg-[linear-gradient(135deg,#2563EB_0%,#38BDF8_38%,#FCD34D_72%,#2DD4BF_100%)] p-[2px] shadow-[0_10px_28px_-14px_rgba(14,116,144,0.28)]">
+        <div
+          className={`mx-auto max-w-3xl rounded-[24px] p-[2px] shadow-[0_14px_32px_-16px_rgba(14,116,144,0.34)] ${
+            currentBucket === 'terdahulu'
+              ? 'bg-[linear-gradient(125deg,#F59E0B_0%,#F97316_45%,#FB7185_100%)]'
+              : 'bg-[linear-gradient(125deg,#2563EB_0%,#06B6D4_38%,#10B981_68%,#F59E0B_100%)]'
+          }`}
+        >
           <section
             aria-label="Pilih sekolah, kelas, rombel, dan materi siswa"
-            className="overflow-hidden rounded-[22px] bg-white"
+            className="overflow-hidden rounded-[22px] bg-white/95"
           >
-            <div className="flex items-center gap-3.5 sm:gap-4 border-b border-[#DCEBF7] bg-[linear-gradient(100deg,#EBF5FF_0%,#F8FCFF_55%,#FFFBEB_100%)] px-4 py-4 sm:px-6 sm:py-5">
-              <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DCEBF7] bg-white p-1.5 shadow-[0_4px_12px_-4px_rgba(37,99,235,0.2)]">
+            <div
+              className={`flex items-center gap-3.5 sm:gap-4 border-b px-4 py-4 sm:px-6 sm:py-5 ${
+                currentBucket === 'terdahulu'
+                  ? 'border-[#FED7AA] bg-[linear-gradient(100deg,#FEF3C7_0%,#FFF7ED_55%,#FFE4E6_100%)]'
+                  : 'border-[#BAE6FD] bg-[linear-gradient(100deg,#DFF1FF_0%,#ECFEFF_54%,#FEF9C3_100%)]'
+              }`}
+            >
+              <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DCEBF7] bg-white p-1.5 shadow-[0_6px_14px_-6px_rgba(37,99,235,0.28)]">
                 <img
                   src={APP_LOGO_SRC}
                   alt="Logo Co-Pilot Kelas Saku"
@@ -1021,7 +1064,7 @@ export function StudentModeView({
                     value={rombelSearchQuery}
                     onChange={(e) => setRombelSearchQuery(e.target.value)}
                     placeholder="Cari kelas, guru, atau materi..."
-                    className="w-full min-h-[44px] rounded-xl border-2 border-[#CFE2F3] bg-[#F8FBFE] pl-10 pr-3.5 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border-2 border-[#BAE6FD] bg-[#F0F9FF]/70 pl-10 pr-3.5 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#0284C7] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/30 transition-all"
                   />
                 </div>
 
@@ -1062,8 +1105,10 @@ export function StudentModeView({
                 ) : searchLower ? (
                   /* Saat siswa mengetik pencarian, satu kelas tetap tampil dalam 1 kartu; klik untuk melihat materi/kuis terbarunya */
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 max-h-[460px] overflow-y-auto pr-0.5">
-                    {searchClassGroups.map((group) => {
+                    {searchClassGroups.map((group, searchIdx) => {
                       const newestMat = group.entries[0].material;
+                      const palette =
+                        studentCardPalettes[searchIdx % studentCardPalettes.length];
                       return (
                         <button
                           key={group.groupKey}
@@ -1074,7 +1119,7 @@ export function StudentModeView({
                             setSelectedGradeCode(group.gradeCode);
                             setSelectedRombelGateId(group.groupKey);
                           }}
-                          className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC]/80 bg-white px-3.5 py-3 text-left shadow-[0_4px_12px_-8px_rgba(37,99,235,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
+                          className={`group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 px-3.5 py-3 text-left shadow-[0_4px_12px_-8px_rgba(15,41,66,0.22)] transition-all cursor-pointer ${palette.card}`}
                         >
                           <div className="min-w-0">
                             <p className="font-display text-xs sm:text-sm font-extrabold text-[#0F2942] truncate">
@@ -1085,7 +1130,7 @@ export function StudentModeView({
                               className={`text-[11px] font-bold tabular-nums truncate ${
                                 currentBucket === 'terdahulu'
                                   ? 'text-[#B45309]'
-                                  : 'text-[#0D9488]'
+                                  : palette.meta
                               }`}
                             >
                               {group.entries.length} materi
@@ -1098,7 +1143,9 @@ export function StudentModeView({
                               Klik untuk pilih materi &amp; kuis
                             </p>
                           </div>
-                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
+                          <span
+                            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-xs transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
+                          >
                             <ArrowRight className="h-4 w-4" aria-hidden="true" />
                           </span>
                         </button>
@@ -1108,57 +1155,67 @@ export function StudentModeView({
                 ) : !activeSchoolObj ? (
                   /* Langkah 1: Hanya tampilkan Nama Sekolah */
                   <div className="grid grid-cols-1 gap-3">
-                    {groupedSchools.map((school) => (
-                      <button
-                        key={school.schoolKey}
-                        type="button"
-                        onClick={() => {
-                          setSelectedSchoolKey(school.schoolKey);
-                          setSelectedGradeCode(null);
-                          setSelectedRombelGateId(null);
-                        }}
-                        className="group flex w-full min-w-0 min-h-[78px] items-center justify-between gap-3 sm:gap-4 rounded-2xl border-2 border-[#67C6F3] bg-white px-3.5 py-3 sm:px-4 sm:py-3.5 text-left shadow-[0_4px_14px_-8px_rgba(37,99,235,0.28)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 hover:shadow-[0_8px_18px_-10px_rgba(37,99,235,0.34)] cursor-pointer"
-                      >
-                        <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
-                          <span className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-2xl bg-[#2563EB] shadow-[0_4px_10px_-3px_rgba(37,99,235,0.45)]">
-                            <img
-                              src={schoolIconImg}
-                              alt=""
-                              aria-hidden="true"
-                              className="h-full w-full scale-[1.08] object-cover"
-                            />
-                          </span>
-                          <div className="min-w-0">
-                            <p
-                              title={school.schoolLabel}
-                              className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#0F2942] truncate"
+                    {groupedSchools.map((school, schoolIdx) => {
+                      const palette =
+                        studentCardPalettes[schoolIdx % studentCardPalettes.length];
+                      return (
+                        <button
+                          key={school.schoolKey}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSchoolKey(school.schoolKey);
+                            setSelectedGradeCode(null);
+                            setSelectedRombelGateId(null);
+                          }}
+                          className={`group flex w-full min-w-0 min-h-[78px] items-center justify-between gap-3 sm:gap-4 rounded-2xl border-2 px-3.5 py-3 sm:px-4 sm:py-3.5 text-left shadow-[0_6px_16px_-10px_rgba(15,41,66,0.28)] transition-all cursor-pointer ${palette.card}`}
+                        >
+                          <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
+                            <span
+                              className={`h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-2xl border shadow-[0_6px_12px_-4px_rgba(37,99,235,0.4)] ${palette.emblem}`}
                             >
-                              {school.schoolLabel}
-                            </p>
-                            <p className="mt-0.5 flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#1E4F8A] tabular-nums truncate">
-                              <GraduationCap
-                                className="h-3.5 w-3.5 shrink-0 text-[#2563EB]"
+                              <img
+                                src={schoolIconImg}
+                                alt=""
                                 aria-hidden="true"
+                                className="h-full w-full scale-[1.08] object-cover"
                               />
-                              <span className="truncate">
-                                {school.grades.length} kelas · Pilih kelas
-                              </span>
-                            </p>
+                            </span>
+                            <div className="min-w-0">
+                              <p
+                                title={school.schoolLabel}
+                                className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#0F2942] truncate"
+                              >
+                                {school.schoolLabel}
+                              </p>
+                              <p
+                                className={`mt-0.5 flex items-center gap-1 text-[11px] sm:text-xs font-semibold tabular-nums truncate ${palette.meta}`}
+                              >
+                                <GraduationCap
+                                  className={`h-3.5 w-3.5 shrink-0 ${palette.icon}`}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate">
+                                  {school.grades.length} kelas · Pilih kelas
+                                </span>
+                              </p>
+                            </div>
                           </div>
-                        </div>
 
-                        <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-sm transition-transform group-hover:translate-x-0.5">
-                          <ArrowRight className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                      </button>
-                    ))}
+                          <span
+                            className={`inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
+                          >
+                            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : !activeGradeGroup ? (
                   /* Langkah 2: Setelah klik Sekolah -> tampilkan pilihan Kelas saja */
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {activeSchoolObj.grades.map((group, groupIdx) => {
-                      const emblemTone =
-                        rombelEmblemTones[groupIdx % rombelEmblemTones.length];
+                      const palette =
+                        studentCardPalettes[groupIdx % studentCardPalettes.length];
                       const rombelCount = new Set(
                         group.items.map((item) => item.rombel.id)
                       ).size;
@@ -1171,11 +1228,11 @@ export function StudentModeView({
                             setSelectedGradeCode(group.code);
                             setSelectedRombelGateId(null);
                           }}
-                          className="group flex w-full min-w-0 min-h-[68px] items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC] bg-white px-4 py-3 text-left shadow-[0_4px_12px_-8px_rgba(37,99,235,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
+                          className={`group flex w-full min-w-0 min-h-[68px] items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3 text-left shadow-[0_6px_14px_-10px_rgba(15,41,66,0.24)] transition-all cursor-pointer ${palette.card}`}
                         >
                           <div className="flex min-w-0 items-center gap-3">
                             <span
-                              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-base font-extrabold shadow-xs ${emblemTone}`}
+                              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-base font-extrabold shadow-xs ${palette.emblem}`}
                             >
                               {group.code === 'LAINNYA' ? 'SD' : group.code}
                             </span>
@@ -1183,13 +1240,17 @@ export function StudentModeView({
                               <p className="font-display text-sm sm:text-base font-extrabold text-[#0F2942] truncate">
                                 {group.label}
                               </p>
-                              <p className="text-xs font-medium text-[#1E4F8A] tabular-nums truncate">
+                              <p
+                                className={`text-xs font-semibold tabular-nums truncate ${palette.meta}`}
+                              >
                                 {rombelCount} rombel tersedia
                               </p>
                             </div>
                           </div>
 
-                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
+                          <span
+                            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-xs transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
+                          >
                             <ArrowRight className="h-4 w-4" aria-hidden="true" />
                           </span>
                         </button>
@@ -1199,44 +1260,56 @@ export function StudentModeView({
                 ) : !activeRombelGroup ? (
                   /* Langkah 3: Setelah klik Kelas -> tampilkan 1 kartu per kelas (materi & kuis terkumpul di dalamnya) */
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {gradeRombels.map((group) => (
-                      <button
-                        key={group.groupKey}
-                        type="button"
-                        onClick={() => setSelectedRombelGateId(group.groupKey)}
-                        className="group flex w-full min-w-0 min-h-[68px] items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC] bg-white px-4 py-3 text-left shadow-[0_4px_12px_-8px_rgba(37,99,235,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs">
-                            <GraduationCap className="h-5 w-5" aria-hidden="true" />
+                    {gradeRombels.map((group, groupIdx) => {
+                      const palette =
+                        studentCardPalettes[groupIdx % studentCardPalettes.length];
+                      return (
+                        <button
+                          key={group.groupKey}
+                          type="button"
+                          onClick={() => setSelectedRombelGateId(group.groupKey)}
+                          className={`group flex w-full min-w-0 min-h-[68px] items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3 text-left shadow-[0_6px_14px_-10px_rgba(15,41,66,0.24)] transition-all cursor-pointer ${palette.card}`}
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div
+                              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-xs ${palette.emblem}`}
+                            >
+                              <GraduationCap className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-display text-sm sm:text-base font-extrabold text-[#0F2942] truncate">
+                                {group.rombel.name}
+                              </p>
+                              <p
+                                className={`text-xs font-semibold truncate tabular-nums ${palette.meta}`}
+                              >
+                                {group.entries.length} materi
+                                {group.quizzes.length > 0
+                                  ? ` · ${group.quizzes.length} kuis aktif`
+                                  : ''}
+                                {group.teacherNames.length > 0
+                                  ? ` · ${group.teacherNames[0]}`
+                                  : ''}
+                              </p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <p className="font-display text-sm sm:text-base font-extrabold text-[#0F2942] truncate">
-                              {group.rombel.name}
-                            </p>
-                            <p className="text-xs font-medium text-[#1E4F8A] truncate tabular-nums">
-                              {group.entries.length} materi
-                              {group.quizzes.length > 0
-                                ? ` · ${group.quizzes.length} kuis aktif`
-                                : ''}
-                              {group.teacherNames.length > 0
-                                ? ` · ${group.teacherNames[0]}`
-                                : ''}
-                            </p>
-                          </div>
-                        </div>
 
-                        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
-                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                      </button>
-                    ))}
+                          <span
+                            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-xs transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
+                          >
+                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
                   /* Langkah 4: Setelah klik Rombel -> barulah tampil pilihan materi & kuis terbaru kelas itu */
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-3 max-h-[420px] overflow-y-auto pr-0.5">
                       {activeRombelGroup.entries.map(({ rombel, material }, idx) => {
+                        const palette =
+                          studentCardPalettes[idx % studentCardPalettes.length];
                         const matchedQuizzesForMat = filterAssignmentsForMaterial({
                           assignments: activeRombelGroup.quizzes,
                           rombelIds: activeRombelGroup.rombelIds,
@@ -1256,7 +1329,7 @@ export function StudentModeView({
                               setTypedStudentName('');
                               setNameInputError(null);
                             }}
-                            className="group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 border-[#7DD3FC] bg-white px-4 py-3.5 text-left shadow-[0_4px_12px_-8px_rgba(13,148,136,0.22)] transition-all hover:border-[#2563EB] hover:bg-[#F0F9FF]/60 cursor-pointer"
+                            className={`group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 text-left shadow-[0_6px_14px_-10px_rgba(13,148,136,0.26)] transition-all cursor-pointer ${palette.card}`}
                           >
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -1264,12 +1337,12 @@ export function StudentModeView({
                                   {material.title}
                                 </p>
                                 {idx === 0 && (
-                                  <span className="rounded-md bg-[#CCFBF1] px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E]">
+                                  <span className="rounded-md bg-gradient-to-r from-[#0D9488] to-[#059669] px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
                                     Terbaru
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs font-bold text-[#1D4ED8]">
+                              <p className={`text-xs font-bold ${palette.meta}`}>
                                 {material.subject} · {rombel.name}
                                 {matchedQuizzesForMat.length > 0 && (
                                   <span className="text-[#0F766E]">
@@ -1282,7 +1355,7 @@ export function StudentModeView({
                                 className={`text-[11px] font-semibold tabular-nums ${
                                   currentBucket === 'terdahulu'
                                     ? 'text-[#B45309]'
-                                    : 'text-[#0D9488]'
+                                    : 'text-[#475569]'
                                 }`}
                               >
                                 Terbit {formatMaterialDateTime(material.createdAtMs)} · Guru:{' '}
@@ -1290,7 +1363,9 @@ export function StudentModeView({
                               </p>
                             </div>
 
-                            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white shadow-xs transition-transform group-hover:translate-x-0.5">
+                            <span
+                              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-xs transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
+                            >
                               <ArrowRight className="h-5 w-5" aria-hidden="true" />
                             </span>
                           </button>
@@ -1550,9 +1625,9 @@ export function StudentModeView({
       )}
 
       {/* Bar Identitas Siswa Terkonfirmasi */}
-      <div className="flex flex-col gap-2 rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/70 via-[#F0FDFA] to-[#FEF3C7]/55 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3">
+      <div className="flex flex-col gap-2 rounded-2xl border-2 border-[#7DD3FC] bg-[linear-gradient(100deg,#DBEAFE_0%,#CCFBF1_56%,#FEF3C7_100%)] px-3.5 py-2.5 shadow-[0_6px_16px_-10px_rgba(2,132,199,0.28)] sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3">
         <div className="flex min-w-0 items-center gap-2.5 text-xs sm:text-sm text-[#0F2942]">
-          <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white border border-[#BCE3E0] text-[#0D9488]">
+          <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0D9488] to-[#0284C7] text-white shadow-xs">
             <UserCheck className="h-4 w-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
@@ -1578,7 +1653,7 @@ export function StudentModeView({
           className={`inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
             isFocusLocked
               ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] cursor-not-allowed'
-              : 'border-[#CFE2F3] bg-white text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#F0F7FC] cursor-pointer'
+              : 'border-[#7DD3FC] bg-white text-[#1B4D8E] hover:border-[#0284C7] hover:bg-[#F0F9FF] cursor-pointer'
           }`}
         >
           {isFocusLocked ? (
@@ -1594,7 +1669,7 @@ export function StudentModeView({
       <div
         role="tablist"
         aria-label={`Paket belajar ${selectedRombel.name}`}
-        className="grid w-full grid-cols-2 gap-1.5 rounded-2xl border border-[#CFE2F3] bg-white p-1.5 shadow-xs"
+        className="grid w-full grid-cols-2 gap-1.5 rounded-2xl border border-[#BAE6FD] bg-white/95 p-1.5 shadow-[0_6px_18px_-12px_rgba(2,132,199,0.24)]"
       >
         <button
           type="button"
@@ -1604,10 +1679,10 @@ export function StudentModeView({
             setInClassView('materi');
             setQuizLockedNotice(null);
           }}
-          className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+          className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             inClassView === 'materi'
-              ? 'bg-[#1B4D8E] text-white shadow-xs'
-              : 'text-[#4B647D] hover:bg-[#F8FBFE] hover:text-[#1B4D8E]'
+              ? 'bg-gradient-to-r from-[#2563EB] to-[#0284C7] text-white shadow-[0_4px_12px_-3px_rgba(37,99,235,0.45)]'
+              : 'text-[#4B647D] hover:bg-[#F0F9FF] hover:text-[#1D4ED8]'
           }`}
         >
           <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1630,9 +1705,9 @@ export function StudentModeView({
             setQuizLockedNotice(null);
             setInClassView('kuis');
           }}
-          className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+          className={`inline-flex min-w-0 min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             inClassView === 'kuis'
-              ? 'bg-[#0D9488] text-white shadow-xs'
+              ? 'bg-gradient-to-r from-[#0D9488] to-[#059669] text-white shadow-[0_4px_12px_-3px_rgba(13,148,136,0.45)]'
               : !hasFinishedReading
               ? 'bg-[#F8FAFC] text-[#64748B] hover:bg-[#F1F5F9]'
               : 'text-[#4B647D] hover:bg-[#F0FDFA] hover:text-[#0D9488]'
