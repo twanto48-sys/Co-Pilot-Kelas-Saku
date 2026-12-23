@@ -645,28 +645,28 @@ export default function App() {
                 {/* Generated student illustration smoothly blended on the right */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 flex w-[148px] sm:w-[270px] items-end justify-end overflow-hidden"
+                  className="pointer-events-none absolute inset-y-0 right-0 flex w-[92px] min-[390px]:w-[108px] sm:w-[270px] items-end justify-end overflow-hidden"
                 >
                   <img
                     src={studentHeroSd}
                     alt=""
-                    className="h-full w-auto max-w-none translate-x-3 sm:translate-x-2 object-cover object-[72%_20%]"
+                    className="h-full w-auto max-w-none translate-x-2 sm:translate-x-2 object-cover object-[72%_20%]"
                   />
-                  <div className="absolute inset-y-0 left-0 w-16 sm:w-28 bg-gradient-to-r from-[#E6F9FF] via-[#E6F9FF]/75 to-transparent" />
+                  <div className="absolute inset-y-0 left-0 w-10 sm:w-28 bg-gradient-to-r from-[#E6F9FF] via-[#E6F9FF]/75 to-transparent" />
                 </div>
 
-                <div className="relative z-10 flex min-h-[112px] sm:min-h-[136px] flex-col justify-center px-4 py-4 pr-[124px] sm:px-7 sm:py-5 sm:pr-[245px]">
-                  <h1 className="flex items-center gap-2 sm:gap-2.5 font-display text-lg font-extrabold tracking-tight text-[#0F2942] sm:text-[28px] sm:leading-tight text-balance">
-                    <span className="inline-flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] via-[#0284C7] to-[#0D9488] text-white shadow-[0_6px_14px_-4px_rgba(2,132,199,0.55)]">
-                      <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                <div className="relative z-10 flex min-h-[76px] sm:min-h-[136px] flex-col justify-center px-3 py-3 pr-[78px] min-[390px]:px-3.5 min-[390px]:pr-[94px] sm:px-7 sm:py-5 sm:pr-[245px]">
+                  <h1 className="flex items-center gap-1.5 sm:gap-2.5 font-display text-[15px] min-[390px]:text-[16.5px] font-extrabold tracking-tight text-[#0F2942] sm:text-[28px] leading-tight whitespace-nowrap">
+                    <span className="inline-flex h-7 w-7 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-gradient-to-br from-[#2563EB] via-[#0284C7] to-[#0D9488] text-white shadow-[0_6px_14px_-4px_rgba(2,132,199,0.55)]">
+                      <BookOpen className="h-3.5 w-3.5 sm:h-5 sm:w-5" aria-hidden="true" />
                     </span>
-                    <span>Ruang Belajar Siswa</span>
+                    <span className="whitespace-nowrap">Ruang Belajar Siswa</span>
                   </h1>
                   {confirmedStudentName &&
                   selectedRombel &&
                   selectedMaterial &&
                   studentTab === selectedSessionBucket ? (
-                    <p className="mt-1.5 text-xs sm:text-sm font-medium text-[#334155] break-words">
+                    <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-sm font-medium leading-snug text-[#334155] break-words">
                       {selectedSessionBucket === 'terdahulu'
                         ? 'Materi Terdahulu'
                         : 'Materi Hari Ini'}{' '}
@@ -684,11 +684,11 @@ export default function App() {
                       </span>
                     </p>
                   ) : studentTab === 'terdahulu' ? (
-                    <p className="mt-1.5 max-w-md text-xs sm:text-sm font-medium leading-relaxed text-[#334155]">
+                    <p className="mt-1 sm:mt-1.5 max-w-md text-[11px] sm:text-sm font-medium leading-snug sm:leading-relaxed text-[#334155]">
                       Arsip materi kelas selama 1 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus otomatis.
                     </p>
                   ) : (
-                    <p className="mt-1.5 max-w-md text-xs sm:text-sm font-medium leading-relaxed text-[#334155]">
+                    <p className="mt-1 sm:mt-1.5 max-w-md text-[11px] sm:text-sm font-medium leading-snug sm:leading-relaxed text-[#334155]">
                       Pilih kelasmu untuk mempelajari materi terbaru dan mengerjakan kuis dari gurumu.
                     </p>
                   )}

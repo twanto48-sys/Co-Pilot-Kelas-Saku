@@ -945,13 +945,13 @@ export function StudentModeView({
             className="overflow-hidden rounded-[22px] bg-white/95"
           >
             <div
-              className={`flex items-center gap-3.5 sm:gap-4 border-b px-4 py-4 sm:px-6 sm:py-5 ${
+              className={`flex items-center gap-2.5 sm:gap-4 border-b px-3 py-3 sm:px-6 sm:py-5 ${
                 currentBucket === 'terdahulu'
                   ? 'border-[#FED7AA] bg-[linear-gradient(100deg,#FEF3C7_0%,#FFF7ED_55%,#FFE4E6_100%)]'
                   : 'border-[#BAE6FD] bg-[linear-gradient(100deg,#DFF1FF_0%,#ECFEFF_54%,#FEF9C3_100%)]'
               }`}
             >
-              <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DCEBF7] bg-white p-1.5 shadow-[0_6px_14px_-6px_rgba(37,99,235,0.28)]">
+              <div className="flex h-10 w-10 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border border-[#DCEBF7] bg-white p-1 sm:p-1.5 shadow-[0_6px_14px_-6px_rgba(37,99,235,0.28)]">
                 <img
                   src={APP_LOGO_SRC}
                   alt="Logo Co-Pilot Kelas Saku"
@@ -960,7 +960,7 @@ export function StudentModeView({
                 />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#0F2942] break-words">
+                <h2 className="font-display text-[13.5px] sm:text-xl font-extrabold leading-snug tracking-tight text-[#0F2942] break-words">
                   {selectedGateEntry
                     ? `Masuk ke ${selectedGateEntry.rombel.name}${
                         selectedGateEntry.rombel.schoolName
@@ -994,7 +994,7 @@ export function StudentModeView({
             </div>
 
             {!selectedGateEntry ? (
-              <div className="p-4 sm:p-6 space-y-4">
+              <div className="p-3 sm:p-6 space-y-3 sm:space-y-4">
                 {activeSchoolObj && !searchLower ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
@@ -1122,7 +1122,7 @@ export function StudentModeView({
                           className={`group flex w-full min-w-0 items-center justify-between gap-3 rounded-2xl border-2 px-3.5 py-3 text-left shadow-[0_4px_12px_-8px_rgba(15,41,66,0.22)] transition-all cursor-pointer ${palette.card}`}
                         >
                           <div className="min-w-0">
-                            <p className="font-display text-xs sm:text-sm font-extrabold text-[#0F2942] truncate">
+                            <p className="font-display text-[11.5px] sm:text-sm font-extrabold leading-snug text-[#0F2942] break-words sm:truncate">
                               {group.rombel.name}
                               {group.rombel.schoolName ? ` · ${group.rombel.schoolName}` : ''}
                             </p>
@@ -1167,11 +1167,11 @@ export function StudentModeView({
                             setSelectedGradeCode(null);
                             setSelectedRombelGateId(null);
                           }}
-                          className={`group flex w-full min-w-0 min-h-[78px] items-center justify-between gap-3 sm:gap-4 rounded-2xl border-2 px-3.5 py-3 sm:px-4 sm:py-3.5 text-left shadow-[0_6px_16px_-10px_rgba(15,41,66,0.28)] transition-all cursor-pointer ${palette.card}`}
+                          className={`group flex w-full min-w-0 min-h-[64px] sm:min-h-[78px] items-center justify-between gap-2 sm:gap-4 rounded-2xl border-2 px-2.5 py-2.5 sm:px-4 sm:py-3.5 text-left shadow-[0_6px_16px_-10px_rgba(15,41,66,0.28)] transition-all cursor-pointer ${palette.card}`}
                         >
-                          <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
+                          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
                             <span
-                              className={`h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-2xl border shadow-[0_6px_12px_-4px_rgba(37,99,235,0.4)] ${palette.emblem}`}
+                              className={`h-9 w-9 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-xl sm:rounded-2xl border shadow-[0_6px_12px_-4px_rgba(37,99,235,0.4)] ${palette.emblem}`}
                             >
                               <img
                                 src={schoolIconImg}
@@ -1183,15 +1183,15 @@ export function StudentModeView({
                             <div className="min-w-0">
                               <p
                                 title={school.schoolLabel}
-                                className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#0F2942] truncate"
+                                className="font-display text-[12px] min-[380px]:text-[12.5px] sm:text-base font-extrabold leading-tight tracking-tight text-[#0F2942] break-words"
                               >
                                 {school.schoolLabel}
                               </p>
                               <p
-                                className={`mt-0.5 flex items-center gap-1 text-[11px] sm:text-xs font-semibold tabular-nums truncate ${palette.meta}`}
+                                className={`mt-0.5 flex items-center gap-1 text-[10.5px] sm:text-xs font-semibold tabular-nums truncate ${palette.meta}`}
                               >
                                 <GraduationCap
-                                  className={`h-3.5 w-3.5 shrink-0 ${palette.icon}`}
+                                  className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${palette.icon}`}
                                   aria-hidden="true"
                                 />
                                 <span className="truncate">
@@ -1202,9 +1202,9 @@ export function StudentModeView({
                           </div>
 
                           <span
-                            className={`inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
+                            className={`inline-flex h-8 w-8 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition-transform group-hover:translate-x-0.5 ${palette.arrow}`}
                           >
-                            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                            <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
                           </span>
                         </button>
                       );
