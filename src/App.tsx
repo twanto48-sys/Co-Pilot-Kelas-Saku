@@ -13,6 +13,7 @@ import {
 import studentHeroSd from './assets/images/student_hero_sd_1797617448900.jpg';
 import { HeaderBar } from './components/HeaderBar';
 import { StudentModeView } from './components/StudentModeView';
+import { StudentSplashScreen } from './components/StudentSplashScreen';
 
 const TeacherModeView = lazy(() =>
   import('./components/TeacherModeView').then((m) => ({ default: m.TeacherModeView }))
@@ -39,7 +40,6 @@ import {
   flushExpiredMaterialsCleanup,
   formatMaterialDateTime,
   getTeacherRoleLabel,
-  isAllClassesSubjectRole,
   isMaterialPermanentlyExpired,
   listRombelsWithStudents,
   loadActiveSdMaterial,
@@ -93,6 +93,9 @@ function detectInitialPortalView(): AppMode {
 
 export default function App() {
   const [portalView, setPortalView] = useState<AppMode>(detectInitialPortalView);
+  const [showSplash, setShowSplash] = useState<boolean>(
+    () => detectInitialPortalView() === 'siswa'
+  );
   const [studentTab, setStudentTab] = useState<StudentPortalTab>('hari_ini');
   const [materi, setMateri] = useState<MateriGuru>(PRESET_MATERI_GURU[0]);
   const [messages, setMessages] = useState<StudentChatMessage[]>([
@@ -150,6 +153,12 @@ export default function App() {
       publishNoticeTimerRef.current = null;
     }, durationMs);
   };
+
+  useEffect(() => {
+    if (portalView !== 'siswa' && showSplash) {
+      setShowSplash(false);
+    }
+  }, [portalView, showSplash]);
 
   useEffect(() => {
     return () => {
@@ -723,7 +732,7 @@ export default function App() {
             <section className="flex flex-col gap-2 rounded-xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-2.5">
               <div className="min-w-0">
                 <h1 className="font-display text-sm font-bold leading-snug tracking-tight text-[#0F2942] sm:text-base">
-                  Portal Guru SD · Ruang Kerja &amp; Kuis Terstruktur
+                  Portal Guru SD
                 </h1>
                 <p className="mt-0.5 text-[11px] sm:text-xs text-[#4B647D] break-words">
                   Materi aktif:{' '}
@@ -732,30 +741,6 @@ export default function App() {
                   <span>
                     {materi.subject} ({materi.gradeLevel})
                   </span>
-                  {user && isAuthorizedTeacher && activeTeacherName ? (
-                    <>
-                      {' · '}
-                      <span className="font-semibold text-[#0F2942]">
-                        {getTeacherRoleLabel(
-                          isInisiator ? 'inisiator' : teacherRecord?.role
-                        )}
-                        : {activeTeacherName}
-                        {!isInisiator &&
-                        (teacherRecord?.schoolName ||
-                          isAllClassesSubjectRole(teacherRecord?.role) ||
-                          teacherRecord?.schoolClass)
-                          ? ` (${[
-                              teacherRecord?.schoolName,
-                              isAllClassesSubjectRole(teacherRecord?.role)
-                                ? 'Semua Kelas 1–6'
-                                : teacherRecord?.schoolClass,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')})`
-                          : ''}
-                      </span>
-                    </>
-                  ) : null}
                 </p>
               </div>
 
@@ -966,6 +951,10 @@ export default function App() {
             />
           )}
         </Suspense>
+      )}
+      {/* Splash Screen pembuka: hanya tampil saat awal membuka aplikasi di Ruang Belajar Siswa SD */}
+      {showSplash && portalView === 'siswa' && (
+        <StudentSplashScreen onFinish={() => setShowSplash(false)} />
       )}
     </div>
   );

@@ -42,6 +42,114 @@
 }
 
 /* =========================================================================
+   Splash Screen Pembuka — SDN 06 NYIUR MELAMBAI (Ruang Belajar Siswa SD)
+   Animasi compositor-only (transform & opacity) agar halus di semua perangkat.
+   ========================================================================= */
+@keyframes ks-splash-mascot-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ks-splash-mascot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes ks-splash-wing-wave {
+  0% {
+    transform: rotate(0deg);
+  }
+  14% {
+    transform: rotate(-11deg);
+  }
+  28% {
+    transform: rotate(9deg);
+  }
+  42% {
+    transform: rotate(-10deg);
+  }
+  56% {
+    transform: rotate(8deg);
+  }
+  70% {
+    transform: rotate(-7deg);
+  }
+  84% {
+    transform: rotate(5deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes ks-splash-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ks-splash-fade-in-up {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ks-splash-progress-fill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.splash-mascot-enter {
+  animation: ks-splash-mascot-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.splash-mascot-bob {
+  animation: ks-splash-mascot-bob 2.4s ease-in-out infinite;
+}
+
+.splash-wing-wave {
+  animation: ks-splash-wing-wave 2.1s ease-in-out 120ms both;
+  will-change: transform;
+}
+
+.splash-bubble-pop {
+  animation: ks-splash-bubble-pop 420ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.splash-fade-in-up {
+  animation: ks-splash-fade-in-up 460ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+}
+
+.splash-progress-fill {
+  animation: ks-splash-progress-fill 2400ms linear both;
+}
+
+/* =========================================================================
    Portal Guru SD — Tema Putih Abu-Abu Lembut (.guru-soft-theme)
    Aktif hanya saat portalView === 'guru' agar bebas silau & tetap selaras.
    ========================================================================= */
