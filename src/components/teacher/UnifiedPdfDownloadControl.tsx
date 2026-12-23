@@ -71,10 +71,10 @@ export function UnifiedPdfDownloadButton({
       aria-expanded={isOpen}
       title="Download PDF: Arsip Materi, Kuis, Nilai dan Miskonsepsi"
       onClick={onToggleOpen}
-      className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-left transition-colors cursor-pointer disabled:opacity-60 ${
+      className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-left transition-colors cursor-pointer disabled:opacity-60 shadow-xs ${
         isOpen
-          ? 'border-[#0F766E] bg-[#0F766E] text-white shadow-xs'
-          : 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E] hover:bg-[#CCFBF1]'
+          ? 'border-[#C2410C] bg-[#EA580C] text-white hover:bg-[#C2410C]'
+          : 'border-[#EA580C] bg-[#F97316] text-white hover:bg-[#EA580C]'
       }`}
     >
       <FileDown className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -82,7 +82,7 @@ export function UnifiedPdfDownloadButton({
         <span className="text-xs font-bold">Download PDF</span>
         <span
           className={`text-[10px] font-medium ${
-            isOpen ? 'text-[#CCFBF1]' : 'text-[#0F766E]/80'
+            isOpen ? 'text-[#FFEDD5]' : 'text-white/90'
           }`}
         >
           Arsip Materi, Kuis, Nilai dan Miskonsepsi
@@ -369,12 +369,12 @@ export function UnifiedPdfDownloadPanel({
   return (
     <section
       aria-label="Download PDF lengkap arsip dan miskonsepsi"
-      className="rounded-2xl border border-[#99F6E4] bg-white p-3.5 sm:p-4 shadow-xs space-y-3"
+      className="rounded-2xl border border-[#FDBA74] bg-white p-3.5 sm:p-4 shadow-xs space-y-3"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0F766E] text-white">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F97316] text-white">
               <FileDown className="h-4 w-4" aria-hidden="true" />
             </span>
             <h2 className="font-display text-sm font-bold text-[#0F2942]">
@@ -404,7 +404,7 @@ export function UnifiedPdfDownloadPanel({
           value={effectiveScope}
           disabled={isDownloading || isLoadingOptions}
           onChange={(e) => onChangeScope(e.target.value)}
-          className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F2942] focus:border-[#0F766E] focus:bg-white focus:outline-none disabled:opacity-60"
+          className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F2942] focus:border-[#F97316] focus:bg-white focus:outline-none disabled:opacity-60"
         >
           <option value="ALL">
             Semua Data Terbit ({publishedRombels.length} kelas · {availableAssignments.length} kuis)
@@ -458,7 +458,7 @@ export function UnifiedPdfDownloadPanel({
           type="button"
           disabled={!activeUserUid || isDownloading}
           onClick={() => void handleDownloadPdf()}
-          className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#0D9488] disabled:opacity-60 cursor-pointer transition-colors"
+          className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#F97316] px-4 py-2 text-xs font-bold text-white hover:bg-[#EA580C] disabled:opacity-60 cursor-pointer transition-colors shadow-xs"
         >
           {isDownloading ? (
             <>
@@ -475,8 +475,8 @@ export function UnifiedPdfDownloadPanel({
       </div>
 
       {/* Keterangan jelas isi PDF yang akan diunduh */}
-      <div className="rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/70 px-3.5 py-2.5 text-[11px] sm:text-xs text-[#0F2942] space-y-1">
-        <p className="font-bold text-[#0F766E]">
+      <div className="rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5 text-[11px] sm:text-xs text-[#0F2942] space-y-1">
+        <p className="font-bold text-[#C2410C]">
           Keterangan isi PDF yang akan diunduh ({previewInfo.scopeTitle}):
         </p>
         <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2 text-[#334155]">

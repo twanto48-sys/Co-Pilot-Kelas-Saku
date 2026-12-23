@@ -8,14 +8,14 @@ interface StudentSplashScreenProps {
 const MASCOT_SRC =
   '/assets/aistudio/WhatsApp_Image_2026-12-23_at_00.02.50_8de272b9.jpeg';
 
-// Poligon klip sayap kanan (sisi kiri layar) berdasarkan koordinat normalized 0..1 gambar 864x1152
-// Batas kanan melewati celah putih antara sayap & pipi, lalu terkunci tepat di manset jaket.
-const WING_POLYGON_POINTS =
-  '0,0.432 0.195,0.432 0.205,0.464 0.222,0.488 0.242,0.506 0.258,0.530 0.268,0.556 0.264,0.578 0.248,0.600 0.232,0.625 0.214,0.654 0.238,0.692 0.176,0.706 0,0.706';
+// Pure CSS polygon clip-path (kompatibel di semua browser tanpa SVG url(#...) / evenodd)
+// Memotong sayap kanan maskot (sisi kiri layar) tepat di celah putih pipi & manset jaket.
+const WING_CLIP_PATH =
+  'polygon(0% 43.2%, 19.5% 43.2%, 20.5% 46.4%, 22.2% 48.8%, 24.2% 50.6%, 25.8% 53.0%, 26.8% 55.6%, 26.4% 57.8%, 24.8% 60.0%, 23.2% 62.5%, 21.4% 65.4%, 23.8% 69.2%, 17.6% 70.6%, 0% 70.6%)';
 
-// Versi sayap dengan sedikit perluasan ke bawah manset jaket agar tidak muncul celah saat berayun.
-const WING_LAYER_CLIP_POINTS =
-  '0,0.432 0.195,0.432 0.205,0.464 0.222,0.488 0.242,0.506 0.258,0.530 0.268,0.556 0.278,0.578 0.266,0.606 0.246,0.632 0.224,0.660 0.238,0.692 0.176,0.706 0,0.706';
+// Notch sisi kiri pada layer tubuh statis agar tidak ada bayangan sayap ganda saat sayap berayun.
+const BODY_CLIP_PATH =
+  'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 70.6%, 17.6% 70.6%, 23.8% 69.2%, 21.4% 65.4%, 23.2% 62.5%, 24.8% 60.0%, 26.4% 57.8%, 26.8% 55.6%, 25.8% 53.0%, 24.2% 50.6%, 22.2% 48.8%, 20.5% 46.4%, 19.5% 43.2%, 0% 43.2%)';
 
 // Durasi tampil ~2,4 detik lalu fade-out ~0,5 detik
 const SPLASH_HOLD_MS = 2400;
@@ -85,36 +85,9 @@ export function StudentSplashScreen({ onFinish }: StudentSplashScreenProps) {
       }`}
       style={{
         background:
-          'radial-gradient(circle at 50% 42%, #F7F7F7 0%, #F7F7F7 36%, #EAF4FC 72%, #DCECFB 100%)',
+          'radial-gradient(circle at 50% 42%, #F7F7F7 0%, #F7F7F7 42%, #EAF4FC 74%, #DCECFB 100%)',
       }}
     >
-      {/* Definisi SVG clipPath untuk memisahkan sayap yang melambai dari tubuh secara presisi */}
-      <svg
-        width="0"
-        height="0"
-        aria-hidden="true"
-        className="absolute pointer-events-none"
-      >
-        <defs>
-          <clipPath id="ks-splash-wing-clip" clipPathUnits="objectBoundingBox">
-            <polygon points={WING_LAYER_CLIP_POINTS} />
-          </clipPath>
-          <clipPath
-            id="ks-splash-body-clip"
-            clipPathUnits="objectBoundingBox"
-            clipRule="evenodd"
-          >
-            <path
-              clipRule="evenodd"
-              fillRule="evenodd"
-              d={`M 0,0 L 1,0 L 1,1 L 0,1 Z M ${WING_POLYGON_POINTS.split(' ')
-                .map((pt, idx) => `${idx === 0 ? '' : 'L '}${pt}`)
-                .join(' ')} Z`}
-            />
-          </clipPath>
-        </defs>
-      </svg>
-
       {/* Dekorasi lingkaran atmosfer lembut */}
       <div
         aria-hidden="true"
@@ -144,21 +117,7 @@ export function StudentSplashScreen({ onFinish }: StudentSplashScreenProps) {
 
           {!imageError ? (
             <div className="splash-mascot-bob relative -mt-8 sm:-mt-10 aspect-[3/4] w-full mix-blend-multiply">
-              {/* Layer Belakang: Sayap kanan (sisi kiri layar) yang melambai dari manset jaket */}
-              <img
-                src={MASCOT_SRC}
-                alt=""
-                aria-hidden="true"
-                referrerPolicy="no-referrer"
-                draggable={false}
-                className="splash-wing-wave pointer-events-none absolute inset-0 h-full w-full object-contain"
-                style={{
-                  clipPath: 'url(#ks-splash-wing-clip)',
-                  transformOrigin: '25.5% 59.5%',
-                }}
-              />
-
-              {/* Layer Depan: Tubuh, topi toga, buku, dan manset jaket yang mengunci pangkal sayap */}
+              {/* Layer Bawah: Tubuh, topi toga, buku, dan manset jaket dengan notch sayap terpotong */}
               <img
                 src={MASCOT_SRC}
                 alt="Maskot burung hantu Co-Pilot Kelas Saku melambaikan tangan menyambut siswa"
@@ -167,9 +126,32 @@ export function StudentSplashScreen({ onFinish }: StudentSplashScreenProps) {
                 onError={() => setImageError(true)}
                 className="relative z-10 h-full w-full object-contain"
                 style={{
-                  clipPath: 'url(#ks-splash-body-clip)',
+                  clipPath: BODY_CLIP_PATH,
+                  WebkitClipPath: BODY_CLIP_PATH,
                 }}
               />
+
+              {/* Layer Atas: Sayap kanan (sisi kiri layar) berputar bebas dari poros manset jaket */}
+              <div
+                aria-hidden="true"
+                className="splash-wing-wave pointer-events-none absolute inset-0 z-20 mix-blend-multiply"
+                style={{
+                  transformOrigin: '25.0% 59.5%',
+                }}
+              >
+                <img
+                  src={MASCOT_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="h-full w-full object-contain"
+                  style={{
+                    clipPath: WING_CLIP_PATH,
+                    WebkitClipPath: WING_CLIP_PATH,
+                  }}
+                />
+              </div>
             </div>
           ) : (
             <div className="mx-auto mt-16 mb-6 flex h-36 w-36 items-center justify-center rounded-3xl border border-[#BAE6FD] bg-gradient-to-br from-[#E0F2FE] to-[#CCFBF1] text-[#1B4D8E] shadow-sm">

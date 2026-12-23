@@ -323,6 +323,8 @@ export function TeacherModeView({
   const [inputSiswaOpen, setInputSiswaOpen] = useState(false);
   const [masterStudents, setMasterStudents] = useState<TeacherMasterStudent[]>([]);
   const [loadingMasterStudents, setLoadingMasterStudents] = useState(false);
+  const [masterStudentsLoaded, setMasterStudentsLoaded] = useState(false);
+  const [masterGateNotice, setMasterGateNotice] = useState<string | null>(null);
   const masterSectionRef = useRef<HTMLDivElement>(null);
 
   // Lampiran error notice
@@ -391,6 +393,7 @@ export function TeacherModeView({
   const refreshMasterStudents = async () => {
     if (!activeUserUid) {
       setMasterStudents([]);
+      setMasterStudentsLoaded(false);
       return;
     }
     setLoadingMasterStudents(true);
@@ -401,16 +404,19 @@ export function TeacherModeView({
       setMasterStudents([]);
     } finally {
       setLoadingMasterStudents(false);
+      setMasterStudentsLoaded(true);
     }
   };
 
   useEffect(() => {
     if (!activeUserUid) {
       setMasterStudents([]);
+      setMasterStudentsLoaded(false);
       return;
     }
     let alive = true;
     setLoadingMasterStudents(true);
+    setMasterStudentsLoaded(false);
     listTeacherMasterStudents(activeUserUid)
       .then((items) => {
         if (alive) setMasterStudents(items);
@@ -419,12 +425,26 @@ export function TeacherModeView({
         if (alive) setMasterStudents([]);
       })
       .finally(() => {
-        if (alive) setLoadingMasterStudents(false);
+        if (alive) {
+          setLoadingMasterStudents(false);
+          setMasterStudentsLoaded(true);
+        }
       });
     return () => {
       alive = false;
     };
   }, [activeUserUid]);
+
+  const isMasterStudentsRequiredBlocked =
+    Boolean(activeUserUid) && masterStudentsLoaded && masterStudents.length === 0;
+
+  useEffect(() => {
+    if (isMasterStudentsRequiredBlocked) {
+      setInputSiswaOpen(true);
+    } else if (masterStudents.length > 0) {
+      setMasterGateNotice(null);
+    }
+  }, [isMasterStudentsRequiredBlocked, masterStudents.length]);
 
   const handleOpenMasterStudentPanel = () => {
     setInputSiswaOpen(true);
@@ -831,7 +851,7 @@ export function TeacherModeView({
       setExpandedRombelId(createdId);
       resetTeacherMateriEditor();
       setRombelNotice(
-        `Kelas "${cleanName}" berhasil dibuat & materi diterapkan. Tambahkan nama siswa di bawah lalu klik "Terbitkan ke Kelas" agar tampil di Mode Siswa dan masuk ke 4. Arsip.`
+        `Kelas "${cleanName}" berhasil dibuat & materi diterapkan. Tambahkan nama siswa di bawah lalu klik "Terbitkan ke Kelas" agar tampil di Mode Siswa dan masuk ke 5. Arsip.`
       );
     } catch {
       setRombelError('Gagal membuat kelas/rombel baru. Periksa panjang teks dan coba lagi.');
@@ -1092,7 +1112,7 @@ export function TeacherModeView({
         nextPublished
           ? isRepublishUpdate
             ? `Pembaruan kelas & materi "${rombel.name}" berhasil diterbitkan ulang ke Mode Siswa (tanpa dobel materi).`
-            : `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa dan kini masuk ke menu 4. Arsip.`
+            : `Kelas "${rombel.name}" dan materinya berhasil diterbitkan ke Mode Siswa dan kini masuk ke menu 5. Arsip.`
           : `Kelas "${rombel.name}" dikembalikan menjadi draf di menu 2. Buat Kelas dan disembunyikan dari Mode Siswa.`
       );
     } catch {
@@ -1380,18 +1400,34 @@ export function TeacherModeView({
   };
 
   const handleSelectMenu = (nextTab: GuruStudioTab) => {
+    if (isMasterStudentsRequiredBlocked) {
+      setMasterGateNotice(
+        'Menu Input Siswa wajib diisi minimal 1 nama siswa terlebih dahulu sebelum melanjutkan ke Sumber Materi dan menu berikutnya.'
+      );
+      handleOpenMasterStudentPanel();
+      return;
+    }
+    setMasterGateNotice(null);
     setStepError(null);
     setActiveTab(nextTab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleGoToCreateClassStep = () => {
+    if (isMasterStudentsRequiredBlocked) {
+      setMasterGateNotice(
+        'Menu Input Siswa wajib diisi minimal 1 nama siswa terlebih dahulu sebelum melanjutkan ke Buat Kelas.'
+      );
+      handleOpenMasterStudentPanel();
+      return;
+    }
     if (materi.title.trim().length < 2 || materi.content.trim().length < 10) {
       setStepError(
         'Lengkapi Topik Pembahasan dan Isi Materi minimal 10 karakter terlebih dahulu (atau pilih Referensi Contoh Materi Cepat), lalu klik Selanjutnya.'
       );
       return;
     }
+    setMasterGateNotice(null);
     setStepError(null);
     setActiveTab('rombel');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1498,22 +1534,22 @@ export function TeacherModeView({
           title: '3. Buat Kuis & Rekap Nilai',
           subtitle: 'Buat kuis otomatis gratis & cepat dari materi guru, kelola bank soal & nilai',
         }
-      : activeTab === 'arsip'
+      : activeTab === 'miskonsepsi'
       ? {
-          border: 'border-[#94A3B8]',
-          header: 'bg-gradient-to-r from-[#1E293B] to-[#334155]',
-          bodyTint: 'bg-[#F8FAFC]',
-          summaryAccent: 'text-[#334155]',
-          title: '4. Arsip Materi, Kelas & Kuis Terbit',
-          subtitle: 'Pantau seluruh materi, kelas tujuan, dan kuis yang sudah diterbitkan ke siswa',
-        }
-      : {
           border: 'border-[#FCD34D]',
           header: 'bg-gradient-to-r from-[#B45309] to-[#D97706]',
           bodyTint: 'bg-[#FFFBEB]/55',
           summaryAccent: 'text-[#B45309]',
-          title: '5. Miskonsepsi Pertanyaan Siswa',
+          title: '4. Miskonsepsi Pertanyaan Siswa',
           subtitle: 'Daftar pertanyaan siswa dari materi terbit untuk dibahas bersama di kelas',
+        }
+      : {
+          border: 'border-[#94A3B8]',
+          header: 'bg-gradient-to-r from-[#1E293B] to-[#334155]',
+          bodyTint: 'bg-[#F8FAFC]',
+          summaryAccent: 'text-[#334155]',
+          title: '5. Arsip Materi, Kelas & Kuis Terbit',
+          subtitle: 'Pantau seluruh materi, kelas tujuan, dan kuis yang sudah diterbitkan ke siswa',
         };
 
   return (
@@ -1536,13 +1572,30 @@ export function TeacherModeView({
           )}
 
           <div ref={masterSectionRef} className="space-y-2">
-            <MasterStudentToggleButton
-              count={masterStudents.length}
-              isLoading={loadingMasterStudents}
-              isOpen={inputSiswaOpen}
-              onToggleOpen={() => setInputSiswaOpen((prev) => !prev)}
-              disabled={!activeUserUid}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <MasterStudentToggleButton
+                count={masterStudents.length}
+                isLoading={loadingMasterStudents}
+                isOpen={inputSiswaOpen}
+                onToggleOpen={() => setInputSiswaOpen((prev) => !prev)}
+                disabled={!activeUserUid}
+                isRequiredEmpty={isMasterStudentsRequiredBlocked}
+              />
+              {isMasterStudentsRequiredBlocked && (
+                <span className="text-[11px] font-semibold text-[#B91C1C]">
+                  Wajib isi minimal 1 nama siswa untuk membuka menu 1–5.
+                </span>
+              )}
+            </div>
+
+            {masterGateNotice && isMasterStudentsRequiredBlocked && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#991B1B]"
+              >
+                {masterGateNotice}
+              </div>
+            )}
 
             <MasterStudentManager
               activeUserUid={activeUserUid}
@@ -1569,16 +1622,19 @@ export function TeacherModeView({
               type="button"
               role="tab"
               aria-selected={activeTab === 'materi'}
+              aria-disabled={isMasterStudentsRequiredBlocked}
               onClick={() => handleSelectMenu('materi')}
-              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                activeTab === 'materi'
-                  ? 'border-[#1B4D8E] bg-[#1B4D8E] text-white shadow-xs'
-                  : 'border-[#DCEAF8] bg-[#F8FBFF] text-[#1B4D8E] hover:bg-[#EFF6FF]'
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                isMasterStudentsRequiredBlocked
+                  ? 'opacity-55 cursor-not-allowed border-[#DCEAF8] bg-[#F8FBFF] text-[#4B647D]'
+                  : activeTab === 'materi'
+                  ? 'cursor-pointer border-[#1B4D8E] bg-[#1B4D8E] text-white shadow-xs'
+                  : 'cursor-pointer border-[#DCEAF8] bg-[#F8FBFF] text-[#1B4D8E] hover:bg-[#EFF6FF]'
               }`}
             >
               <span
                 className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
-                  activeTab === 'materi'
+                  !isMasterStudentsRequiredBlocked && activeTab === 'materi'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#DBEAFE] text-[#1B4D8E]'
                 }`}
@@ -1592,7 +1648,9 @@ export function TeacherModeView({
                 </span>
                 <span
                   className={`block text-[10px] leading-tight truncate ${
-                    activeTab === 'materi' ? 'text-[#DBEAFE]' : 'text-[#4B647D]'
+                    !isMasterStudentsRequiredBlocked && activeTab === 'materi'
+                      ? 'text-[#DBEAFE]'
+                      : 'text-[#4B647D]'
                   }`}
                 >
                   Isi materi ajar
@@ -1604,16 +1662,19 @@ export function TeacherModeView({
               type="button"
               role="tab"
               aria-selected={activeTab === 'rombel'}
+              aria-disabled={isMasterStudentsRequiredBlocked}
               onClick={() => handleSelectMenu('rombel')}
-              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                activeTab === 'rombel'
-                  ? 'border-[#0F766E] bg-[#0F766E] text-white shadow-xs'
-                  : 'border-[#CCFBF1] bg-[#F0FDFA] text-[#0F766E] hover:bg-[#CCFBF1]/70'
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                isMasterStudentsRequiredBlocked
+                  ? 'opacity-55 cursor-not-allowed border-[#CCFBF1] bg-[#F0FDFA] text-[#4B647D]'
+                  : activeTab === 'rombel'
+                  ? 'cursor-pointer border-[#0F766E] bg-[#0F766E] text-white shadow-xs'
+                  : 'cursor-pointer border-[#CCFBF1] bg-[#F0FDFA] text-[#0F766E] hover:bg-[#CCFBF1]/70'
               }`}
             >
               <span
                 className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
-                  activeTab === 'rombel'
+                  !isMasterStudentsRequiredBlocked && activeTab === 'rombel'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#CCFBF1] text-[#0F766E]'
                 }`}
@@ -1627,7 +1688,9 @@ export function TeacherModeView({
                 </span>
                 <span
                   className={`block text-[10px] leading-tight truncate ${
-                    activeTab === 'rombel' ? 'text-[#CCFBF1]' : 'text-[#0F766E]/80'
+                    !isMasterStudentsRequiredBlocked && activeTab === 'rombel'
+                      ? 'text-[#CCFBF1]'
+                      : 'text-[#0F766E]/80'
                   }`}
                 >
                   Rombel &amp; siswa
@@ -1639,16 +1702,19 @@ export function TeacherModeView({
               type="button"
               role="tab"
               aria-selected={activeTab === 'kuis'}
+              aria-disabled={isMasterStudentsRequiredBlocked}
               onClick={() => handleSelectMenu('kuis')}
-              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                activeTab === 'kuis'
-                  ? 'border-[#4338CA] bg-[#4338CA] text-white shadow-xs'
-                  : 'border-[#C7D2FE] bg-[#EEF2FF] text-[#4338CA] hover:bg-[#E0E7FF]'
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                isMasterStudentsRequiredBlocked
+                  ? 'opacity-55 cursor-not-allowed border-[#C7D2FE] bg-[#EEF2FF] text-[#4B647D]'
+                  : activeTab === 'kuis'
+                  ? 'cursor-pointer border-[#4338CA] bg-[#4338CA] text-white shadow-xs'
+                  : 'cursor-pointer border-[#C7D2FE] bg-[#EEF2FF] text-[#4338CA] hover:bg-[#E0E7FF]'
               }`}
             >
               <span
                 className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
-                  activeTab === 'kuis'
+                  !isMasterStudentsRequiredBlocked && activeTab === 'kuis'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#E0E7FF] text-[#4338CA]'
                 }`}
@@ -1662,7 +1728,9 @@ export function TeacherModeView({
                 </span>
                 <span
                   className={`block text-[10px] leading-tight truncate ${
-                    activeTab === 'kuis' ? 'text-[#E0E7FF]' : 'text-[#4338CA]/80'
+                    !isMasterStudentsRequiredBlocked && activeTab === 'kuis'
+                      ? 'text-[#E0E7FF]'
+                      : 'text-[#4338CA]/80'
                   }`}
                 >
                   Soal &amp; nilai
@@ -1673,57 +1741,25 @@ export function TeacherModeView({
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'arsip'}
-              onClick={() => handleSelectMenu('arsip')}
-              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                activeTab === 'arsip'
-                  ? 'border-[#334155] bg-[#334155] text-white shadow-xs'
-                  : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]'
-              }`}
-            >
-              <span
-                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
-                  activeTab === 'arsip'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#E2E8F0] text-[#334155]'
-                }`}
-              >
-                4
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
-                  <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Arsip</span>
-                </span>
-                <span
-                  className={`block text-[10px] leading-tight truncate ${
-                    activeTab === 'arsip' ? 'text-[#E2E8F0]' : 'text-[#475569]'
-                  }`}
-                >
-                  Materi &amp; kuis terbit
-                </span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
               aria-selected={activeTab === 'miskonsepsi'}
+              aria-disabled={isMasterStudentsRequiredBlocked}
               onClick={() => handleSelectMenu('miskonsepsi')}
-              className={`col-span-2 sm:col-span-1 flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                activeTab === 'miskonsepsi'
-                  ? 'border-[#B45309] bg-[#B45309] text-white shadow-xs'
-                  : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7]'
+              className={`flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                isMasterStudentsRequiredBlocked
+                  ? 'opacity-55 cursor-not-allowed border-[#FDE68A] bg-[#FFFBEB] text-[#4B647D]'
+                  : activeTab === 'miskonsepsi'
+                  ? 'cursor-pointer border-[#B45309] bg-[#B45309] text-white shadow-xs'
+                  : 'cursor-pointer border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7]'
               }`}
             >
               <span
                 className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
-                  activeTab === 'miskonsepsi'
+                  !isMasterStudentsRequiredBlocked && activeTab === 'miskonsepsi'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#FEF3C7] text-[#B45309]'
                 }`}
               >
-                5
+                4
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
@@ -1732,10 +1768,52 @@ export function TeacherModeView({
                 </span>
                 <span
                   className={`block text-[10px] leading-tight truncate ${
-                    activeTab === 'miskonsepsi' ? 'text-[#FEF3C7]' : 'text-[#B45309]/80'
+                    !isMasterStudentsRequiredBlocked && activeTab === 'miskonsepsi'
+                      ? 'text-[#FEF3C7]'
+                      : 'text-[#B45309]/80'
                   }`}
                 >
                   Pertanyaan siswa
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'arsip'}
+              aria-disabled={isMasterStudentsRequiredBlocked}
+              onClick={() => handleSelectMenu('arsip')}
+              className={`col-span-2 sm:col-span-1 flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                isMasterStudentsRequiredBlocked
+                  ? 'opacity-55 cursor-not-allowed border-[#CBD5E1] bg-[#F8FAFC] text-[#4B647D]'
+                  : activeTab === 'arsip'
+                  ? 'cursor-pointer border-[#334155] bg-[#334155] text-white shadow-xs'
+                  : 'cursor-pointer border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                  !isMasterStudentsRequiredBlocked && activeTab === 'arsip'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#E2E8F0] text-[#334155]'
+                }`}
+              >
+                5
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                  <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Arsip</span>
+                </span>
+                <span
+                  className={`block text-[10px] leading-tight truncate ${
+                    !isMasterStudentsRequiredBlocked && activeTab === 'arsip'
+                      ? 'text-[#E2E8F0]'
+                      : 'text-[#475569]'
+                  }`}
+                >
+                  Materi &amp; kuis terbit
                 </span>
               </span>
             </button>
@@ -1743,8 +1821,43 @@ export function TeacherModeView({
         </nav>
       </div>
 
+      {/* Pengunci Alur: Wajib isi minimal 1 siswa di Input Siswa sebelum masuk ke menu 1–5 */}
+      {isMasterStudentsRequiredBlocked && (
+        <section
+          role="alert"
+          aria-label="Input Siswa wajib diisi"
+          className="mx-auto max-w-3xl rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-5 sm:p-6 text-center space-y-3 shadow-xs"
+        >
+          <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#B45309]">
+            <Users className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-display text-sm sm:text-base font-bold text-[#0F2942]">
+              Lengkapi Input Siswa Terlebih Dahulu
+            </h2>
+            <p className="mx-auto max-w-xl text-xs sm:text-sm leading-relaxed text-[#4B647D]">
+              Masukkan minimal <strong className="text-[#0F2942]">1 nama siswa</strong>{' '}
+              melalui menu <strong className="text-[#0F2942]">Input Siswa</strong> di atas
+              (tambah langsung atau <strong className="text-[#0F2942]">Import Template CSV</strong>)
+              agar Anda dapat melanjutkan ke <strong className="text-[#0F2942]">1. Sumber Materi</strong>{' '}
+              dan menu berikutnya.
+            </p>
+          </div>
+          {!inputSiswaOpen && (
+            <button
+              type="button"
+              onClick={handleOpenMasterStudentPanel}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#1B4D8E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163F75] cursor-pointer transition-colors"
+            >
+              <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Buka Input Siswa</span>
+            </button>
+          )}
+        </section>
+      )}
+
       {/* Menu 1: Sumber [MATERI_GURU] SD (Tema Biru Cobalt) */}
-      {activeTab === 'materi' && (
+      {!isMasterStudentsRequiredBlocked && activeTab === 'materi' && (
         <section
           aria-label="Menu 1: Sumber Materi Guru SD"
           className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#93C5FD] bg-white shadow-xs"
@@ -2250,10 +2363,10 @@ export function TeacherModeView({
             )}
           </div>
 
-          {/* Pintasan ke Materi Tersimpan di Menu 4. Arsip */}
+          {/* Pintasan ke Materi Tersimpan di Menu 5. Arsip */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] px-3.5 py-2.5 text-xs text-[#334155]">
             <span>
-              Menu ini khusus membuat <strong>materi baru</strong>. Daftar materi tersimpan ({savedMaterials.length}) berada di menu <strong>4. Arsip → Materi</strong>.
+              Menu ini khusus membuat <strong>materi baru</strong>. Daftar materi tersimpan ({savedMaterials.length}) berada di menu <strong>5. Arsip → Materi</strong>.
             </span>
             <button
               type="button"
@@ -2271,8 +2384,8 @@ export function TeacherModeView({
         </section>
       )}
 
-      {/* Menu 2, 3, & 4: Buat Kelas (Teal), Miskonsepsi (Amber), Buat Kuis (Indigo) */}
-      {activeTab !== 'materi' && (
+      {/* Menu 2, 3, 4, & 5: Buat Kelas (Teal), Buat Kuis (Indigo), Miskonsepsi (Amber), Arsip (Slate) */}
+      {!isMasterStudentsRequiredBlocked && activeTab !== 'materi' && (
         <section
           aria-label={studioTheme.title}
           className={`min-w-0 overflow-hidden rounded-2xl border bg-white shadow-xs flex flex-col ${studioTheme.border}`}
@@ -2320,9 +2433,9 @@ export function TeacherModeView({
                       ? 'materi'
                       : activeTab === 'kuis'
                       ? 'rombel'
-                      : activeTab === 'arsip'
+                      : activeTab === 'miskonsepsi'
                       ? 'kuis'
-                      : 'arsip'
+                      : 'miskonsepsi'
                   )
                 }
                 className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
@@ -2333,13 +2446,13 @@ export function TeacherModeView({
                     ? '1. Materi'
                     : activeTab === 'kuis'
                     ? '2. Buat Kelas'
-                    : activeTab === 'arsip'
+                    : activeTab === 'miskonsepsi'
                     ? '3. Buat Kuis'
-                    : '4. Arsip'}
+                    : '4. Miskonsepsi'}
                 </span>
               </button>
 
-              {activeTab !== 'miskonsepsi' && (
+              {activeTab !== 'arsip' && (
                 <button
                   type="button"
                   onClick={() =>
@@ -2347,24 +2460,24 @@ export function TeacherModeView({
                       activeTab === 'rombel'
                         ? 'kuis'
                         : activeTab === 'kuis'
-                        ? 'arsip'
-                        : 'miskonsepsi'
+                        ? 'miskonsepsi'
+                        : 'arsip'
                     )
                   }
                   className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white cursor-pointer ${
                     activeTab === 'rombel'
                       ? 'bg-[#4338CA] hover:bg-[#3730A3]'
                       : activeTab === 'kuis'
-                      ? 'bg-[#334155] hover:bg-[#1E293B]'
-                      : 'bg-[#B45309] hover:bg-[#92400E]'
+                      ? 'bg-[#B45309] hover:bg-[#92400E]'
+                      : 'bg-[#334155] hover:bg-[#1E293B]'
                   }`}
                 >
                   <span>
                     {activeTab === 'rombel'
                       ? '3. Buat Kuis'
                       : activeTab === 'kuis'
-                      ? '4. Arsip'
-                      : '5. Miskonsepsi'}
+                      ? '4. Miskonsepsi'
+                      : '5. Arsip'}
                   </span>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </button>
@@ -2619,7 +2732,7 @@ export function TeacherModeView({
                     }}
                     className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
                   >
-                    Lihat di 4. Arsip
+                    Lihat di 5. Arsip
                   </button>
                 )}
               </div>
@@ -2627,7 +2740,7 @@ export function TeacherModeView({
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/80 px-3.5 py-2.5 text-xs text-[#115E59]">
               <span>
-                Buat kelas, tambahkan nama siswa, dan terbitkan di sini. Kelas yang sudah <strong>diterbitkan ({publishedRombels.length})</strong> otomatis pindah ke <strong>4. Arsip → Kelas</strong>.
+                Buat kelas, tambahkan nama siswa, dan terbitkan di sini. Kelas yang sudah <strong>diterbitkan ({publishedRombels.length})</strong> otomatis pindah ke <strong>5. Arsip → Kelas</strong>.
               </span>
               <button
                 type="button"
@@ -2850,7 +2963,7 @@ export function TeacherModeView({
           </div>
         )}
 
-        {/* Daftar Kelas Draf (di 2. Buat Kelas) & Kelas Diterbitkan (di 4. Arsip -> Kelas) */}
+        {/* Daftar Kelas Draf (di 2. Buat Kelas) & Kelas Diterbitkan (di 5. Arsip -> Kelas) */}
         {(activeTab === 'rombel' || (activeTab === 'arsip' && archiveSection === 'kelas')) && (() => {
           const isDraftMode = activeTab === 'rombel';
           const displayedRombels = isDraftMode ? draftRombels : publishedRombels;
@@ -2889,7 +3002,7 @@ export function TeacherModeView({
                   </h3>
                   <p className="text-[11px] text-[#4B647D]">
                     {isDraftMode
-                      ? 'Klik kelas draf untuk menambahkan daftar siswa resmi, lalu klik "Terbitkan ke Kelas" agar tampil di Mode Siswa dan pindah ke 4. Arsip.'
+                      ? 'Klik kelas draf untuk menambahkan daftar siswa resmi, lalu klik "Terbitkan ke Kelas" agar tampil di Mode Siswa dan pindah ke 5. Arsip.'
                       : 'Kelas berikut sudah diterbitkan ke Ruang Belajar Siswa. Klik kelas untuk mengelola siswa, riwayat materi, atau mengembalikannya ke draf.'}
                   </p>
                 </div>
@@ -3644,7 +3757,7 @@ export function TeacherModeView({
           );
         })()}
 
-        {/* Tab 5: Miskonsepsi Pertanyaan Siswa (Hanya Pertanyaan Siswa per Materi Terbit + Unduh PDF) */}
+        {/* Tab 4: Miskonsepsi Pertanyaan Siswa (Hanya Pertanyaan Siswa per Materi Terbit + Unduh PDF) */}
         {activeTab === 'miskonsepsi' && (() => {
           const studentQuestionLogs = rombelLogs.filter(
             (log) => log.source === 'Sesi Siswa'
@@ -3865,7 +3978,7 @@ export function TeacherModeView({
           />
         )}
 
-        {/* Tab 4: Arsip -> Kuis & Nilai (Bank Soal Terbit, Daftar Kuis per Kelas, dan Rekap Nilai) */}
+        {/* Tab 5: Arsip -> Kuis & Nilai (Bank Soal Terbit, Daftar Kuis per Kelas, dan Rekap Nilai) */}
         {activeTab === 'arsip' && archiveSection === 'kuis' && (
           <QuizTokenManager
             materi={

@@ -97,7 +97,7 @@ export function StudentExamView({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] =
     useState<StudentExamSubmitResult | null>(null);
-  const RESULT_AUTO_RETURN_SECONDS = 18;
+  const RESULT_AUTO_RETURN_SECONDS = 20;
   const [returnCountdownSec, setReturnCountdownSec] = useState(
     RESULT_AUTO_RETURN_SECONDS
   );

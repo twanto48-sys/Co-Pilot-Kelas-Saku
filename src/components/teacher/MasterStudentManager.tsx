@@ -51,12 +51,14 @@ export function MasterStudentToggleButton({
   isOpen,
   onToggleOpen,
   disabled,
+  isRequiredEmpty,
 }: {
   count: number;
   isLoading: boolean;
   isOpen: boolean;
   onToggleOpen: () => void;
   disabled?: boolean;
+  isRequiredEmpty?: boolean;
 }) {
   return (
     <button
@@ -66,26 +68,45 @@ export function MasterStudentToggleButton({
       onClick={onToggleOpen}
       className={`inline-flex w-fit max-w-full min-h-[38px] items-center gap-2 rounded-xl border px-3 py-1.5 text-left transition-colors cursor-pointer disabled:opacity-60 ${
         isOpen
-          ? 'border-[#1B4D8E] bg-[#1B4D8E] text-white shadow-xs'
+          ? isRequiredEmpty
+            ? 'border-[#B91C1C] bg-[#B91C1C] text-white shadow-xs'
+            : 'border-[#1B4D8E] bg-[#1B4D8E] text-white shadow-xs'
+          : isRequiredEmpty
+          ? 'border-[#F59E0B] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
           : 'border-[#CFE2F3] bg-white text-[#0F2942] hover:bg-[#EFF6FF]'
       }`}
     >
       <Users
-        className={`h-3.5 w-3.5 shrink-0 ${isOpen ? 'text-white' : 'text-[#1B4D8E]'}`}
+        className={`h-3.5 w-3.5 shrink-0 ${
+          isOpen
+            ? 'text-white'
+            : isRequiredEmpty
+            ? 'text-[#B45309]'
+            : 'text-[#1B4D8E]'
+        }`}
         aria-hidden="true"
       />
       <span className="text-xs font-bold whitespace-nowrap">Input Siswa</span>
       <span
         className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums whitespace-nowrap ${
-          isOpen ? 'bg-white/20 text-white' : 'bg-[#E0F2FE] text-[#1B4D8E]'
+          isOpen
+            ? 'bg-white/20 text-white'
+            : isRequiredEmpty
+            ? 'bg-[#FEE2E2] text-[#B91C1C]'
+            : 'bg-[#E0F2FE] text-[#1B4D8E]'
         }`}
       >
-        {isLoading ? '...' : `${count} siswa`}
+        {isLoading ? '...' : isRequiredEmpty ? 'Wajib diisi' : `${count} siswa`}
       </span>
       {isOpen ? (
         <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       ) : (
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#4B647D]" aria-hidden="true" />
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 ${
+            isRequiredEmpty ? 'text-[#92400E]' : 'text-[#4B647D]'
+          }`}
+          aria-hidden="true"
+        />
       )}
     </button>
   );

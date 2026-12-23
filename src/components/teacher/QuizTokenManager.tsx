@@ -705,14 +705,14 @@ export function QuizTokenManager({
           if (succeededIds.size === matchingAssignments.length) {
             setDirtyQuizIds((prev) => prev.filter((id) => id !== savedId));
             setQuizNotice(
-              `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}) dan otomatis tersinkron ke ${succeededIds.size} kelas di 4. Arsip.`
+              `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}) dan otomatis tersinkron ke ${succeededIds.size} kelas di 5. Arsip.`
             );
           } else {
             setDirtyQuizIds((prev) =>
               prev.includes(savedId) ? prev : [...prev, savedId]
             );
             setQuizNotice(
-              `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Sebagian kelas sedang disinkronkan otomatis saat 4. Arsip dibuka.`
+              `Perubahan "${cleanTitle}" tersimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Sebagian kelas sedang disinkronkan otomatis saat 5. Arsip dibuka.`
             );
           }
         } else {
@@ -722,7 +722,7 @@ export function QuizTokenManager({
         }
       } else {
         setQuizNotice(
-          `Draf kuis "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Pilih kelas & klik "Terbitkan Kuis ke Kelas" di bawah agar masuk ke 4. Arsip.`
+          `Draf kuis "${cleanTitle}" berhasil disimpan (${draftQuestions.length} soal · Skor Maks ${totalDraftMaxScore}). Pilih kelas & klik "Terbitkan Kuis ke Kelas" di bawah agar masuk ke 5. Arsip.`
         );
       }
     } catch (err) {
@@ -982,7 +982,7 @@ export function QuizTokenManager({
       setAssignNotice(
         res.updatedExisting
           ? `Pembaruan kuis berhasil disinkronkan ke ${rombelLabel} (tidak terjadi dobel kuis di Mode Siswa).`
-          : `Kuis berhasil diterbitkan untuk ${rombelLabel} dan kini masuk ke menu 4. Arsip.`
+          : `Kuis berhasil diterbitkan untuk ${rombelLabel} dan kini masuk ke menu 5. Arsip.`
       );
     } catch (err) {
       setAssignError(
@@ -1219,7 +1219,7 @@ export function QuizTokenManager({
       {viewScope === 'create' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2.5 text-xs text-[#312E81]">
           <span>
-            Susun soal, simpan draf, dan terbitkan kuis ke kelas di sini. Kuis yang sudah <strong>diterbitkan ({assignments.length})</strong> &amp; nilai siswa otomatis pindah ke <strong>4. Arsip</strong>.
+            Susun soal, simpan draf, dan terbitkan kuis ke kelas di sini. Kuis yang sudah <strong>diterbitkan ({assignments.length})</strong> &amp; nilai siswa otomatis pindah ke <strong>5. Arsip</strong>.
           </span>
           {onGoToArchive && (
             <button
@@ -1712,7 +1712,7 @@ export function QuizTokenManager({
         </div>
       )}
 
-      {/* Daftar Bank Soal: Draf belum terbit (di 3. Buat Kuis) & Terbit (di 4. Arsip) */}
+      {/* Daftar Bank Soal: Draf belum terbit (di 3. Buat Kuis) & Terbit (di 5. Arsip) */}
       {(viewScope === 'create' ||
         (viewScope === 'archive'
           ? subTab === 'bank' || subTab === 'editor'
@@ -1743,7 +1743,7 @@ export function QuizTokenManager({
                 </h3>
                 <p className="text-xs text-[#4B647D]">
                   {viewScope === 'create'
-                    ? 'Pilih "Terbitkan ke Kelas" agar kuis tampil di Mode Siswa dan pindah ke menu 4. Arsip.'
+                    ? 'Pilih "Terbitkan ke Kelas" agar kuis tampil di Mode Siswa dan pindah ke menu 5. Arsip.'
                     : 'Kunci jawaban tersimpan aman dan tidak pernah dikirim ke siswa sebelum submit.'}
                 </p>
               </div>
@@ -1920,7 +1920,7 @@ export function QuizTokenManager({
               <p className="text-xs text-[#4B647D]">
                 Siswa masuk langsung memilih kelasnya dan mengetik nama lengkap sesuai daftar
                 siswa resmi (whitelist) rombel tanpa perlu kode token. Setelah diterbitkan, kuis
-                masuk ke <strong>4. Arsip</strong>.
+                masuk ke <strong>5. Arsip</strong>.
               </p>
             </div>
 
@@ -2166,7 +2166,7 @@ export function QuizTokenManager({
                   onClick={onGoToArchive}
                   className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-[#334155] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#1E293B] cursor-pointer"
                 >
-                  Lihat di 4. Arsip
+                  Lihat di 5. Arsip
                 </button>
               )}
             </div>
@@ -2174,7 +2174,7 @@ export function QuizTokenManager({
         </div>
       )}
 
-      {/* Daftar Kuis Kelas Aktif & Nonaktif (di 4. Arsip -> Kuis & Nilai -> Kuis) */}
+      {/* Daftar Kuis Kelas Aktif & Nonaktif (di 5. Arsip -> Kuis & Nilai -> Kuis) */}
       {viewScope !== 'create' && subTab === 'assignments' && (
         <div className="space-y-4">
           {assignError && (
@@ -2199,7 +2199,7 @@ export function QuizTokenManager({
                   Daftar Kuis per Kelas ({assignments.length})
                 </h3>
                 <p className="text-[11px] text-[#4B647D]">
-                  Seluruh materi, kelas, dan kuis yang masuk ke 4. Arsip tersinkron otomatis ke Mode Siswa.
+                  Seluruh materi, kelas, dan kuis yang masuk ke 5. Arsip tersinkron otomatis ke Mode Siswa.
                 </p>
               </div>
               <button

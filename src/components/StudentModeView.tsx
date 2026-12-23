@@ -357,7 +357,7 @@ export function StudentModeView({
       ]);
       setInputText('');
       setQuestionSuccessMsg(
-        'Pertanyaan berhasil dikirim langsung ke guru dan masuk ke menu 5. Miskonsepsi.'
+        'Pertanyaan berhasil dikirim langsung ke guru dan masuk ke menu 4. Miskonsepsi.'
       );
       setTimeout(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -932,7 +932,7 @@ export function StudentModeView({
                     ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
                     : currentBucket === 'terdahulu'
                     ? 'Materi Terdahulu (Hari ke-3) · Pilih Sekolah'
-                    : 'Materi Hari Ini (2 Hari) · Pilih Sekolah'}
+                    : 'Materi Hari Ini (2 Hari)'}
                 </h2>
                 <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-[#475569] break-words">
                   {selectedGateEntry
@@ -995,7 +995,7 @@ export function StudentModeView({
                       <span>
                         {currentBucket === 'terdahulu'
                           ? `Daftar Sekolah Materi Terdahulu (${groupedSchools.length})`
-                          : `Daftar Sekolah Terdaftar (${groupedSchools.length})`}
+                          : `Sekolah Terdaftar (${groupedSchools.length})`}
                       </span>
                     </h3>
                     {isLoadingRombels && (
@@ -1010,21 +1010,20 @@ export function StudentModeView({
                   </div>
                 )}
 
-                {bucketEntries.length > 4 && (
-                  <div className="relative">
-                    <Search
-                      className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      value={rombelSearchQuery}
-                      onChange={(e) => setRombelSearchQuery(e.target.value)}
-                      placeholder="Cari nama sekolah, rombel, judul materi, mapel, atau guru..."
-                      className="w-full min-h-[44px] rounded-xl border-2 border-[#CFE2F3] bg-[#F8FBFE] pl-10 pr-3.5 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                )}
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    aria-label="Cari kelas, guru, atau materi"
+                    value={rombelSearchQuery}
+                    onChange={(e) => setRombelSearchQuery(e.target.value)}
+                    placeholder="Cari kelas, guru, atau materi..."
+                    className="w-full min-h-[44px] rounded-xl border-2 border-[#CFE2F3] bg-[#F8FBFE] pl-10 pr-3.5 py-2 text-xs sm:text-sm text-[#0F2942] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                  />
+                </div>
 
                 {bucketEntries.length === 0 ? (
                   <div className="rounded-2xl border-2 border-dashed border-[#BAE6FD] bg-[#F8FBFE] p-6 text-center space-y-3">

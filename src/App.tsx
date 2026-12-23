@@ -759,7 +759,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors whitespace-nowrap"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#DC2626] px-3 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] cursor-pointer transition-colors whitespace-nowrap shadow-xs"
                     >
                       <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>Pengaturan</span>
@@ -868,7 +868,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer ringkas dengan tanggal pembaruan, Versi 2.1, dan nama Inisiator */}
+      {/* Footer ringkas dengan tanggal pembaruan, Versi 2.2, dan nama Inisiator */}
       <footer className="border-t border-[#D8E6F3] bg-white/90 py-3.5 mt-6">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 space-y-1.5">
           <div className="flex flex-col items-center justify-between gap-1.5 text-xs text-[#4B647D] sm:flex-row">
@@ -894,7 +894,7 @@ export default function App() {
                 ·
               </span>
               <span className="font-medium text-[#1B4D8E] tabular-nums">
-                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.1'}
+                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.2'}
               </span>
             </div>
           </div>
