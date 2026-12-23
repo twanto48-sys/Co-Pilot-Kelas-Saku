@@ -2035,30 +2035,77 @@ export async function handleStudentEnterExam(
       };
     });
 
+    const gradeLevel = String(assignmentDoc.data.gradeLevel || 'Kelas SD');
+    const stripSchoolNumber = (raw: string): string =>
+      raw
+        .replace(
+          /\bsd\s*(?:negeri|n|swasta|s|it|muhammadiyah|kristen|katolik|inpres|mi)?\s*\d+\b/gi,
+          ' '
+        )
+        .replace(/\bsekolah\s+dasar\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const isUpperGrade = (raw?: string): boolean => {
+      if (!raw) return false;
+      const text = stripSchoolNumber(String(raw));
+      if (!text) return false;
+      return (
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[456](?![0-9])\b/i.test(text) ||
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[456]\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\b[456]\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iv|vi|v)(?![ivx])\b/i.test(text) ||
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iv|vi|v)\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\b(?:iv|vi|v)\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\bfase\s*c\b/i.test(text)
+      );
+    };
+    const isLowerGrade = (raw?: string): boolean => {
+      if (!raw) return false;
+      const text = stripSchoolNumber(String(raw));
+      if (!text) return false;
+      return (
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[123](?![0-9])\b/i.test(text) ||
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[123]\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\b[123]\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iii|ii|i)(?![ivx])\b/i.test(text) ||
+        /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iii|ii|i)\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\b(?:iii|ii|i)\s*[-/.]?\s*[a-z]\b/i.test(text) ||
+        /\bfase\s*a\b/i.test(text)
+      );
+    };
+    const noTimeLimit = isUpperGrade(rombelName)
+      ? false
+      : isLowerGrade(rombelName)
+      ? true
+      : isUpperGrade(gradeLevel)
+      ? false
+      : isLowerGrade(gradeLevel);
+
     const hasPg = safeQuestions.some((q) => q.type !== 'Isian Singkat');
     const hasShort = safeQuestions.some((q) => q.type === 'Isian Singkat');
     const isPgOnly = hasPg && !hasShort;
     const qCount = safeQuestions.length;
-    const durationMinutes =
-      qCount <= 3
-        ? isPgOnly
-          ? 2
-          : 4
-        : qCount <= 5
-        ? isPgOnly
-          ? 3
-          : 5
-        : qCount <= 10
-        ? isPgOnly
-          ? 6
-          : 8
-        : qCount <= 15
-        ? isPgOnly
-          ? 8
-          : 10
-        : isPgOnly
-        ? Math.max(8, Math.ceil((qCount * 8) / 15))
-        : Math.max(10, Math.ceil((qCount * 10) / 15));
+    const durationMinutes = noTimeLimit
+      ? 0
+      : qCount <= 3
+      ? isPgOnly
+        ? 2
+        : 4
+      : qCount <= 5
+      ? isPgOnly
+        ? 3
+        : 5
+      : qCount <= 10
+      ? isPgOnly
+        ? 6
+        : 8
+      : qCount <= 15
+      ? isPgOnly
+        ? 8
+        : 10
+      : isPgOnly
+      ? Math.max(8, Math.ceil((qCount * 8) / 15))
+      : Math.max(10, Math.ceil((qCount * 10) / 15));
 
     return {
       status: 200,
@@ -2070,7 +2117,7 @@ export async function handleStudentEnterExam(
           quizId: String(assignmentDoc.data.quizId || ''),
           quizTitle: String(assignmentDoc.data.quizTitle || 'Kuis Kelas'),
           subject: String(assignmentDoc.data.subject || 'Tematik SD'),
-          gradeLevel: String(assignmentDoc.data.gradeLevel || 'Kelas SD'),
+          gradeLevel,
           studentId: matchedStudent.id,
           studentName: officialStudentName,
           singleAttempt,

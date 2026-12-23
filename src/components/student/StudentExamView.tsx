@@ -31,6 +31,7 @@ import type {
 import {
   formatCountdownMmSs,
   getQuizDurationFromQuestions,
+  isLowerGradeNoTimeLimit,
 } from '../../utils/quizDuration';
 import { setAutoUpdateDeferred } from '../../utils/autoUpdate';
 import {
@@ -128,7 +129,15 @@ export function StudentExamView({
       setSession(savedDraft.session);
       setAnswersByQuestionId(savedDraft.answersByQuestionId);
       setQuizExitCount(savedDraft.quizExitCount);
-      quizDeadlineMsRef.current = savedDraft.deadlineMs;
+      const isSavedUnlimited =
+        savedDraft.session.durationMinutes === 0 ||
+        isLowerGradeNoTimeLimit(
+          savedDraft.session.gradeLevel,
+          savedDraft.session.rombelName
+        );
+      quizDeadlineMsRef.current = isSavedUnlimited
+        ? null
+        : savedDraft.deadlineMs;
       setSubmitResult(null);
       setConfirmIncomplete(false);
       setSubmitError(null);
@@ -223,10 +232,26 @@ export function StudentExamView({
       return;
     }
 
+    const isUnlimited =
+      session.durationMinutes === 0 ||
+      isLowerGradeNoTimeLimit(session.gradeLevel, session.rombelName);
+
+    if (isUnlimited) {
+      quizDeadlineMsRef.current = null;
+      setSessionDurationMinutes(0);
+      setRemainingSeconds(null);
+      setTimeExpiredTriggered(false);
+      autoSubmittedSessionKeyRef.current = null;
+      return;
+    }
+
     const computedMinutes =
       typeof session.durationMinutes === 'number' && session.durationMinutes > 0
         ? session.durationMinutes
-        : getQuizDurationFromQuestions(session.questions).durationMinutes;
+        : getQuizDurationFromQuestions(session.questions, {
+            gradeLevel: session.gradeLevel,
+            rombelName: session.rombelName,
+          }).durationMinutes;
 
     const totalSec = Math.max(60, Math.round(computedMinutes * 60));
     setSessionDurationMinutes(computedMinutes);
@@ -756,49 +781,74 @@ export function StudentExamView({
     ).length;
     const totalCount = session.questions.length;
     const unansweredCount = totalCount - answeredCount;
+    const isUnlimited =
+      session.durationMinutes === 0 ||
+      isLowerGradeNoTimeLimit(session.gradeLevel, session.rombelName);
     const fallbackDurationMinutes =
       typeof session.durationMinutes === 'number' && session.durationMinutes > 0
         ? session.durationMinutes
-        : getQuizDurationFromQuestions(session.questions).durationMinutes;
+        : getQuizDurationFromQuestions(session.questions, {
+            gradeLevel: session.gradeLevel,
+            rombelName: session.rombelName,
+          }).durationMinutes;
     const displayMinutes =
       sessionDurationMinutes > 0 ? sessionDurationMinutes : fallbackDurationMinutes;
     const displayRemaining =
       remainingSeconds !== null ? remainingSeconds : displayMinutes * 60;
-    const isUrgent = displayRemaining <= 60;
+    const isUrgent = !isUnlimited && displayRemaining <= 60;
 
     return (
       <div className="mx-auto max-w-3xl space-y-5">
-        {/* Bilah Hitung Mundur Tetap di Atas Saat Siswa Mengerjakan Kuis */}
-        <div
-          role="timer"
-          aria-live="polite"
-          aria-label={`Sisa waktu mengerjakan kuis ${formatCountdownMmSs(displayRemaining)}`}
-          className={`sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 shadow-sm backdrop-blur-sm ${
-            timeExpiredTriggered
-              ? 'border-[#FCA5A5] bg-[#FEF2F2]/95 text-[#991B1B]'
-              : isUrgent
-              ? 'border-[#FCD34D] bg-[#FFFBEB]/95 text-[#92400E]'
-              : 'border-[#99F6E4] bg-[#F0FDFA]/95 text-[#0F766E]'
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
-            <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="tabular-nums">
-              {timeExpiredTriggered
-                ? 'Waktu habis · Mengumpulkan otomatis...'
-                : `Sisa waktu: ${formatCountdownMmSs(displayRemaining)}`}
-            </span>
+        {/* Bilah Status Waktu Tetap di Atas Saat Siswa Mengerjakan Kuis */}
+        {isUnlimited ? (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label="Kuis tanpa batas waktu untuk Kelas 1 sampai 3"
+            className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#99F6E4] bg-[#F0FDFA]/95 px-4 py-2.5 text-[#0F766E] shadow-sm backdrop-blur-sm"
+          >
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
+              <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Tanpa batas waktu (Kelas 1–3)</span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold">
+              <span className="tabular-nums">
+                Terjawab {answeredCount}/{totalCount}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold">
-            <span className="tabular-nums opacity-85">
-              Durasi {displayMinutes} menit
-            </span>
-            <span className="opacity-50">·</span>
-            <span className="tabular-nums">
-              Terjawab {answeredCount}/{totalCount}
-            </span>
+        ) : (
+          <div
+            role="timer"
+            aria-live="polite"
+            aria-label={`Sisa waktu mengerjakan kuis ${formatCountdownMmSs(displayRemaining)}`}
+            className={`sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 shadow-sm backdrop-blur-sm ${
+              timeExpiredTriggered
+                ? 'border-[#FCA5A5] bg-[#FEF2F2]/95 text-[#991B1B]'
+                : isUrgent
+                ? 'border-[#FCD34D] bg-[#FFFBEB]/95 text-[#92400E]'
+                : 'border-[#99F6E4] bg-[#F0FDFA]/95 text-[#0F766E]'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
+              <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums">
+                {timeExpiredTriggered
+                  ? 'Waktu habis · Mengumpulkan otomatis...'
+                  : `Sisa waktu: ${formatCountdownMmSs(displayRemaining)}`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold">
+              <span className="tabular-nums opacity-85">
+                Durasi {displayMinutes} menit
+              </span>
+              <span className="opacity-50">·</span>
+              <span className="tabular-nums">
+                Terjawab {answeredCount}/{totalCount}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         <section className="rounded-2xl border border-[#BCE3E0] bg-gradient-to-r from-[#E0F2FE]/75 via-white to-[#F0FDFA] p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

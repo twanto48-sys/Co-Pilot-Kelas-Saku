@@ -13,10 +13,112 @@ export function resolveQuizTypeFromQuestions(
   return 'Pilihan Ganda';
 }
 
+function stripSchoolNumberPrefix(raw: string): string {
+  return raw
+    .replace(
+      /\bsd\s*(?:negeri|n|swasta|s|it|muhammadiyah|kristen|katolik|inpres|mi)?\s*\d+\b/gi,
+      ' '
+    )
+    .replace(/\bsekolah\s+dasar\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchesUpperGradeLabel(raw?: string): boolean {
+  if (!raw) return false;
+  const text = stripSchoolNumberPrefix(String(raw));
+  if (!text) return false;
+  if (/\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[456](?![0-9])\b/i.test(text)) {
+    return true;
+  }
+  if (
+    /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[456]\s*[-/.]?\s*[a-z]\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (/\b[456]\s*[-/.]?\s*[a-z]\b/i.test(text)) return true;
+  if (
+    /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iv|vi|v)(?![ivx])\b/i.test(text)
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iv|vi|v)\s*[-/.]?\s*[a-z]\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (/\b(?:iv|vi|v)\s*[-/.]?\s*[a-z]\b/i.test(text)) return true;
+  if (/\bfase\s*c\b/i.test(text)) return true;
+  return false;
+}
+
+function matchesLowerGradeLabel(raw?: string): boolean {
+  if (!raw) return false;
+  const text = stripSchoolNumberPrefix(String(raw));
+  if (!text) return false;
+  if (/\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[123](?![0-9])\b/i.test(text)) {
+    return true;
+  }
+  if (
+    /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*[123]\s*[-/.]?\s*[a-z]\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (/\b[123]\s*[-/.]?\s*[a-z]\b/i.test(text)) return true;
+  if (
+    /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iii|ii|i)(?![ivx])\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:kelas|kls|rombel|grade)\s*[-.:]?\s*(?:iii|ii|i)\s*[-/.]?\s*[a-z]\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  if (/\b(?:iii|ii|i)\s*[-/.]?\s*[a-z]\b/i.test(text)) return true;
+  // Fase A = Kelas 1–2 (Fase B tidak dicocokkan karena mencakup Kelas 4)
+  if (/\bfase\s*a\b/i.test(text)) return true;
+  return false;
+}
+
+/**
+ * Mengembalikan true untuk Kelas 1, 2, dan 3 beserta seluruh rombelnya
+ * agar tidak dikenakan batasan waktu pengerjaan kuis (kecuali masa aktif 3 hari berakhir).
+ */
+export function isLowerGradeNoTimeLimit(
+  gradeLevel?: string,
+  rombelName?: string
+): boolean {
+  if (matchesUpperGradeLabel(rombelName)) return false;
+  if (matchesLowerGradeLabel(rombelName)) return true;
+  if (matchesUpperGradeLabel(gradeLevel)) return false;
+  return matchesLowerGradeLabel(gradeLevel);
+}
+
+export interface QuizDurationOptions {
+  gradeLevel?: string;
+  rombelName?: string;
+}
+
 export function getQuizDurationMinutes(
   questionType: QuizQuestionType,
-  questionCount: number
+  questionCount: number,
+  options?: QuizDurationOptions
 ): number {
+  if (isLowerGradeNoTimeLimit(options?.gradeLevel, options?.rombelName)) {
+    return 0;
+  }
+
   const count = Math.max(1, Math.round(Number(questionCount) || 1));
   const isPgOnly = questionType === 'Pilihan Ganda';
 
@@ -31,12 +133,17 @@ export function getQuizDurationMinutes(
 }
 
 export function getQuizDurationFromQuestions(
-  questions: Array<{ type?: string }>
+  questions: Array<{ type?: string }>,
+  options?: QuizDurationOptions
 ): { questionType: QuizQuestionType; durationMinutes: number } {
   const questionType = resolveQuizTypeFromQuestions(questions);
   return {
     questionType,
-    durationMinutes: getQuizDurationMinutes(questionType, questions.length),
+    durationMinutes: getQuizDurationMinutes(
+      questionType,
+      questions.length,
+      options
+    ),
   };
 }
 
