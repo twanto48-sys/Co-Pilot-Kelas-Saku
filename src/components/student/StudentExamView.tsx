@@ -110,6 +110,7 @@ export function StudentExamView({
   const [timeExpiredTriggered, setTimeExpiredTriggered] = useState(false);
   const quizDeadlineMsRef = useRef<number | null>(null);
   const autoSubmittedSessionKeyRef = useRef<string | null>(null);
+  const resultTopRef = useRef<HTMLElement | null>(null);
   const [offlineQueuedNotice, setOfflineQueuedNotice] = useState<string | null>(
     null
   );
@@ -346,6 +347,26 @@ export function StudentExamView({
       handleExitToHome();
     }
   }, [submitResult, onExitToStudentHome, returnCountdownSec]);
+
+  // Arahkan layar otomatis ke kartu nilai paling atas saat siswa selesai mengumpulkan kuis
+  useEffect(() => {
+    if (!submitResult) return;
+    const scrollToScore = () => {
+      const target = resultTopRef.current;
+      if (target) {
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+        target.focus({ preventScroll: true });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    };
+    const rafId = window.requestAnimationFrame(scrollToScore);
+    const timeoutId = window.setTimeout(scrollToScore, 80);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timeoutId);
+    };
+  }, [submitResult]);
 
   const handleEnterExam = async (e: FormEvent) => {
     e.preventDefault();
@@ -586,8 +607,10 @@ export function StudentExamView({
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         <section
+          ref={resultTopRef}
+          tabIndex={-1}
           aria-label="Hasil nilai kuis siswa"
-          className={`overflow-hidden rounded-2xl border p-5 sm:p-6 shadow-xs ${scoreTone.banner}`}
+          className={`scroll-mt-20 overflow-hidden rounded-2xl border p-5 sm:p-6 shadow-xs outline-none ${scoreTone.banner}`}
         >
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3.5">
