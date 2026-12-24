@@ -47,6 +47,7 @@ export default defineConfig(() => {
         includeAssets: [
           'favicon.png',
           'apple-touch-icon.png',
+          'assets/splash-mascot.webp',
           'assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg',
         ],
         manifest: {
@@ -86,7 +87,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpeg,jpg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpeg,jpg,webp,woff,woff2}'],
           globIgnores: [
             '**/version.json',
             'assets/aistudio/image_*.png',

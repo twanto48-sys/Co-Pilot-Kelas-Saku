@@ -32,7 +32,6 @@ const RulesModal = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
-import { PRESET_MATERI_GURU } from './data/kelasSakuPresets';
 import { auth, ensureFirestoreOnline, testFirestoreConnection } from './firebase';
 import {
   addRombelStudentLog,
@@ -75,12 +74,24 @@ const INITIAL_WELCOME_MESSAGE: StudentChatMessage = {
   timestamp: 'Siap membantu',
 };
 
+const DEFAULT_INITIAL_MATERI: MateriGuru = {
+  id: 'k5-mtk',
+  title: 'Operasi Hitung Pecahan & Pecahan Senilai',
+  subject: 'Matematika',
+  gradeLevel: 'Kelas V SD (Fase C)',
+  content: `Topik: Pecahan Senilai, Penjumlahan, dan Pengurangan Pecahan (Kelas 5 SD)
+1. Mengenal Pecahan: Pecahan ditulis a/b, dengan 'a' pembilang dan 'b' penyebut.
+2. Pecahan Senilai: Pembilang dan penyebut dikali atau dibagi bilangan yang sama (bukan nol). Contoh: 1/2 = 2/4 = 3/6.
+3. Penjumlahan & Pengurangan Berpenyebut Sama: Jumlahkan/kurangkan pembilang saja, penyebut TETAP.
+4. Berbeda Penyebut: Samakan penyebut dengan KPK terlebih dahulu, ubah pembilang dengan pengali yang sama, lalu hitung pembilangnya. Jangan menjumlahkan penyebut dengan penyebut!`,
+};
+
 export default function App() {
   // Aplikasi selalu dibuka pada Mode Siswa (termasuk saat reload atau dari bookmark)
   const [portalView, setPortalView] = useState<AppMode>('siswa');
   const [showSplash, setShowSplash] = useState<boolean>(true);
   const [studentTab, setStudentTab] = useState<StudentPortalTab>('hari_ini');
-  const [materi, setMateri] = useState<MateriGuru>(PRESET_MATERI_GURU[0]);
+  const [materi, setMateri] = useState<MateriGuru>(DEFAULT_INITIAL_MATERI);
   const [messages, setMessages] = useState<StudentChatMessage[]>([
     INITIAL_WELCOME_MESSAGE,
   ]);

@@ -5,8 +5,7 @@ interface StudentSplashScreenProps {
   onFinish: () => void;
 }
 
-const MASCOT_SRC =
-  '/assets/aistudio/WhatsApp_Image_2026-12-23_at_00.02.50_8de272b9.jpeg';
+const MASCOT_SRC = '/assets/splash-mascot.webp';
 
 // Pure CSS polygon clip-path (kompatibel di semua browser tanpa SVG url(#...) / evenodd)
 // Memotong sayap kanan maskot (sisi kiri layar) tepat di celah putih pipi & manset jaket.
@@ -78,32 +77,22 @@ export function StudentSplashScreen({ onFinish }: StudentSplashScreenProps) {
       aria-modal="true"
       aria-label="Selamat datang di Co-Pilot Kelas Saku"
       onClick={triggerDismiss}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden px-5 py-8 select-none transition-all duration-500 ease-out ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden px-5 py-8 select-none transition-[opacity,transform] duration-500 ease-out ${
         isFadingOut
           ? 'opacity-0 scale-[1.015] pointer-events-none'
           : 'opacity-100 scale-100'
       }`}
       style={{
         background:
-          'radial-gradient(circle at 50% 42%, #F7F7F7 0%, #F7F7F7 42%, #EAF4FC 74%, #DCECFB 100%)',
+          'radial-gradient(circle at 90% 8%, rgba(56,189,248,0.14) 0%, rgba(56,189,248,0) 36%), radial-gradient(circle at 10% 92%, rgba(20,184,166,0.14) 0%, rgba(20,184,166,0) 38%), radial-gradient(circle at 50% 42%, #F7F7F7 0%, #F7F7F7 42%, #EAF4FC 74%, #DCECFB 100%)',
       }}
     >
-      {/* Dekorasi lingkaran atmosfer lembut */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[#38BDF8]/12 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-[#14B8A6]/12 blur-3xl"
-      />
-
       <div className="relative z-10 flex w-full max-w-sm sm:max-w-md flex-col items-center text-center">
         {/* Area Maskot + Balon Ucapan */}
         <div className="relative mx-auto w-[236px] sm:w-[272px] splash-mascot-enter">
           {/* Balon Ucapan "Halo! Selamat datang" di ruang kosong atas maskot */}
           <div className="splash-bubble-pop pointer-events-none absolute top-[5%] sm:top-[7%] left-1/2 -translate-x-1/2 sm:left-[2%] sm:translate-x-0 z-30">
-            <div className="relative rounded-2xl border border-[#BAE6FD] bg-white px-4 py-2 shadow-[0_10px_28px_-10px_rgba(27,77,142,0.28)] whitespace-nowrap">
+            <div className="relative rounded-2xl border border-[#BAE6FD] bg-white px-4 py-2 shadow-[0_8px_20px_-10px_rgba(27,77,142,0.24)] whitespace-nowrap">
               <p className="font-display text-sm sm:text-[15px] font-bold tracking-tight text-[#0F2942]">
                 Halo! Selamat datang
               </p>
@@ -120,6 +109,10 @@ export function StudentSplashScreen({ onFinish }: StudentSplashScreenProps) {
               {/* Layer Bawah: Tubuh, topi toga, buku, dan manset jaket dengan notch sayap terpotong */}
               <img
                 src={MASCOT_SRC}
+                width={480}
+                height={640}
+                decoding="sync"
+                fetchPriority="high"
                 alt="Maskot burung hantu Co-Pilot Kelas Saku melambaikan tangan menyambut siswa"
                 referrerPolicy="no-referrer"
                 draggable={false}
@@ -141,6 +134,10 @@ export function StudentSplashScreen({ onFinish }: StudentSplashScreenProps) {
               >
                 <img
                   src={MASCOT_SRC}
+                  width={480}
+                  height={640}
+                  decoding="sync"
+                  fetchPriority="high"
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
