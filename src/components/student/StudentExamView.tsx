@@ -477,6 +477,11 @@ export function StudentExamView({
         );
         return;
       }
+      if (err instanceof KelasSakuApiError && err.code === 'ALREADY_SUBMITTED') {
+        removePendingSubmission(queueId);
+        clearExamDraft(lockedRombel.id, verifiedStudentName);
+        onQuizCompleted?.(session.assignmentId);
+      }
       setSubmitError(
         err instanceof KelasSakuApiError
           ? err.message

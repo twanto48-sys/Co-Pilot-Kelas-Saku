@@ -4,6 +4,8 @@ import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Info,
   Loader2,
   Lock,
@@ -100,6 +102,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [initiatorInfoOpen, setInitiatorInfoOpen] = useState(false);
+  const [mobileGuruToolbarOpen, setMobileGuruToolbarOpen] = useState(false);
 
   // Firebase Auth & RBAC state
   const [user, setUser] = useState<User | null>(null);
@@ -746,10 +749,33 @@ export default function App() {
           <>
             <section className="flex flex-col gap-2 rounded-xl border border-[#CFE2F3] bg-gradient-to-r from-[#EFF6FF] via-white to-[#F0FDFA] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-2.5">
               <div className="min-w-0">
-                <h1 className="font-display text-sm font-bold leading-snug tracking-tight text-[#0F2942] sm:text-base">
-                  Portal Guru SD
+                {/* Mobile: klik judul untuk menampilkan/menyembunyikan Materi aktif & tombol menu */}
+                <button
+                  type="button"
+                  onClick={() => setMobileGuruToolbarOpen((prev) => !prev)}
+                  aria-expanded={mobileGuruToolbarOpen}
+                  aria-controls="guru-mobile-header-details"
+                  className="flex w-full items-center justify-between gap-2 text-left sm:hidden cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4D8E]"
+                >
+                  <span className="font-display text-sm font-bold leading-snug tracking-tight text-[#0F2942]">
+                    PORTAL GURU
+                  </span>
+                  {mobileGuruToolbarOpen ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-[#4B647D]" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[#4B647D]" aria-hidden="true" />
+                  )}
+                </button>
+                <h1 className="hidden sm:block font-display text-base font-bold leading-snug tracking-tight text-[#0F2942]">
+                  PORTAL GURU
                 </h1>
-                <p className="mt-0.5 text-[11px] sm:text-xs text-[#4B647D] break-words">
+
+                <p
+                  id="guru-mobile-header-details"
+                  className={`mt-1 text-[11px] sm:mt-0.5 sm:text-xs text-[#4B647D] break-words ${
+                    mobileGuruToolbarOpen ? 'block' : 'hidden sm:block'
+                  }`}
+                >
                   Materi aktif:{' '}
                   <span className="font-semibold text-[#1B4D8E]">{materi.title}</span>
                   {' · '}
@@ -759,41 +785,47 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setInitiatorInfoOpen(true)}
-                  aria-label="Informasi Aplikasi dan Biodata Inisiator"
-                  title="Informasi Aplikasi & Biodata Inisiator"
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#CFE2F3] bg-white text-[#1B4D8E] hover:border-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer transition-colors"
+              <div className="flex flex-col gap-2 self-stretch sm:flex-row sm:flex-wrap sm:items-center sm:self-auto shrink-0">
+                <div
+                  className={`flex-wrap items-center gap-2 ${
+                    mobileGuruToolbarOpen ? 'flex' : 'hidden sm:flex'
+                  }`}
                 >
-                  <AlertCircle className="h-5 w-5" aria-hidden="true" />
-                </button>
-                {isAuthorizedTeacher && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#DC2626] px-3 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] cursor-pointer transition-colors whitespace-nowrap shadow-xs"
-                    >
-                      <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Pengaturan</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRulesOpen(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors whitespace-nowrap"
-                    >
-                      <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Aturan AI</span>
-                    </button>
-                  </>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setInitiatorInfoOpen(true)}
+                    aria-label="Informasi Aplikasi dan Biodata Inisiator"
+                    title="Informasi Aplikasi & Biodata Inisiator"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#CFE2F3] bg-white text-[#1B4D8E] hover:border-[#1B4D8E] hover:bg-[#E0F2FE]/60 cursor-pointer transition-colors"
+                  >
+                    <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                  {isAuthorizedTeacher && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#DC2626] px-3 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                      >
+                        <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Pengaturan</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRulesOpen(true)}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#CFE2F3] bg-white px-3 py-2 text-xs font-semibold text-[#1B4D8E] hover:border-[#1B4D8E]/50 hover:bg-[#E0F2FE]/50 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Aturan AI</span>
+                      </button>
+                    </>
+                  )}
+                </div>
 
                 <button
                   type="button"
                   onClick={handleLockToStudentMode}
-                  className="inline-flex min-h-[40px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] cursor-pointer transition-colors whitespace-nowrap"
+                  className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E] cursor-pointer transition-colors whitespace-nowrap"
                 >
                   <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Buka Mode Siswa</span>
@@ -885,42 +917,40 @@ export default function App() {
 
       {/* Footer ringkas dengan tanggal pembaruan, Versi 2.2, dan nama Inisiator */}
       <footer
-        className={`mt-6 py-3.5 ${
+        className={`mt-4 py-2.5 ${
           portalView === 'siswa'
             ? 'border-t border-[#BFDBFE]/75 bg-white/80 backdrop-blur-sm'
             : 'border-t border-[#D8E6F3] bg-white/90'
         }`}
       >
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 space-y-1.5">
-          <div className="flex flex-col items-center justify-between gap-1.5 text-xs text-[#4B647D] sm:flex-row">
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-start">
+        <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-8 space-y-0.5 text-[10px] sm:text-[11px] leading-snug text-[#64748B]">
+          <div className="flex flex-col items-center gap-0.5 text-center sm:flex-row sm:justify-between sm:gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-x-1.5 sm:justify-start">
+              <span className="font-medium text-[#0F2942]">Co-Pilot Kelas Saku</span>
+              <span className="text-[#94A3B8]" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                {portalView === 'siswa' ? 'Ruang Belajar Siswa' : 'PORTAL GURU'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-1.5 tabular-nums sm:justify-end">
               {typeof __APP_UPDATED_AT__ === 'string' && __APP_UPDATED_AT__ && (
                 <>
-                  <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
-                    Diperbarui {__APP_UPDATED_AT__}
-                  </span>
+                  <span>Diperbarui {__APP_UPDATED_AT__}</span>
                   <span className="text-[#94A3B8]" aria-hidden="true">
                     ·
                   </span>
                 </>
               )}
-              <span className="font-medium text-[#0F2942]">Co-Pilot Kelas Saku</span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-[#64748B] sm:justify-end">
-              <span>
-                {portalView === 'siswa' ? 'Belajar Mandiri SD' : 'Portal Guru SD'}
-              </span>
-              <span className="text-[#94A3B8]" aria-hidden="true">
-                ·
-              </span>
-              <span className="font-medium text-[#1B4D8E] tabular-nums">
+              <span className="font-medium text-[#1B4D8E]">
                 Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.2'}
               </span>
             </div>
           </div>
 
-          <p className="text-center text-[11px] tracking-wide text-[#64748B]">
+          <p className="text-center tracking-wide">
             Inisiator:{' '}
             <span className="font-semibold text-[#334155]">TRISWANTO, S.I.P.</span>
           </p>

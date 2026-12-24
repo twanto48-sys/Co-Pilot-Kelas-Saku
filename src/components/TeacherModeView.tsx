@@ -1532,7 +1532,7 @@ export function TeacherModeView({
           bodyTint: 'bg-[#EEF2FF]/45',
           summaryAccent: 'text-[#4338CA]',
           title: '3. Buat Kuis & Rekap Nilai',
-          subtitle: 'Buat kuis otomatis gratis & cepat dari materi guru, kelola bank soal & nilai',
+          subtitle: 'Buat kuis otomatis & cepat dari materi guru, kelola bank soal & nilai',
         }
       : activeTab === 'miskonsepsi'
       ? {

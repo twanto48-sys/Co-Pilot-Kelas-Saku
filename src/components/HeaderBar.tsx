@@ -211,7 +211,7 @@ export function HeaderBar({
             className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 text-[#1B4D8E] transition-colors cursor-pointer hover:underline underline-offset-4"
           >
             <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Portal Guru SD</span>
+            <span>PORTAL GURU</span>
           </button>
         </nav>
 

@@ -974,7 +974,7 @@ export function StudentModeView({
                     : activeSchoolObj
                     ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
                     : currentBucket === 'terdahulu'
-                    ? 'Materi Terdahulu (Hari ke-3) · Pilih Sekolah'
+                    ? 'Materi Terdahulu (Hari ke-3)'
                     : 'Materi Hari Ini (2 Hari)'}
                 </h2>
                 <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-[#475569] break-words">
@@ -1926,7 +1926,18 @@ export function StudentModeView({
                         <button
                           key={`${rombel.id}-${material.id}`}
                           type="button"
-                          onClick={() => onSwitchMaterial(rombel, material)}
+                          onClick={() => {
+                            if (
+                              material.id !== selectedMaterial.id ||
+                              rombel.id !== selectedRombel.id
+                            ) {
+                              setHasFinishedReading(false);
+                              setShowFullMateri(false);
+                              setQuizLockedNotice(null);
+                              setInClassView('materi');
+                            }
+                            onSwitchMaterial(rombel, material);
+                          }}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                             isActive
                               ? 'border-[#1B4D8E] bg-[#1B4D8E] text-white'
@@ -1966,7 +1977,7 @@ export function StudentModeView({
                 >
                   {materi.content}
                 </div>
-                {materi.content.length > 360 && (
+                {(materi.content.length > 360 || materi.content.split('\n').length > 7) && (
                   <button
                     type="button"
                     onClick={() => setShowFullMateri((prev) => !prev)}
