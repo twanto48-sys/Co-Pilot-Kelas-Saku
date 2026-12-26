@@ -28,6 +28,14 @@
           "maxLength": 80,
           "description": "Kelas atau mata pelajaran SD yang diampu (misal: 1 A atau Kelas V A)."
         },
+        "assignedClasses": {
+          "type": "array",
+          "description": "Daftar opsional kelas yang diampu guru untuk kontrol akses (misal: Kelas 6)."
+        },
+        "kelas_diampu": {
+          "type": "array",
+          "description": "Alias daftar kelas yang diampu guru untuk kontrol akses Simulasi & TKA Kelas 6."
+        },
         "role": {
           "type": "string",
           "enum": ["guru", "guru_pabp", "guru_pjok", "inisiator"],
@@ -1004,6 +1012,117 @@
         "updatedByName",
         "updatedAt"
       ]
+    },
+    "TkaPackage": {
+      "title": "TkaPackage",
+      "description": "Paket Simulasi Ujian & TKA Khusus Kelas 6 beserta soal, jadwal, status, dan hash PIN akses SHA-256.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "schoolName": { "type": "string", "maxLength": 100 },
+        "judul": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "jenis": { "type": "string", "enum": ["simulasi_ujian", "tka"] },
+        "durasiMenit": { "type": "number" },
+        "tanggalAktif": { "type": "string", "maxLength": 30 },
+        "acakSoal": { "type": "boolean" },
+        "tampilkanPembahasan": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "aktif", "arsip"] },
+        "pinMode": { "type": "string", "enum": ["class", "per_student"] },
+        "classPinHash": { "type": "string", "maxLength": 128 },
+        "studentPins": { "type": "array" },
+        "questions": { "type": "array" },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "ownerName",
+        "schoolName",
+        "judul",
+        "jenis",
+        "durasiMenit",
+        "tanggalAktif",
+        "acakSoal",
+        "tampilkanPembahasan",
+        "status",
+        "pinMode",
+        "classPinHash",
+        "studentPins",
+        "questions",
+        "createdAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "TkaSubmission": {
+      "title": "TkaSubmission",
+      "description": "Rekap hasil pengerjaan siswa Simulasi Ujian & TKA Kelas 6 beserta rincian skor per mapel dan kompetensi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "packageTitle": { "type": "string", "maxLength": 140 },
+        "packageType": { "type": "string", "enum": ["simulasi_ujian", "tka"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 100 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "totalScore": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "percentage": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "status": { "type": "string", "enum": ["selesai", "waktu_habis"] },
+        "subjectBreakdown": { "type": "array" },
+        "competencyBreakdown": { "type": "array" },
+        "questionResults": { "type": "array" },
+        "submittedAtMs": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "packageId",
+        "packageTitle",
+        "packageType",
+        "ownerUid",
+        "schoolName",
+        "studentName",
+        "totalScore",
+        "maxScore",
+        "percentage",
+        "correctCount",
+        "totalQuestions",
+        "durationSeconds",
+        "status",
+        "subjectBreakdown",
+        "competencyBreakdown",
+        "questionResults",
+        "submittedAtMs"
+      ]
+    },
+    "TkaRosterStudent": {
+      "title": "TkaRosterStudent",
+      "description": "Daftar peserta dan hash PIN mandiri khusus Simulasi Ujian & TKA Kelas 6 (terpisah dari Input Siswa).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 100 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "schoolName",
+        "studentName",
+        "pinHash",
+        "createdAtMs",
+        "updatedAtMs"
+      ]
     }
   },
   "firestore": {
@@ -1074,6 +1193,18 @@
     "/appMetadata/{docId}": {
       "schema": { "$ref": "#/entities/InitiatorInfo" },
       "description": "Menyimpan informasi aplikasi dan biodata inisiator yang dapat dilihat di Portal Guru dan hanya dapat diubah oleh akun inisiator."
+    },
+    "/simulasiTkaPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/TkaPackage" },
+      "description": "Menyimpan paket Simulasi Ujian & TKA Khusus Kelas 6 yang dikelola guru Kelas 6 terdaftar."
+    },
+    "/simulasiTkaSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/TkaSubmission" },
+      "description": "Menyimpan hasil pengerjaan siswa untuk paket Simulasi Ujian & TKA Kelas 6."
+    },
+    "/simulasiTkaRoster/{rosterId}": {
+      "schema": { "$ref": "#/entities/TkaRosterStudent" },
+      "description": "Menyimpan daftar peserta dan hash PIN mandiri khusus Simulasi Ujian & TKA Kelas 6."
     }
   }
 }

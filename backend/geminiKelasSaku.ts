@@ -1228,3 +1228,232 @@ export async function handleQuizGeneration(
     };
   }
 }
+
+export async function handleTkaQuestionGeneration(
+  body: unknown,
+  env: BackendEnv
+): Promise<ApiHandlerResult> {
+  const ai = getAiClient(env, 25000);
+  if (!ai) {
+    return {
+      status: 503,
+      body: {
+        code: 'API_NOT_CONFIGURED',
+        error:
+          'Layanan AI belum terhubung dengan kunci API. Pastikan variabel GEMINI_API_KEY sudah diatur pada server atau Cloudflare Workers.',
+      },
+    };
+  }
+
+  const input = (body && typeof body === 'object' ? body : {}) as {
+    topic?: unknown;
+    subject?: unknown;
+    count?: unknown;
+    difficulty?: unknown;
+    questionTypes?: unknown;
+  };
+
+  const topic = typeof input.topic === 'string' ? input.topic.trim().slice(0, 200) : '';
+  const subject =
+    typeof input.subject === 'string' && input.subject.trim()
+      ? input.subject.trim().slice(0, 80)
+      : 'Matematika';
+  const rawCount = Number(input.count);
+  const count = Number.isFinite(rawCount)
+    ? Math.max(1, Math.min(15, Math.round(rawCount)))
+    : 5;
+  const difficulty =
+    input.difficulty === 'Mudah' ||
+    input.difficulty === 'Sedang' ||
+    input.difficulty === 'Tantangan'
+      ? input.difficulty
+      : 'Sedang';
+  const requestedTypes = Array.isArray(input.questionTypes)
+    ? input.questionTypes.filter(
+        (t): t is string =>
+          typeof t === 'string' &&
+          ['pg', 'pg_kompleks', 'benar_salah', 'isian_singkat'].includes(t)
+      )
+    : ['pg', 'pg_kompleks', 'benar_salah', 'isian_singkat'];
+  const allowedTypes =
+    requestedTypes.length > 0
+      ? requestedTypes
+      : ['pg', 'pg_kompleks', 'benar_salah', 'isian_singkat'];
+
+  if (topic.length < 3) {
+    return {
+      status: 400,
+      body: {
+        code: 'INVALID_TOPIC',
+        error: 'Isi topik atau materi minimal 3 karakter sebelum membuat soal AI.',
+      },
+    };
+  }
+
+  const promptText = `Buat tepat ${count} butir soal Simulasi Ujian / Tes Kemampuan Akademik (TKA) untuk Kelas 6 SD (Kurikulum Merdeka) dalam Bahasa Indonesia.
+Mata Pelajaran: ${subject}
+Topik: ${topic}
+Tingkat Kesulitan Dominan: ${difficulty}
+Jenis soal yang digunakan (variasikan dari daftar ini): ${allowedTypes.join(', ')}.
+
+Aturan format setiap butir soal:
+- "id": string unik seperti "tka-q-1", "tka-q-2", dst.
+- "mapel": "${subject}"
+- "kompetensi": indikator kompetensi singkat (contoh: "Menyelesaikan masalah pecahan senilai").
+- "stimulus": konteks bacaan singkat, data tabel teks, atau cerita soal (boleh ringkas 1-3 kalimat).
+- "pertanyaan": pertanyaan jelas untuk siswa kelas 6 SD tanpa kode LaTeX.
+- "tipe": salah satu dari "pg", "pg_kompleks", "benar_salah", "isian_singkat".
+- "opsi":
+  * untuk "pg": wajib 4 opsi berlabel "A. ...", "B. ...", "C. ...", "D. ...".
+  * untuk "pg_kompleks": wajib 4 opsi berlabel "A. ...", "B. ...", "C. ...", "D. ..." (ada 2 atau 3 jawaban benar).
+  * untuk "benar_salah": wajib ["Benar", "Salah"].
+  * untuk "isian_singkat": wajib [].
+- "kunci":
+  * untuk "pg": huruf tunggal "A", "B", "C", atau "D".
+  * untuk "pg_kompleks": huruf dipisah koma tanpa spasi, contoh "A,C".
+  * untuk "benar_salah": "Benar" atau "Salah".
+  * untuk "isian_singkat": jawaban singkat tepat (gunakan "|" untuk sinonim bila perlu).
+- "bobot": angka bulat 5 sampai 20 (umumnya 10).
+- "pembahasan": penjelasan langkah penyelesaian ramah anak SD (1-2 kalimat).
+
+Keluarkan HANYA JSON valid sesuai schema.`;
+
+  const models = getQuizModelCandidates(env);
+  let lastError: unknown;
+
+  for (const model of models) {
+    try {
+      const isGemini4 = model.startsWith('gemini-4');
+      const response = await ai.models.generateContent({
+        model,
+        contents: promptText,
+        config: {
+          systemInstruction:
+            'Kamu penyusun soal TKA dan Simulasi Ujian Kelas 6 SD yang akurat, edukatif, dan bebas bias. Keluarkan hanya JSON valid sesuai schema.',
+          safetySettings: STRICT_SAFETY_SETTINGS,
+          ...(!isGemini4 ? { temperature: 0.35 } : {}),
+          maxOutputTokens: Math.min(6000, Math.max(2000, count * 420)),
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    mapel: { type: Type.STRING },
+                    kompetensi: { type: Type.STRING },
+                    stimulus: { type: Type.STRING },
+                    pertanyaan: { type: Type.STRING },
+                    tipe: { type: Type.STRING },
+                    opsi: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    kunci: { type: Type.STRING },
+                    bobot: { type: Type.INTEGER },
+                    pembahasan: { type: Type.STRING },
+                  },
+                  required: [
+                    'id',
+                    'mapel',
+                    'kompetensi',
+                    'stimulus',
+                    'pertanyaan',
+                    'tipe',
+                    'opsi',
+                    'kunci',
+                    'bobot',
+                    'pembahasan',
+                  ],
+                },
+              },
+            },
+            required: ['questions'],
+          },
+        },
+      });
+
+      const parsed = parseJsonResponse<{ questions?: unknown }>(response.text);
+      if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+        throw new Error('INVALID_AI_TKA_RESPONSE');
+      }
+
+      const normalized = parsed.questions
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+        .map((item, idx) => {
+          const rawType = String(item.tipe || 'pg');
+          const tipe =
+            rawType === 'pg_kompleks' ||
+            rawType === 'benar_salah' ||
+            rawType === 'isian_singkat'
+              ? rawType
+              : 'pg';
+          const rawOpsi = Array.isArray(item.opsi)
+            ? item.opsi.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+            : [];
+          const opsi =
+            tipe === 'benar_salah'
+              ? ['Benar', 'Salah']
+              : tipe === 'isian_singkat'
+              ? []
+              : rawOpsi.slice(0, 4);
+          const rawBobot = Number(item.bobot);
+          const bobot =
+            Number.isFinite(rawBobot) && rawBobot >= 1 && rawBobot <= 100
+              ? Math.round(rawBobot)
+              : 10;
+          return {
+            id: `tka-${Date.now()}-${idx + 1}`,
+            mapel:
+              typeof item.mapel === 'string' && item.mapel.trim()
+                ? item.mapel.trim().slice(0, 80)
+                : subject,
+            kompetensi:
+              typeof item.kompetensi === 'string' && item.kompetensi.trim()
+                ? item.kompetensi.trim().slice(0, 160)
+                : topic,
+            stimulus:
+              typeof item.stimulus === 'string' ? item.stimulus.trim().slice(0, 1200) : '',
+            pertanyaan:
+              typeof item.pertanyaan === 'string' ? item.pertanyaan.trim().slice(0, 1000) : '',
+            tipe,
+            opsi,
+            kunci: typeof item.kunci === 'string' ? item.kunci.trim().slice(0, 200) : '',
+            bobot,
+            pembahasan:
+              typeof item.pembahasan === 'string' ? item.pembahasan.trim().slice(0, 600) : '',
+            tingkatKesulitan: difficulty,
+          };
+        })
+        .filter((q) => q.pertanyaan.length > 0);
+
+      if (normalized.length === 0) {
+        throw new Error('EMPTY_AI_TKA_QUESTIONS');
+      }
+
+      return {
+        status: 200,
+        body: {
+          subject,
+          topic,
+          difficulty,
+          questions: normalized,
+        },
+      };
+    } catch (err) {
+      lastError = err;
+      continue;
+    }
+  }
+
+  console.error('Error /api/guru/tka/generate:', lastError);
+  const mapped = mapGeminiError(lastError);
+  return {
+    status: mapped.status,
+    body: { code: mapped.code, error: mapped.error },
+  };
+}
+

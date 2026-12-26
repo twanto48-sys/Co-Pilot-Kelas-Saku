@@ -7,6 +7,8 @@ import type {
   StudentErrorLog,
   StudentExamSession,
   StudentExamSubmitResult,
+  TkaQuestion,
+  TkaQuestionType,
 } from '../types/kelasSaku';
 
 import { compressImageFile } from '../utils/imageCompression';
@@ -113,6 +115,63 @@ async function parseApiJson(
   return record;
 }
 
+const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new KelasSakuApiError(
+        'Koneksi terlalu lama merespons. Periksa jaringan internet lalu coba lagi.',
+        'REQUEST_TIMEOUT'
+      );
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+  }
+}
+
+async function fetchWithTimeoutAndRetry(
+  url: string,
+  init: RequestInit,
+  options: { timeoutMs: number; maxRetries?: number }
+): Promise<Response> {
+  const maxRetries = options.maxRetries ?? 1;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const response = await fetchWithTimeout(url, init, options.timeoutMs);
+      if (!TRANSIENT_HTTP_STATUSES.has(response.status) || attempt === maxRetries) {
+        return response;
+      }
+      await response.text().catch(() => '');
+    } catch (err) {
+      lastError = err;
+      if (attempt === maxRetries) {
+        throw err;
+      }
+    }
+    const jitterMs = 250 + Math.floor(Math.random() * 250);
+    await new Promise((resolve) => globalThis.setTimeout(resolve, jitterMs));
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new KelasSakuApiError('Gagal terhubung ke server.', 'NETWORK_ERROR');
+}
+
 export async function sendStudentSocraticMessage(payload: {
   message: string;
   materiGuru: string;
@@ -146,11 +205,15 @@ export async function sendStudentSocraticMessage(payload: {
 
   if (payload.onDelta) {
     try {
-      const streamResp = await fetch('/api/siswa/chat/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: requestBody,
-      });
+      const streamResp = await fetchWithTimeout(
+        '/api/siswa/chat/stream',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        },
+        25000
+      );
 
       const ct = streamResp.headers.get('content-type') || '';
       if (streamResp.ok && ct.includes('text/event-stream') && streamResp.body) {
@@ -217,11 +280,15 @@ export async function sendStudentSocraticMessage(payload: {
     }
   }
 
-  const response = await fetch('/api/siswa/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: requestBody,
-  });
+  const response = await fetchWithTimeoutAndRetry(
+    '/api/siswa/chat',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: requestBody,
+    },
+    { timeoutMs: 25000, maxRetries: 1 }
+  );
 
   const data = await parseApiJson(
     response,
@@ -246,11 +313,15 @@ export async function analyzeClassMisconceptions(payload: {
   materiTitle: string;
   studentLogs: StudentErrorLog[];
 }): Promise<MisconceptionAnalysisResult> {
-  const response = await fetch('/api/guru/miskonsepsi', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  const response = await fetchWithTimeout(
+    '/api/guru/miskonsepsi',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    30000
+  );
 
   const data = await parseApiJson(
     response,
@@ -481,11 +552,15 @@ export async function enterStudentExamApi(payload: {
   assignmentId: string;
   studentName: string;
 }): Promise<StudentExamSession> {
-  const response = await fetch('/api/ujian/masuk', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  const response = await fetchWithTimeoutAndRetry(
+    '/api/ujian/masuk',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    { timeoutMs: 15000, maxRetries: 1 }
+  );
 
   const data = await parseApiJson(
     response,
@@ -507,15 +582,58 @@ export async function submitStudentExamApi(payload: {
   answers: Array<{ questionId: string; answer: string }>;
   exitAttemptCount?: number;
 }): Promise<StudentExamSubmitResult> {
-  const response = await fetch('/api/ujian/submit', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  const response = await fetchWithTimeoutAndRetry(
+    '/api/ujian/submit',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    { timeoutMs: 20000, maxRetries: 1 }
+  );
 
   const data = await parseApiJson(
     response,
     'Gagal mengumpulkan dan menilai jawaban kuis.'
   );
   return data as unknown as StudentExamSubmitResult;
+}
+
+export async function generateTkaQuestionsApi(payload: {
+  topic: string;
+  subject: string;
+  count: number;
+  difficulty: 'Mudah' | 'Sedang' | 'Tantangan';
+  questionTypes?: TkaQuestionType[];
+}): Promise<{
+  subject: string;
+  topic: string;
+  difficulty: string;
+  questions: TkaQuestion[];
+}> {
+  const response = await fetchWithTimeout(
+    '/api/guru/tka/generate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    35000
+  );
+  const data = await parseApiJson(
+    response,
+    'Gagal membuat draf soal Simulasi & TKA.'
+  );
+  if (!Array.isArray(data.questions)) {
+    throw new KelasSakuApiError(
+      'Format soal dari AI tidak valid. Silakan coba lagi.',
+      'INVALID_AI_TKA_RESPONSE'
+    );
+  }
+  return data as unknown as {
+    subject: string;
+    topic: string;
+    difficulty: string;
+    questions: TkaQuestion[];
+  };
 }

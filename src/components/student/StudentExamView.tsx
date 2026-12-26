@@ -294,15 +294,43 @@ export function StudentExamView({
     };
   }, [session, submitResult]);
 
-  // Simpan otomatis progres jawaban siswa ke perangkat setiap kali ada perubahan
+  // Simpan otomatis progres jawaban siswa ke perangkat (debounce agar ringan saat mengetik)
+  const latestDraftRef = useRef<{
+    rombelId: string;
+    studentName: string;
+    session: StudentExamSession;
+    answersByQuestionId: Record<string, string>;
+    deadlineMs: number | null;
+    quizExitCount: number;
+  } | null>(null);
+
   useEffect(() => {
-    if (!session || submitResult) return;
-    saveExamDraft(lockedRombel.id, verifiedStudentName, {
+    if (!session || submitResult) {
+      latestDraftRef.current = null;
+      return;
+    }
+    latestDraftRef.current = {
+      rombelId: lockedRombel.id,
+      studentName: verifiedStudentName,
       session,
       answersByQuestionId,
       deadlineMs: quizDeadlineMsRef.current,
       quizExitCount,
-    });
+    };
+    const saveTimer = window.setTimeout(() => {
+      const latest = latestDraftRef.current;
+      if (latest) {
+        saveExamDraft(latest.rombelId, latest.studentName, {
+          session: latest.session,
+          answersByQuestionId: latest.answersByQuestionId,
+          deadlineMs: latest.deadlineMs,
+          quizExitCount: latest.quizExitCount,
+        });
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(saveTimer);
+    };
   }, [
     lockedRombel.id,
     verifiedStudentName,
@@ -311,6 +339,30 @@ export function StudentExamView({
     answersByQuestionId,
     quizExitCount,
   ]);
+
+  useEffect(() => {
+    const flushDraftNow = () => {
+      const latest = latestDraftRef.current;
+      if (latest) {
+        saveExamDraft(latest.rombelId, latest.studentName, {
+          session: latest.session,
+          answersByQuestionId: latest.answersByQuestionId,
+          deadlineMs: latest.deadlineMs,
+          quizExitCount: latest.quizExitCount,
+        });
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushDraftNow();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', flushDraftNow);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', flushDraftNow);
+      flushDraftNow();
+    };
+  }, []);
 
   useEffect(() => {
     if (assignments.length === 0) {

@@ -246,11 +246,19 @@ export async function flushPendingExamSubmissions(
           syncedCount += 1;
           continue;
         }
-        // Jika kesalahan jaringan sementara, pertahankan di antrean
+        // Jangan ulangi selamanya jika ditolak permanen oleh server (4xx validasi/akses)
+        if (
+          code === 'INVALID_SUBMIT_PAYLOAD' ||
+          code === 'ASSIGNMENT_NOT_FOUND' ||
+          code === 'STUDENT_NOT_REGISTERED' ||
+          code === 'STUDENT_MISMATCH'
+        ) {
+          continue;
+        }
+        // Jika kesalahan jaringan sementara atau 5xx/429, pertahankan di antrean
         if (isLikelyNetworkOfflineError(err)) {
           remaining.push(item);
         } else {
-          // Error server sementara 5xx — simpan ulang untuk dicoba lagi nanti
           remaining.push(item);
         }
       }

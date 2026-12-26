@@ -9,6 +9,7 @@ import {
   handleMisconceptionAnalysis,
   handleQuizGeneration,
   handleStudentChat,
+  handleTkaQuestionGeneration,
   type BackendEnv,
 } from './backend/geminiKelasSaku.ts';
 import {
@@ -82,6 +83,11 @@ app.post('/api/guru/miskonsepsi', async (req, res) => {
 // Endpoint 3: Mode Guru — Pembuatan Kuis Bertahap (Structured Outputs JSON Schema)
 app.post('/api/guru/kuis', async (req, res) => {
   const result = await handleQuizGeneration(req.body, getNodeEnv());
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/guru/tka/generate', async (req, res) => {
+  const result = await handleTkaQuestionGeneration(req.body, getNodeEnv());
   res.status(result.status).json(result.body);
 });
 

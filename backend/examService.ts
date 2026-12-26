@@ -425,6 +425,173 @@ function firestoreDocPath(relativePath: string): string {
   return `projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/${relativePath}`;
 }
 
+interface TtlCacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const EXAM_READ_CACHE_TTL_MS = 15_000;
+const FIRESTORE_REQUEST_TIMEOUT_MS = 10_000;
+const FIRESTORE_RETRY_DELAYS_MS = [200, 600];
+
+const publicDocCache = new Map<string, TtlCacheEntry<{ id: string; data: Record<string, unknown> } | null>>();
+const publicListCache = new Map<string, TtlCacheEntry<Array<{ id: string; data: Record<string, unknown> }>>>();
+const publicDocInFlight = new Map<string, Promise<{ id: string; data: Record<string, unknown> } | null>>();
+const publicListInFlight = new Map<string, Promise<Array<{ id: string; data: Record<string, unknown> }>>>();
+
+function invalidateExamReadCaches(assignmentId?: string, rombelId?: string): void {
+  if (assignmentId) {
+    const encoded = encodeURIComponent(assignmentId);
+    publicDocCache.delete(`examAssignments/${encoded}`);
+    publicDocCache.delete(`examAssignments/${assignmentId}`);
+    for (const key of publicDocCache.keys()) {
+      if (key.startsWith('examAnswerVaults/')) {
+        publicDocCache.delete(key);
+      }
+    }
+  } else {
+    publicDocCache.clear();
+  }
+  if (rombelId) {
+    const encodedRombel = encodeURIComponent(rombelId);
+    publicListCache.delete(`rombels/${encodedRombel}/students`);
+    publicListCache.delete(`rombels/${rombelId}/students`);
+  }
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function isAlreadyExistsCommitResponse(status: number, text: string): boolean {
+  if (status === 409) return true;
+  if (status === 400 || status === 412) {
+    const lower = text.toLowerCase();
+    return (
+      lower.includes('already_exists') ||
+      lower.includes('already exists') ||
+      (lower.includes('failed_precondition') && lower.includes('exists'))
+    );
+  }
+  return false;
+}
+
+async function fetchFirestoreWithRetry(
+  url: string,
+  init: RequestInit,
+  options?: { maxRetries?: number }
+): Promise<Response> {
+  const maxRetries = options?.maxRetries ?? 2;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FIRESTORE_REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+      if (!isTransientHttpStatus(res.status) || attempt === maxRetries) {
+        return res;
+      }
+      // Consume body to release socket before retrying
+      await res.text().catch(() => '');
+    } catch (err) {
+      clearTimeout(timer);
+      lastError = err;
+      if (attempt === maxRetries) {
+        throw err;
+      }
+    }
+    const baseDelay = FIRESTORE_RETRY_DELAYS_MS[attempt] ?? 600;
+    const jitter = Math.floor(Math.random() * 180);
+    await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('FIRESTORE_REQUEST_FAILED');
+}
+
+async function firestoreGetDocCached(
+  relativePath: string
+): Promise<{ id: string; data: Record<string, unknown> } | null> {
+  const now = Date.now();
+  const cached = publicDocCache.get(relativePath);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+  const existing = publicDocInFlight.get(relativePath);
+  if (existing) {
+    return existing;
+  }
+  const task = firestoreGetDoc(relativePath)
+    .then((value) => {
+      if (publicDocCache.size > 200) {
+        publicDocCache.clear();
+      }
+      publicDocCache.set(relativePath, {
+        value,
+        expiresAt: Date.now() + EXAM_READ_CACHE_TTL_MS,
+      });
+      return value;
+    })
+    .finally(() => {
+      publicDocInFlight.delete(relativePath);
+    });
+  publicDocInFlight.set(relativePath, task);
+  return task;
+}
+
+async function firestoreListCollectionCached(
+  relativeCollectionPath: string
+): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  const now = Date.now();
+  const cached = publicListCache.get(relativeCollectionPath);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+  const existing = publicListInFlight.get(relativeCollectionPath);
+  if (existing) {
+    return existing;
+  }
+  const task = firestoreListCollection(relativeCollectionPath)
+    .then((value) => {
+      if (publicListCache.size > 100) {
+        publicListCache.clear();
+      }
+      publicListCache.set(relativeCollectionPath, {
+        value,
+        expiresAt: Date.now() + EXAM_READ_CACHE_TTL_MS,
+      });
+      return value;
+    })
+    .finally(() => {
+      publicListInFlight.delete(relativeCollectionPath);
+    });
+  publicListInFlight.set(relativeCollectionPath, task);
+  return task;
+}
+
+async function findExistingVaultDocCached(
+  assignmentId: string,
+  secrets: string[]
+): Promise<{
+  vaultId: string;
+  vaultDoc: { id: string; data: Record<string, unknown> };
+  secret: string;
+} | null> {
+  for (const candidateSecret of secrets) {
+    const vaultId = await deriveVaultId(candidateSecret, assignmentId);
+    const vaultDoc = await firestoreGetDocCached(
+      `examAnswerVaults/${encodeURIComponent(vaultId)}`
+    );
+    if (vaultDoc) {
+      return { vaultId, vaultDoc, secret: candidateSecret };
+    }
+  }
+  return null;
+}
+
 async function firestoreGetDoc(
   relativePath: string,
   idToken?: string
@@ -433,7 +600,7 @@ async function firestoreGetDoc(
     ? `${FIRESTORE_DOCUMENTS_BASE}/${relativePath}`
     : `${FIRESTORE_DOCUMENTS_BASE}/${relativePath}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
 
-  const res = await fetch(url, {
+  const res = await fetchFirestoreWithRetry(url, {
     method: 'GET',
     headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
   });
@@ -480,7 +647,7 @@ async function firestoreListCollection(
     headers.Authorization = `Bearer ${idToken}`;
   }
 
-  const res = await fetch(url, {
+  const res = await fetchFirestoreWithRetry(url, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -531,7 +698,7 @@ async function firestoreCommit(
     headers.Authorization = `Bearer ${idToken}`;
   }
 
-  const res = await fetch(url, {
+  const res = await fetchFirestoreWithRetry(url, {
     method: 'POST',
     headers,
     body: JSON.stringify({ writes }),
@@ -967,6 +1134,7 @@ export async function handleCreateExamAssignment(
         };
       }
 
+      invalidateExamReadCaches(existingId, cleanRombelId);
       return {
         status: 200,
         body: {
@@ -1321,6 +1489,7 @@ export async function handleUpdateExamAssignment(
       };
     }
 
+    invalidateExamReadCaches(assignmentId);
     return {
       status: 200,
       body: {
@@ -1708,6 +1877,7 @@ export async function handleSyncAllExamAssignments(
 
       const commitRes = await firestoreCommit(writes, teacher.idToken);
       if (commitRes.ok) {
+        invalidateExamReadCaches(assignmentId);
         syncedAssignments.push({
           assignmentId,
           quizTitle: nextQuizTitle,
@@ -1863,6 +2033,7 @@ export async function handleDeleteExamAssignment(
       };
     }
 
+    invalidateExamReadCaches(assignmentId);
     return { status: 200, body: { deleted: true, assignmentId } };
   } catch (err) {
     console.error('Error handleDeleteExamAssignment:', err);
@@ -1926,7 +2097,7 @@ export async function handleStudentEnterExam(
   }
 
   try {
-    const assignmentDoc = await firestoreGetDoc(
+    const assignmentDoc = await firestoreGetDocCached(
       `examAssignments/${encodeURIComponent(assignmentId)}`
     );
 
@@ -1962,7 +2133,7 @@ export async function handleStudentEnterExam(
       };
     }
 
-    const studentDocs = await firestoreListCollection(
+    const studentDocs = await firestoreListCollectionCached(
       `rombels/${encodeURIComponent(rombelId)}/students`
     );
 
@@ -1985,24 +2156,23 @@ export async function handleStudentEnterExam(
     const officialStudentName = String(matchedStudent.data.studentName);
     const singleAttempt = assignmentDoc.data.singleAttempt === true;
 
-    if (singleAttempt) {
-      const alreadyLocked = await hasExistingAttemptLock(
-        assignmentId,
-        matchedStudent.id,
-        candidateSecrets
-      );
-      if (alreadyLocked) {
-        return {
-          status: 409,
-          body: {
-            code: 'ALREADY_SUBMITTED',
-            error: `Akses ditolak: ${officialStudentName} sudah pernah mengerjakan dan mengumpulkan kuis ini (batas 1x pengerjaan).`,
-          },
-        };
-      }
+    const [alreadyLocked, vaultHit] = await Promise.all([
+      singleAttempt
+        ? hasExistingAttemptLock(assignmentId, matchedStudent.id, candidateSecrets)
+        : Promise.resolve(false),
+      findExistingVaultDocCached(assignmentId, candidateSecrets),
+    ]);
+
+    if (alreadyLocked) {
+      return {
+        status: 409,
+        body: {
+          code: 'ALREADY_SUBMITTED',
+          error: `Akses ditolak: ${officialStudentName} sudah pernah mengerjakan dan mengumpulkan kuis ini (batas 1x pengerjaan).`,
+        },
+      };
     }
 
-    const vaultHit = await findExistingVaultDoc(assignmentId, candidateSecrets);
     const vaultDoc = vaultHit?.vaultDoc || null;
     if (!vaultDoc || !Array.isArray(vaultDoc.data.publicQuestions)) {
       return {
@@ -2191,7 +2361,7 @@ export async function handleStudentSubmitExam(
   }
 
   try {
-    const assignmentDoc = await firestoreGetDoc(
+    const assignmentDoc = await firestoreGetDocCached(
       `examAssignments/${encodeURIComponent(assignmentId)}`
     );
     if (!assignmentDoc) {
@@ -2221,9 +2391,14 @@ export async function handleStudentSubmitExam(
     const quizTitle = String(assignmentDoc.data.quizTitle || 'Kuis Kelas');
     const singleAttempt = assignmentDoc.data.singleAttempt === true;
 
-    const studentDoc = await firestoreGetDoc(
-      `rombels/${encodeURIComponent(rombelId)}/students/${encodeURIComponent(studentId)}`
-    );
+    const cachedRoster = await firestoreListCollectionCached(
+      `rombels/${encodeURIComponent(rombelId)}/students`
+    ).catch(() => null);
+    const studentDoc =
+      cachedRoster?.find((s) => s.id === studentId) ||
+      (await firestoreGetDoc(
+        `rombels/${encodeURIComponent(rombelId)}/students/${encodeURIComponent(studentId)}`
+      ));
     if (!studentDoc) {
       return {
         status: 403,
@@ -2266,7 +2441,7 @@ export async function handleStudentSubmitExam(
       }
     }
 
-    const vaultHit = await findExistingVaultDoc(assignmentId, candidateSecrets);
+    const vaultHit = await findExistingVaultDocCached(assignmentId, candidateSecrets);
     const vaultDoc = vaultHit?.vaultDoc || null;
     if (!vaultDoc || !Array.isArray(vaultDoc.data.answers)) {
       return {
@@ -2390,7 +2565,7 @@ export async function handleStudentSubmitExam(
     }
 
     const commitRes = await firestoreCommit(writes);
-    if (commitRes.status === 409) {
+    if (isAlreadyExistsCommitResponse(commitRes.status, commitRes.text)) {
       return {
         status: 409,
         body: {

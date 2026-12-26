@@ -1133,7 +1133,24 @@ export async function flushExpiredMaterialsCleanup(options: {
   return deletedCount;
 }
 
-export async function listRombelsWithStudents(): Promise<Rombel[]> {
+const PUBLIC_LIST_CACHE_TTL_MS = 12_000;
+let rombelsCache: { data: Rombel[]; expiresAt: number } | null = null;
+let rombelsInFlightPromise: Promise<Rombel[]> | null = null;
+let activeAssignmentsCache: { data: ExamAssignmentRecord[]; expiresAt: number } | null = null;
+let activeAssignmentsInFlightPromise: Promise<ExamAssignmentRecord[]> | null = null;
+
+export async function listRombelsWithStudents(options?: {
+  force?: boolean;
+}): Promise<Rombel[]> {
+  const force = Boolean(options?.force);
+  if (!force && rombelsCache && rombelsCache.expiresAt > Date.now()) {
+    return rombelsCache.data;
+  }
+  if (!force && rombelsInFlightPromise) {
+    return rombelsInFlightPromise;
+  }
+
+  const task = (async (): Promise<Rombel[]> => {
   const rombelPath = 'rombels';
   try {
     const q = query(
@@ -1321,12 +1338,23 @@ export async function listRombelsWithStudents(): Promise<Rombel[]> {
     );
 
     pendingExpiredMaterialCleanups = collectedCleanups;
-    return rombels.filter(
+    const filtered = rombels.filter(
       (item): item is NonNullable<typeof item> => item !== null
     );
+    rombelsCache = {
+      data: filtered,
+      expiresAt: Date.now() + PUBLIC_LIST_CACHE_TTL_MS,
+    };
+    return filtered;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, rombelPath);
   }
+  })().finally(() => {
+    rombelsInFlightPromise = null;
+  });
+
+  rombelsInFlightPromise = task;
+  return task;
 }
 
 export async function addRombelMaterialEntry(payload: {
@@ -2138,35 +2166,58 @@ export async function listExamAssignments(
   }
 }
 
-export async function listActiveExamAssignments(): Promise<
-  ExamAssignmentRecord[]
-> {
-  const path = 'examAssignments';
-  try {
-    const q = query(
-      collection(db, path),
-      where('active', '==', true),
-      limit(60)
-    );
-    const snap = await getDocs(q);
-    const nowMs = Date.now();
-    const items = snap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ExamAssignmentRecord, 'id'>),
-      }))
-      .filter((item) => {
-        const ts =
-          getTimestampMillis(item.updatedAt) || getTimestampMillis(item.createdAt);
-        return !isPublishedItemExpired(ts, nowMs);
-      });
-    items.sort(
-      (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
-    );
-    return items;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+export async function listActiveExamAssignments(options?: {
+  force?: boolean;
+}): Promise<ExamAssignmentRecord[]> {
+  const force = Boolean(options?.force);
+  if (
+    !force &&
+    activeAssignmentsCache &&
+    activeAssignmentsCache.expiresAt > Date.now()
+  ) {
+    return activeAssignmentsCache.data;
   }
+  if (!force && activeAssignmentsInFlightPromise) {
+    return activeAssignmentsInFlightPromise;
+  }
+
+  const task = (async (): Promise<ExamAssignmentRecord[]> => {
+    const path = 'examAssignments';
+    try {
+      const q = query(
+        collection(db, path),
+        where('active', '==', true),
+        limit(60)
+      );
+      const snap = await getDocs(q);
+      const nowMs = Date.now();
+      const items = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExamAssignmentRecord, 'id'>),
+        }))
+        .filter((item) => {
+          const ts =
+            getTimestampMillis(item.updatedAt) || getTimestampMillis(item.createdAt);
+          return !isPublishedItemExpired(ts, nowMs);
+        });
+      items.sort(
+        (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+      );
+      activeAssignmentsCache = {
+        data: items,
+        expiresAt: Date.now() + PUBLIC_LIST_CACHE_TTL_MS,
+      };
+      return items;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  })().finally(() => {
+    activeAssignmentsInFlightPromise = null;
+  });
+
+  activeAssignmentsInFlightPromise = task;
+  return task;
 }
 
 export async function listExamSubmissions(

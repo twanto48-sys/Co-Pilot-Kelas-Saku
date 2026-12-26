@@ -84,6 +84,8 @@ service cloud.firestore {
           'displayName',
           'schoolName',
           'schoolClass',
+          'assignedClasses',
+          'kelas_diampu',
           'role',
           'active',
           'addedByUid',
@@ -101,6 +103,8 @@ service cloud.firestore {
         data.schoolClass is string &&
         data.schoolClass.size() >= 2 &&
         data.schoolClass.size() <= 80 &&
+        (!('assignedClasses' in data) || (data.assignedClasses is list && data.assignedClasses.size() <= 12)) &&
+        (!('kelas_diampu' in data) || (data.kelas_diampu is list && data.kelas_diampu.size() <= 12)) &&
         data.role in ['guru', 'guru_pabp', 'guru_pjok', 'inisiator'] &&
         data.active is bool &&
         data.addedByUid is string &&
@@ -111,6 +115,247 @@ service cloud.firestore {
         data.addedByEmail.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isGrade6SchoolClass(raw) {
+      return raw is string &&
+        raw.lower()
+          .replace('sdn\\s*0*6', '')
+          .replace('sd\\s+negeri\\s*0*6', '')
+          .replace('sd\\s+inpres\\s*0*6', '')
+          .replace('sd\\s+swasta\\s*0*6', '')
+          .matches('.*(^|[^0-9a-z])(kelas\\s*6|kelas\\s*vi|kls\\s*6|kls\\s*vi|6\\s*[a-f]?|vi\\s*[- ]?[a-f]?)($|[^0-9a-z]).*');
+    }
+
+    function isGrade6Teacher() {
+      return isInisiator() || (
+        isVerifiedAuth() &&
+        exists(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.active == true &&
+        (
+          isGrade6SchoolClass(get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.schoolClass) ||
+          (
+            'kelas_diampu' in get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data &&
+            get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.kelas_diampu.hasAny([
+              '6', 'Kelas 6', 'kelas 6', 'VI', 'Kelas VI',
+              '6A', '6B', '6C', '6D', '6 A', '6 B', '6 C', '6 D',
+              'Kelas 6A', 'Kelas 6B', 'Kelas 6C', 'Kelas 6 A', 'Kelas 6 B', 'Kelas 6 C',
+              'VI A', 'VI B', 'VI C', 'VI-A', 'VI-B', 'VI-C'
+            ])
+          ) ||
+          (
+            'assignedClasses' in get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data &&
+            get(/databases/$(database)/documents/teacherAccess/$(request.auth.token.email.lower())).data.assignedClasses.hasAny([
+              '6', 'Kelas 6', 'kelas 6', 'VI', 'Kelas VI',
+              '6A', '6B', '6C', '6D', '6 A', '6 B', '6 C', '6 D',
+              'Kelas 6A', 'Kelas 6B', 'Kelas 6C', 'Kelas 6 A', 'Kelas 6 B', 'Kelas 6 C',
+              'VI A', 'VI B', 'VI C', 'VI-A', 'VI-B', 'VI-C'
+            ])
+          )
+        )
+      );
+    }
+
+    function isValidTkaPackage(data, packageId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'ownerName',
+          'schoolName',
+          'judul',
+          'jenis',
+          'durasiMenit',
+          'tanggalAktif',
+          'acakSoal',
+          'tampilkanPembahasan',
+          'status',
+          'pinMode',
+          'classPinHash',
+          'studentPins',
+          'questions',
+          'createdAtMs',
+          'updatedAtMs'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'ownerName',
+          'schoolName',
+          'judul',
+          'jenis',
+          'durasiMenit',
+          'tanggalAktif',
+          'acakSoal',
+          'tampilkanPembahasan',
+          'status',
+          'pinMode',
+          'classPinHash',
+          'studentPins',
+          'questions',
+          'createdAtMs',
+          'updatedAtMs'
+        ]) &&
+        data.id is string &&
+        data.id == packageId &&
+        isValidId(data.id) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.ownerName is string &&
+        data.ownerName.size() >= 1 &&
+        data.ownerName.size() <= 80 &&
+        data.schoolName is string &&
+        data.schoolName.size() <= 100 &&
+        data.judul is string &&
+        data.judul.size() >= 2 &&
+        data.judul.size() <= 140 &&
+        data.jenis in ['simulasi_ujian', 'tka'] &&
+        data.durasiMenit is number &&
+        data.durasiMenit >= 5 &&
+        data.durasiMenit <= 240 &&
+        data.tanggalAktif is string &&
+        data.tanggalAktif.size() <= 30 &&
+        data.acakSoal is bool &&
+        data.tampilkanPembahasan is bool &&
+        data.status in ['draft', 'aktif', 'arsip'] &&
+        data.pinMode in ['class', 'per_student'] &&
+        data.classPinHash is string &&
+        data.classPinHash.size() <= 128 &&
+        data.studentPins is list &&
+        data.studentPins.size() <= 120 &&
+        data.questions is list &&
+        data.questions.size() <= 60 &&
+        data.createdAtMs is number &&
+        data.createdAtMs >= 0 &&
+        data.updatedAtMs is number &&
+        data.updatedAtMs >= 0;
+    }
+
+    function isValidTkaSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'id',
+          'packageId',
+          'packageTitle',
+          'packageType',
+          'ownerUid',
+          'schoolName',
+          'studentName',
+          'totalScore',
+          'maxScore',
+          'percentage',
+          'correctCount',
+          'totalQuestions',
+          'durationSeconds',
+          'status',
+          'subjectBreakdown',
+          'competencyBreakdown',
+          'questionResults',
+          'submittedAtMs'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'packageId',
+          'packageTitle',
+          'packageType',
+          'ownerUid',
+          'schoolName',
+          'studentName',
+          'totalScore',
+          'maxScore',
+          'percentage',
+          'correctCount',
+          'totalQuestions',
+          'durationSeconds',
+          'status',
+          'subjectBreakdown',
+          'competencyBreakdown',
+          'questionResults',
+          'submittedAtMs'
+        ]) &&
+        data.id is string &&
+        data.id == submissionId &&
+        isValidId(data.id) &&
+        data.packageId is string &&
+        isValidId(data.packageId) &&
+        data.packageTitle is string &&
+        data.packageTitle.size() >= 1 &&
+        data.packageTitle.size() <= 140 &&
+        data.packageType in ['simulasi_ujian', 'tka'] &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.schoolName is string &&
+        data.schoolName.size() <= 100 &&
+        data.studentName is string &&
+        data.studentName.size() >= 2 &&
+        data.studentName.size() <= 80 &&
+        data.totalScore is number &&
+        data.totalScore >= 0 &&
+        data.maxScore is number &&
+        data.maxScore >= 1 &&
+        data.maxScore <= 6000 &&
+        data.totalScore <= data.maxScore &&
+        data.percentage is number &&
+        data.percentage >= 0 &&
+        data.percentage <= 100 &&
+        data.correctCount is number &&
+        data.correctCount >= 0 &&
+        data.totalQuestions is number &&
+        data.totalQuestions >= 1 &&
+        data.totalQuestions <= 60 &&
+        data.correctCount <= data.totalQuestions &&
+        data.durationSeconds is number &&
+        data.durationSeconds >= 0 &&
+        data.durationSeconds <= 86400 &&
+        data.status in ['selesai', 'waktu_habis'] &&
+        data.subjectBreakdown is list &&
+        data.subjectBreakdown.size() <= 20 &&
+        data.competencyBreakdown is list &&
+        data.competencyBreakdown.size() <= 60 &&
+        data.questionResults is list &&
+        data.questionResults.size() >= 1 &&
+        data.questionResults.size() <= 60 &&
+        data.submittedAtMs is number &&
+        data.submittedAtMs >= 0;
+    }
+
+    function isValidTkaRosterStudent(data, rosterId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'schoolName',
+          'studentName',
+          'pinHash',
+          'createdAtMs',
+          'updatedAtMs'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'schoolName',
+          'studentName',
+          'pinHash',
+          'createdAtMs',
+          'updatedAtMs'
+        ]) &&
+        data.id is string &&
+        data.id == rosterId &&
+        isValidId(data.id) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.schoolName is string &&
+        data.schoolName.size() <= 100 &&
+        data.studentName is string &&
+        data.studentName.size() >= 2 &&
+        data.studentName.size() <= 80 &&
+        data.pinHash is string &&
+        data.pinHash.size() >= 16 &&
+        data.pinHash.size() <= 128 &&
+        data.createdAtMs is number &&
+        data.createdAtMs >= 0 &&
+        data.updatedAtMs is number &&
+        data.updatedAtMs >= 0;
     }
 
     function isValidClassMaterial(data) {
@@ -893,6 +1138,8 @@ service cloud.firestore {
           'displayName',
           'schoolName',
           'schoolClass',
+          'assignedClasses',
+          'kelas_diampu',
           'role',
           'active',
           'updatedAt'
@@ -1402,6 +1649,79 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isInisiator();
       allow delete: if false;
+    }
+
+    // Paket Simulasi Ujian & TKA Khusus Kelas 6 (PIN disimpan dalam hash SHA-256)
+    match /simulasiTkaPackages/{packageId} {
+      allow get: if isValidId(packageId) && (
+        isGrade6Teacher() ||
+        existing().status == 'aktif'
+      );
+      allow list: if isGrade6Teacher() || resource.data.status == 'aktif';
+      allow create: if isVerifiedAuth() &&
+        isValidId(packageId) &&
+        isGrade6Teacher() &&
+        isValidTkaPackage(incoming(), packageId) &&
+        incoming().ownerUid == request.auth.uid;
+      allow update: if isVerifiedAuth() &&
+        isValidId(packageId) &&
+        isGrade6Teacher() &&
+        isValidTkaPackage(incoming(), packageId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        (isInisiator() || existing().ownerUid == request.auth.uid);
+      allow delete: if isVerifiedAuth() &&
+        isValidId(packageId) &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
+    }
+
+    // Hasil Pengerjaan Simulasi Ujian & TKA Kelas 6 (hanya dibaca guru Kelas 6 pemilik / Inisiator)
+    match /simulasiTkaSubmissions/{submissionId} {
+      allow get: if isVerifiedAuth() &&
+        isValidId(submissionId) &&
+        isGrade6Teacher() &&
+        (isInisiator() || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedAuth() &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(submissionId) &&
+        isValidTkaSubmission(incoming(), submissionId) &&
+        exists(/databases/$(database)/documents/simulasiTkaPackages/$(incoming().packageId)) &&
+        get(/databases/$(database)/documents/simulasiTkaPackages/$(incoming().packageId)).data.status == 'aktif' &&
+        get(/databases/$(database)/documents/simulasiTkaPackages/$(incoming().packageId)).data.ownerUid == incoming().ownerUid;
+      allow update: if false;
+      allow delete: if isVerifiedAuth() &&
+        isValidId(submissionId) &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
+    }
+
+    // Daftar Peserta & Hash PIN Mandiri Khusus Simulasi & TKA Kelas 6 (terpisah dari masterStudents)
+    match /simulasiTkaRoster/{rosterId} {
+      allow get: if isVerifiedAuth() &&
+        isValidId(rosterId) &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedAuth() &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedAuth() &&
+        isValidId(rosterId) &&
+        isGrade6Teacher() &&
+        isValidTkaRosterStudent(incoming(), rosterId) &&
+        incoming().ownerUid == request.auth.uid;
+      allow update: if isVerifiedAuth() &&
+        isValidId(rosterId) &&
+        isGrade6Teacher() &&
+        isValidTkaRosterStudent(incoming(), rosterId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        (isInisiator() || existing().ownerUid == request.auth.uid);
+      allow delete: if isVerifiedAuth() &&
+        isValidId(rosterId) &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
     }
   }
 }

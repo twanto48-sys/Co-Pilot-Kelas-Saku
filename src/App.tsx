@@ -202,14 +202,15 @@ export default function App() {
         null
       : activeSelectedRombelMaterials[0] || null;
 
-  const refreshRombels = async () => {
-    if (rombelsInFlightRef.current) {
+  const refreshRombels = async (options?: { force?: boolean }) => {
+    const force = Boolean(options?.force);
+    if (!force && rombelsInFlightRef.current) {
       return rombelsInFlightRef.current;
     }
     const task = (async () => {
       setIsLoadingRombels(true);
       try {
-        const loaded = await listRombelsWithStudents();
+        const loaded = await listRombelsWithStudents({ force });
         rombelsCountRef.current = loaded.length;
         setFirestoreRombels(loaded);
 
@@ -697,6 +698,10 @@ export default function App() {
                         )}
                       </span>
                     </p>
+                  ) : studentTab === 'simulasi_tka' ? (
+                    <p className="mt-1 sm:mt-1.5 max-w-md text-[11px] sm:text-sm font-medium leading-snug sm:leading-relaxed text-[#334155]">
+                      Simulasi Ujian Sekolah &amp; Tes Kemampuan Akademik (TKA) khusus Kelas 6 menggunakan Nama Lengkap dan PIN.
+                    </p>
                   ) : studentTab === 'terdahulu' ? (
                     <p className="mt-1 sm:mt-1.5 max-w-md text-[11px] sm:text-sm font-medium leading-snug sm:leading-relaxed text-[#334155]">
                       Arsip materi kelas selama 1 hari setelah melewati 2 hari di Materi Hari Ini, lalu terhapus otomatis.
@@ -905,7 +910,7 @@ export default function App() {
                     teacherRecord={teacherRecord}
                     rombels={firestoreRombels}
                     isLoadingRombels={isLoadingRombels}
-                    onRefreshRombels={refreshRombels}
+                    onRefreshRombels={() => refreshRombels({ force: true })}
                     onUpdateRombelsLocal={setFirestoreRombels}
                   />
                 </Suspense>
@@ -998,7 +1003,7 @@ export default function App() {
               isInisiator={isInisiator}
               defaultMateri={materi}
               onRefreshRole={() => syncRoleAndWorkspace(auth.currentUser)}
-              onRombelsChanged={refreshRombels}
+              onRombelsChanged={() => refreshRombels({ force: true })}
             />
           )}
         </Suspense>

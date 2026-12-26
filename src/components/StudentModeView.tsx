@@ -39,6 +39,7 @@ import type {
 import { filterAssignmentsForMaterial } from '../utils/quizMaterialMatch';
 import { APP_LOGO_SRC } from './PWAInstallButton';
 import { StudentExamView } from './student/StudentExamView';
+import { StudentSimulasiTkaView } from './student/StudentSimulasiTkaView';
 
 interface StudentModeViewProps {
   materi: MateriGuru;
@@ -90,6 +91,7 @@ export function StudentModeView({
   onSendQuestionToTeacher,
 }: StudentModeViewProps) {
   const [internalTab, setInternalTab] = useState<StudentPortalTab>('hari_ini');
+  const [isTkaExamActive, setIsTkaExamActive] = useState(false);
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (next: StudentPortalTab) => {
     setInternalTab(next);
@@ -172,10 +174,12 @@ export function StudentModeView({
     }
   };
 
-  const refreshExamAssignments = async () => {
+  const refreshExamAssignments = async (options?: { force?: boolean }) => {
     setIsLoadingAssignments(true);
     try {
-      const items = await listActiveExamAssignments();
+      const items = await listActiveExamAssignments({
+        force: Boolean(options?.force),
+      });
       setActiveAssignments(items);
     } catch {
       // Abaikan kegagalan background agar sesi belajar materi tetap berjalan
@@ -510,62 +514,110 @@ export function StudentModeView({
   const isFocusLocked =
     isInActiveStudySession && !(hasFinishedReading && hasCompletedAllQuizzes);
 
-  const studentTabSwitcher = (
-    <div
-      role="tablist"
-      aria-label="Pilihan periode materi siswa"
-      className="mx-auto mb-4 grid w-full max-w-3xl grid-cols-2 gap-1.5 rounded-2xl border border-[#BAE6FD] bg-white/95 p-1.5 shadow-[0_8px_22px_-12px_rgba(14,116,144,0.28)]"
-    >
+  const isAnyFocusLocked = isFocusLocked || isTkaExamActive;
+
+  const tkaShortcutBanner = (
+    <div className="mx-auto mb-3 max-w-3xl">
       <button
         type="button"
-        role="tab"
-        aria-selected={activeTab === 'hari_ini'}
         onClick={() => {
           if (isFocusLocked) {
             showFocusBlockedNotice();
             return;
           }
-          setActiveTab('hari_ini');
+          setActiveTab('simulasi_tka');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        className={`flex min-w-0 min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-          isFocusLocked && activeTab !== 'hari_ini' ? 'opacity-50' : ''
-        } ${
-          activeTab === 'hari_ini'
-            ? 'bg-gradient-to-r from-[#2563EB] via-[#0284C7] to-[#0D9488] text-white shadow-[0_6px_14px_-4px_rgba(2,132,199,0.5)]'
-            : 'text-[#334155] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]'
+        className={`group flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#C7D2FE] bg-[linear-gradient(100deg,#EEF2FF_0%,#F5F3FF_55%,#EFF6FF_100%)] p-3 sm:px-5 sm:py-3.5 text-left shadow-[0_8px_22px_-14px_rgba(79,70,229,0.4)] hover:border-[#6366F1] transition-all cursor-pointer ${
+          isFocusLocked ? 'opacity-55' : ''
         }`}
       >
-        <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="truncate">Materi Hari Ini</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={activeTab === 'terdahulu'}
-        onClick={() => {
-          if (isFocusLocked) {
-            showFocusBlockedNotice();
-            return;
-          }
-          setActiveTab('terdahulu');
-        }}
-        className={`flex min-w-0 min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-          isFocusLocked && activeTab !== 'terdahulu' ? 'opacity-50' : ''
-        } ${
-          activeTab === 'terdahulu'
-            ? 'bg-gradient-to-r from-[#F59E0B] via-[#F97316] to-[#EA580C] text-white shadow-[0_6px_14px_-4px_rgba(234,88,12,0.48)]'
-            : 'text-[#334155] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
-        }`}
-      >
-        <History className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="truncate">Materi Terdahulu</span>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white shadow-sm">
+            <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-display text-xs sm:text-base font-extrabold text-[#1E1B4B] leading-tight">
+                Simulasi Ujian &amp; TKA
+              </span>
+              <span className="rounded-md bg-[#4F46E5] px-1.5 py-0.5 text-[9.5px] sm:text-[10px] font-extrabold text-white leading-none">
+                Kelas 6
+              </span>
+            </div>
+            <p className="mt-0.5 text-[10.5px] sm:text-xs text-[#475569] leading-snug">
+              Pintasan latihan Ujian Sekolah &amp; TKA (Literasi, Numerasi, Penalaran) dengan Nama Lengkap &amp; PIN.
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#4F46E5] text-white shadow-sm transition-transform group-hover:translate-x-0.5">
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </span>
       </button>
     </div>
   );
 
+  const studentTabSwitcher = (
+    <>
+      {!isFocusLocked && tkaShortcutBanner}
+      <div
+        role="tablist"
+        aria-label="Pilihan periode materi siswa"
+        className="mx-auto mb-4 grid w-full max-w-3xl grid-cols-2 gap-1.5 rounded-2xl border border-[#BAE6FD] bg-white/95 p-1.5 shadow-[0_8px_22px_-12px_rgba(14,116,144,0.28)]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'hari_ini'}
+          onClick={() => {
+            if (isAnyFocusLocked && activeTab !== 'hari_ini') {
+              showFocusBlockedNotice();
+              return;
+            }
+            setIsTkaExamActive(false);
+            setActiveTab('hari_ini');
+          }}
+          className={`flex min-w-0 min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold leading-tight transition-all cursor-pointer ${
+            isAnyFocusLocked && activeTab !== 'hari_ini' ? 'opacity-50' : ''
+          } ${
+            activeTab === 'hari_ini'
+              ? 'bg-gradient-to-r from-[#2563EB] via-[#0284C7] to-[#0D9488] text-white shadow-[0_6px_14px_-4px_rgba(2,132,199,0.5)]'
+              : 'text-[#334155] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]'
+          }`}
+        >
+          <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">Materi Hari Ini</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'terdahulu'}
+          onClick={() => {
+            if (isAnyFocusLocked && activeTab !== 'terdahulu') {
+              showFocusBlockedNotice();
+              return;
+            }
+            setIsTkaExamActive(false);
+            setActiveTab('terdahulu');
+          }}
+          className={`flex min-w-0 min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold leading-tight transition-all cursor-pointer ${
+            isAnyFocusLocked && activeTab !== 'terdahulu' ? 'opacity-50' : ''
+          } ${
+            activeTab === 'terdahulu'
+              ? 'bg-gradient-to-r from-[#F59E0B] via-[#F97316] to-[#EA580C] text-white shadow-[0_6px_14px_-4px_rgba(234,88,12,0.48)]'
+              : 'text-[#334155] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
+          }`}
+        >
+          <History className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">Materi Terdahulu</span>
+        </button>
+      </div>
+    </>
+  );
+
   useEffect(() => {
-    onFocusLockChange?.(isFocusLocked);
-  }, [isFocusLocked, onFocusLockChange]);
+    onFocusLockChange?.(isAnyFocusLocked);
+  }, [isAnyFocusLocked, onFocusLockChange]);
 
   useEffect(() => {
     return () => {
@@ -649,6 +701,37 @@ export function StudentModeView({
   }, [isFocusLocked]);
 
   // Gerbang pilih kelas (rombel) & konfirmasi nama siswa untuk Materi Hari Ini atau Materi Terdahulu
+  if (activeTab === 'simulasi_tka') {
+    return (
+      <div className="space-y-3">
+        {!isTkaExamActive && (
+          <div className="mx-auto max-w-3xl">
+            <button
+              type="button"
+              onClick={() => {
+                setIsTkaExamActive(false);
+                setActiveTab('hari_ini');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#BAE6FD] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] hover:border-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Kembali ke Materi Hari Ini &amp; Terdahulu</span>
+            </button>
+          </div>
+        )}
+        <StudentSimulasiTkaView
+          onBackToHome={() => {
+            setIsTkaExamActive(false);
+            setActiveTab('hari_ini');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onActiveExamChange={setIsTkaExamActive}
+        />
+      </div>
+    );
+  }
+
   if (
     !isInActiveStudySession ||
     !selectedRombel ||
@@ -1745,7 +1828,7 @@ export function StudentModeView({
           verifiedStudentName={confirmedStudentName}
           completedAssignmentIds={completedAssignmentIds}
           isLoadingLockedAssignments={isLoadingAssignments}
-          onRefreshLockedAssignments={refreshExamAssignments}
+          onRefreshLockedAssignments={() => refreshExamAssignments({ force: true })}
           onBackToMateri={() => setInClassView('materi')}
           onQuizCompleted={(assignmentId) => {
             setCompletedAssignmentIds((prev) =>

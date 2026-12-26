@@ -4,6 +4,7 @@ import {
   handleMisconceptionAnalysis,
   handleQuizGeneration,
   handleStudentChat,
+  handleTkaQuestionGeneration,
   resolveWorkerEnv,
 } from '../backend/geminiKelasSaku.ts';
 import {
@@ -162,6 +163,14 @@ export default {
 
         if (pathname === '/api/guru/kuis') {
           const result = await handleQuizGeneration(
+            parsedBody.data,
+            resolvedEnv
+          );
+          return jsonResponse(result.status, result.body);
+        }
+
+        if (pathname === '/api/guru/tka/generate') {
+          const result = await handleTkaQuestionGeneration(
             parsedBody.data,
             resolvedEnv
           );

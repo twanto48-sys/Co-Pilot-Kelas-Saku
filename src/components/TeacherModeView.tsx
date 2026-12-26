@@ -15,6 +15,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ClipboardCheck,
   Eraser,
   Lightbulb,
   ListChecks,
@@ -87,6 +88,8 @@ import {
 } from './teacher/MasterStudentManager';
 import { RombelMasterStudentPicker } from './teacher/RombelMasterStudentPicker';
 import { QuizTokenManager } from './teacher/QuizTokenManager';
+import { TeacherSimulasiTkaPanel } from './teacher/TeacherSimulasiTkaPanel';
+import { canTeacherManageTka } from '../utils/tkaAccess';
 
 interface TeacherModeViewProps {
   materi: MateriGuru;
@@ -142,6 +145,14 @@ export function TeacherModeView({
   const assignedClassName =
     teacherRecord?.schoolClass?.trim() || activeTeacherClass?.trim() || '';
   const assignedSchoolName = teacherRecord?.schoolName?.trim() || '';
+  const canManageTkaGrade6 = canTeacherManageTka(teacherRecord, isInisiator);
+
+  // Blokir akses rute/tab Kelola Simulasi & TKA untuk guru selain Kelas 6 & Inisiator
+  useEffect(() => {
+    if (activeTab === 'simulasi_tka' && !canManageTkaGrade6) {
+      setActiveTab('materi');
+    }
+  }, [activeTab, canManageTkaGrade6]);
 
   const sameSchoolIfBothSet = (a?: string, b?: string) => {
     const cleanA = (a || '').trim().toLowerCase();
@@ -1400,6 +1411,17 @@ export function TeacherModeView({
   };
 
   const handleSelectMenu = (nextTab: GuruStudioTab) => {
+    if (nextTab === 'simulasi_tka') {
+      if (!canManageTkaGrade6) {
+        setStepError('Menu 6. UN-TKA hanya tersedia untuk akun guru Kelas 6 terdaftar.');
+        return;
+      }
+      setMasterGateNotice(null);
+      setStepError(null);
+      setActiveTab('simulasi_tka');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (isMasterStudentsRequiredBlocked) {
       setMasterGateNotice(
         'Menu Input Siswa wajib diisi minimal 1 nama siswa terlebih dahulu sebelum melanjutkan ke Sumber Materi dan menu berikutnya.'
@@ -1543,6 +1565,15 @@ export function TeacherModeView({
           title: '4. Miskonsepsi Pertanyaan Siswa',
           subtitle: 'Daftar pertanyaan siswa dari materi terbit untuk dibahas bersama di kelas',
         }
+      : activeTab === 'simulasi_tka'
+      ? {
+          border: 'border-[#A5B4FC]',
+          header: 'bg-gradient-to-r from-[#4338CA] to-[#6D28D9]',
+          bodyTint: 'bg-[#EEF2FF]/35',
+          summaryAccent: 'text-[#4338CA]',
+          title: '6. UN-TKA',
+          subtitle: 'Ruang mandiri Simulasi Ujian Sekolah & TKA Kelas 6 (peserta, PIN, soal, AI JSON, dan rekap)',
+        }
       : {
           border: 'border-[#94A3B8]',
           header: 'bg-gradient-to-r from-[#1E293B] to-[#334155]',
@@ -1571,6 +1602,7 @@ export function TeacherModeView({
             </div>
           )}
 
+          {activeTab !== 'simulasi_tka' && (
           <div ref={masterSectionRef} className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <MasterStudentToggleButton
@@ -1607,6 +1639,7 @@ export function TeacherModeView({
               onStudentsChange={setMasterStudents}
             />
           </div>
+          )}
         </div>
 
         <nav
@@ -1616,7 +1649,9 @@ export function TeacherModeView({
           <div
             role="tablist"
             aria-label="Urutan Menu Portal Guru SD"
-            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5 sm:gap-2"
+            className={`grid grid-cols-2 gap-1.5 sm:grid-cols-3 ${
+              canManageTkaGrade6 ? 'md:grid-cols-6' : 'md:grid-cols-5'
+            } sm:gap-2`}
           >
             <button
               type="button"
@@ -1817,12 +1852,51 @@ export function TeacherModeView({
                 </span>
               </span>
             </button>
+
+            {canManageTkaGrade6 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'simulasi_tka'}
+                onClick={() => handleSelectMenu('simulasi_tka')}
+                className={`col-span-2 sm:col-span-1 flex min-w-0 min-h-[48px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                  activeTab === 'simulasi_tka'
+                    ? 'border-[#4338CA] bg-gradient-to-r from-[#4338CA] to-[#6D28D9] text-white shadow-xs'
+                    : 'border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3] hover:bg-[#E0E7FF]'
+                }`}
+              >
+                <span
+                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
+                    activeTab === 'simulasi_tka'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[#C7D2FE] text-[#3730A3]'
+                  }`}
+                >
+                  6
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1 text-xs sm:text-[13px] font-bold leading-tight truncate">
+                    <ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">UN-TKA</span>
+                  </span>
+                  <span
+                    className={`block text-[10px] leading-tight truncate ${
+                      activeTab === 'simulasi_tka'
+                        ? 'text-[#E0E7FF]'
+                        : 'text-[#4338CA]'
+                    }`}
+                  >
+                    Khusus Kelas 6
+                  </span>
+                </span>
+              </button>
+            )}
           </div>
         </nav>
       </div>
 
       {/* Pengunci Alur: Wajib isi minimal 1 siswa di Input Siswa sebelum masuk ke menu 1–5 */}
-      {isMasterStudentsRequiredBlocked && (
+      {isMasterStudentsRequiredBlocked && activeTab !== 'simulasi_tka' && (
         <section
           role="alert"
           aria-label="Input Siswa wajib diisi"
@@ -2385,7 +2459,8 @@ export function TeacherModeView({
       )}
 
       {/* Menu 2, 3, 4, & 5: Buat Kelas (Teal), Buat Kuis (Indigo), Miskonsepsi (Amber), Arsip (Slate) */}
-      {!isMasterStudentsRequiredBlocked && activeTab !== 'materi' && (
+      {((!isMasterStudentsRequiredBlocked && activeTab !== 'materi') ||
+        (activeTab === 'simulasi_tka' && canManageTkaGrade6)) && (
         <section
           aria-label={studioTheme.title}
           className={`min-w-0 overflow-hidden rounded-2xl border bg-white shadow-xs flex flex-col ${studioTheme.border}`}
@@ -2405,12 +2480,17 @@ export function TeacherModeView({
                 className="inline-flex min-h-[40px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/25 cursor-pointer transition-colors"
               >
                 <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Kembali ke Sumber Materi</span>
+                <span>
+                  {activeTab === 'simulasi_tka'
+                    ? 'Kembali ke Menu 1–5'
+                    : 'Kembali ke Sumber Materi'}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* Ringkasan Materi Aktif + Navigasi Cepat Antar Langkah untuk HP */}
+          {/* Ringkasan Materi Aktif + Navigasi Cepat Antar Langkah (Hanya Menu 2–5, disembunyikan di Ruang Mandiri Simulasi & TKA) */}
+          {activeTab !== 'simulasi_tka' && (
           <div className="flex flex-col gap-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-wide text-[#475569]">
@@ -2484,6 +2564,7 @@ export function TeacherModeView({
               )}
             </div>
           </div>
+          )}
 
           <div className={studioTheme.bodyTint}>
 
@@ -3997,6 +4078,19 @@ export function TeacherModeView({
             }}
             onGoToCreateQuiz={() => handleSelectMenu('kuis')}
           />
+        )}
+
+        {/* Tab 6: Kelola Simulasi & TKA (Hanya Guru Kelas 6 Terdaftar & Inisiator) */}
+        {activeTab === 'simulasi_tka' && canManageTkaGrade6 && (
+          <div className="p-3.5 sm:p-5">
+            <TeacherSimulasiTkaPanel
+              activeUserUid={activeUserUid}
+              activeTeacherName={activeTeacherName}
+              assignedSchoolName={assignedSchoolName}
+              isInisiator={isInisiator}
+              teacherRecord={teacherRecord}
+            />
+          </div>
         )}
           </div>
         </section>

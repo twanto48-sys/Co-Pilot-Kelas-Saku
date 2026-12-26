@@ -1,8 +1,14 @@
 export type AppMode = 'siswa' | 'guru';
 
-export type StudentPortalTab = 'hari_ini' | 'terdahulu';
+export type StudentPortalTab = 'hari_ini' | 'terdahulu' | 'simulasi_tka';
 
-export type GuruStudioTab = 'materi' | 'rombel' | 'kuis' | 'arsip' | 'miskonsepsi';
+export type GuruStudioTab =
+  | 'materi'
+  | 'rombel'
+  | 'kuis'
+  | 'arsip'
+  | 'miskonsepsi'
+  | 'simulasi_tka';
 
 export type TeacherRole = 'guru' | 'guru_pabp' | 'guru_pjok' | 'inisiator';
 
@@ -48,6 +54,8 @@ export interface TeacherAccessRecord {
   displayName: string;
   schoolName?: string;
   schoolClass: string;
+  assignedClasses?: string[];
+  kelas_diampu?: string[];
   role: TeacherRole;
   active: boolean;
   addedByUid: string;
@@ -313,3 +321,126 @@ export interface InitiatorProfileInfo {
   updatedByName?: string;
   updatedAt?: unknown;
 }
+
+// =========================================================
+// Simulasi Ujian & Tes Kemampuan Akademik (TKA) Khusus Kelas 6
+// =========================================================
+
+export type TkaPackageType = 'simulasi_ujian' | 'tka';
+export type TkaPackageStatus = 'draft' | 'aktif' | 'arsip';
+export type TkaPinMode = 'class' | 'per_student';
+export type TkaQuestionType =
+  | 'pg'
+  | 'pg_kompleks'
+  | 'benar_salah'
+  | 'isian_singkat';
+
+export interface TkaQuestion {
+  id: string;
+  mapel: string;
+  kompetensi: string;
+  stimulus: string;
+  pertanyaan: string;
+  tipe: TkaQuestionType;
+  opsi: string[];
+  /** PG: 'A'..'D' atau teks opsi; PG Kompleks: 'A,C'; Benar/Salah: 'Benar'|'Salah'; Isian: teks (dipisah '|' untuk sinonim) */
+  kunci: string;
+  bobot: number;
+  pembahasan: string;
+  tingkatKesulitan?: QuizDifficulty;
+}
+
+export interface TkaStudentPinEntry {
+  studentName: string;
+  pin: string; // Hanya dipakai untuk pengelolaan guru; di Firestore publik disimpan hash
+  pinHash?: string;
+}
+
+export interface TkaRosterStudent {
+  id: string;
+  ownerUid: string;
+  schoolName?: string;
+  studentName: string;
+  pin: string; // Hanya disimpan lokal di perangkat guru; Firestore menyimpan pinHash
+  pinHash?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface TkaPackage {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  schoolName?: string;
+  judul: string;
+  jenis: TkaPackageType;
+  durasiMenit: number;
+  tanggalAktif: string; // Format YYYY-MM-DD
+  acakSoal: boolean;
+  tampilkanPembahasan: boolean;
+  status: TkaPackageStatus;
+  pinMode: TkaPinMode;
+  classPin?: string; // Tersimpan di perangkat guru / lokal untuk memudahkan pengelolaan
+  classPinHash: string;
+  studentPins: TkaStudentPinEntry[];
+  questions: TkaQuestion[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface TkaQuestionScoreDetail {
+  questionId: string;
+  mapel: string;
+  kompetensi: string;
+  pertanyaan: string;
+  tipe: TkaQuestionType;
+  userAnswer: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  earnedScore: number;
+  maxScore: number;
+  pembahasan: string;
+}
+
+export interface TkaSubjectBreakdown {
+  key: string;
+  label: string;
+  correctCount: number;
+  totalQuestions: number;
+  earnedScore: number;
+  maxScore: number;
+  percentage: number;
+}
+
+export interface TkaSubmission {
+  id: string;
+  packageId: string;
+  packageTitle: string;
+  packageType: TkaPackageType;
+  ownerUid: string;
+  schoolName?: string;
+  studentName: string;
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  status: 'selesai' | 'waktu_habis';
+  subjectBreakdown: TkaSubjectBreakdown[];
+  competencyBreakdown: TkaSubjectBreakdown[];
+  questionResults: TkaQuestionScoreDetail[];
+  submittedAtMs: number;
+}
+
+export interface TkaExamDraft {
+  packageId: string;
+  studentName: string;
+  startTimeMs: number;
+  endTimeMs: number;
+  questionOrder: string[];
+  answers: Record<string, string>;
+  flaggedIds: string[];
+  updatedAtMs: number;
+}
+
