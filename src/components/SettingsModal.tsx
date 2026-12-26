@@ -261,7 +261,7 @@ export function SettingsModal({
       await onRefreshRole();
     } catch {
       setStatusError(
-        'Gagal masuk dengan akun Google. Pastikan pop-up tidak diblokir browser.'
+        'Gagal masuk dengan akun Google. Pastikan jendela pop-up tidak diblokir browser.'
       );
     } finally {
       setAuthBusy(false);

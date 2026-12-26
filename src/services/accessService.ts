@@ -13,7 +13,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   auth,
   db,
@@ -186,14 +191,13 @@ async function retryOnOffline<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 export async function signInWithGoogle(selectAccount = false): Promise<User> {
-  const provider = selectAccount
-    ? (() => {
-        const p = new GoogleAuthProvider();
-        p.setCustomParameters({ prompt: 'select_account' });
-        return p;
-      })()
-    : googleProvider;
-  const result = await signInWithPopup(auth, provider);
+  if (selectAccount) {
+    const switchProvider = new GoogleAuthProvider();
+    switchProvider.setCustomParameters({ prompt: 'select_account' });
+    const result = await signInWithPopup(auth, switchProvider);
+    return result.user;
+  }
+  const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
 
