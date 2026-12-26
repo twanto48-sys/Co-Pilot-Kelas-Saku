@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Eye,
+  EyeOff,
   Flag,
   GraduationCap,
   KeyRound,
@@ -19,7 +21,6 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   UserCheck,
   XCircle,
 } from 'lucide-react';
@@ -77,6 +78,7 @@ export function StudentSimulasiTkaView({
   // Gerbang Akses Siswa
   const [nameInput, setNameInput] = useState('');
   const [pinInput, setPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [verifiedName, setVerifiedName] = useState('');
   const [accessiblePackages, setAccessiblePackages] = useState<TkaPackage[]>([]);
   const [completedPackageIds, setCompletedPackageIds] = useState<Set<string>>(
@@ -1368,21 +1370,6 @@ export function StudentSimulasiTkaView({
         </div>
 
         <form onSubmit={handleGateSubmit} className="p-4 sm:p-6 space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-[11px]">
-            <div className="flex items-center gap-2 rounded-xl border border-[#DCEBF7] bg-[#F8FBFF] px-3 py-2 text-[#1E3A5F]">
-              <Clock className="h-4 w-4 shrink-0 text-[#0284C7]" aria-hidden="true" />
-              <span>Timer tetap berjalan aman</span>
-            </div>
-            <div className="flex items-center gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/60 px-3 py-2 text-[#312E81]">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
-              <span>Jawaban auto-save otomatis</span>
-            </div>
-            <div className="flex items-center gap-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2 text-[#0F766E]">
-              <Sparkles className="h-4 w-4 shrink-0 text-[#0D9488]" aria-hidden="true" />
-              <span>Skor per mapel &amp; kompetensi</span>
-            </div>
-          </div>
-
           <div className="space-y-3">
             <div>
               <label
@@ -1419,7 +1406,7 @@ export function StudentSimulasiTkaView({
                 />
                 <input
                   id="tka-student-pin"
-                  type="password"
+                  type={showPin ? 'text' : 'password'}
                   inputMode="numeric"
                   maxLength={6}
                   autoComplete="one-time-code"
@@ -1430,8 +1417,21 @@ export function StudentSimulasiTkaView({
                     if (gateError) setGateError(null);
                   }}
                   placeholder="Masukkan 4–6 digit PIN"
-                  className="w-full min-h-[48px] rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] pl-10 pr-3.5 py-2 text-sm tracking-widest text-[#0F2942] focus:border-[#4F46E5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20"
+                  className="w-full min-h-[48px] rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] pl-10 pr-12 py-2 text-sm tracking-widest text-[#0F2942] focus:border-[#4F46E5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((v) => !v)}
+                  aria-label={showPin ? 'Sembunyikan PIN' : 'Lihat PIN'}
+                  title={showPin ? 'Sembunyikan PIN' : 'Lihat PIN'}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#E2E8F0]/70 hover:text-[#0F2942] cursor-pointer"
+                >
+                  {showPin ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
               </div>
             </div>
           </div>
