@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -17,6 +18,7 @@ import type {
   TkaSubmission,
 } from '../types/kelasSaku';
 import {
+  buildTkaSubmissionId,
   hashTkaPin,
   normalizeTkaStudentName,
   verifyStudentPinForPackage,
@@ -26,6 +28,7 @@ const LOCAL_PACKAGES_KEY = 'ks_tka_packages_v1';
 const LOCAL_SUBMISSIONS_KEY = 'ks_tka_submissions_v1';
 const LOCAL_ROSTER_KEY = 'ks_tka_roster_v1';
 const LOCAL_DRAFT_PREFIX = 'ks_tka_draft_v1:';
+const LOCAL_COMPLETED_KEY = 'ks_tka_completed_v1';
 const LOCAL_TEACHER_PINS_KEY = 'ks_tka_teacher_pins_v1';
 const LOCAL_TEACHER_ROSTER_PINS_KEY = 'ks_tka_teacher_roster_pins_v1';
 const TKA_CACHE_TTL_MS = 15_000;
@@ -334,9 +337,69 @@ export async function deleteTkaPackage(packageId: string): Promise<void> {
   }
 }
 
+function readCompletedMapLocal(): Record<string, { submissionId: string; completedAtMs: number }> {
+  return readJsonLocal(LOCAL_COMPLETED_KEY, {});
+}
+
+function writeCompletedLocal(lockId: string, submissionId: string, completedAtMs: number): void {
+  const map = readCompletedMapLocal();
+  map[lockId] = { submissionId, completedAtMs };
+  writeJsonLocal(LOCAL_COMPLETED_KEY, map);
+}
+
+function removeCompletedLocalBySubmissionIds(submissionIds: Set<string>): void {
+  const map = readCompletedMapLocal();
+  let changed = false;
+  for (const [key, val] of Object.entries(map)) {
+    if (submissionIds.has(key) || (val && submissionIds.has(val.submissionId))) {
+      delete map[key];
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeJsonLocal(LOCAL_COMPLETED_KEY, map);
+  }
+}
+
+function hasLocalLegacySubmission(packageId: string, studentName: string): boolean {
+  const cleanName = normalizeTkaStudentName(studentName).toLowerCase();
+  return getLocalSubmissions().some(
+    (s) =>
+      s.packageId === packageId &&
+      normalizeTkaStudentName(s.studentName).toLowerCase() === cleanName
+  );
+}
+
+/**
+ * Mengecek apakah siswa sudah pernah menyelesaikan paket (batas 1× pengerjaan).
+ * Memeriksa cache lokal, riwayat lokal, serta kunci privat tanpa PII di Firestore.
+ */
+export async function hasStudentCompletedTkaPackage(
+  packageId: string,
+  studentName: string
+): Promise<boolean> {
+  const lockId = await buildTkaSubmissionId(packageId, studentName);
+  const completedMap = readCompletedMapLocal();
+  if (completedMap[lockId]) return true;
+  if (hasLocalLegacySubmission(packageId, studentName)) return true;
+
+  try {
+    const snap = await getDoc(doc(db, 'simulasiTkaLocks', lockId));
+    if (snap.exists()) {
+      const data = snap.data() as { completedAtMs?: number };
+      writeCompletedLocal(lockId, lockId, data.completedAtMs || Date.now());
+      return true;
+    }
+  } catch {
+    // Jika offline, tetap mengandalkan pemeriksaan lokal di atas
+  }
+  return false;
+}
+
 /**
  * Validasi gerbang siswa: mengembalikan daftar paket aktif yang cocok
- * dengan kombinasi Nama Lengkap + PIN (4–6 digit).
+ * dengan kombinasi Nama Lengkap + PIN (4–6 digit) beserta daftar paket yang
+ * sudah pernah dikerjakan siswa (batas 1 kali pengerjaan).
  */
 export async function verifyStudentTkaAccess(
   studentName: string,
@@ -344,11 +407,13 @@ export async function verifyStudentTkaAccess(
 ): Promise<{
   cleanName: string;
   matchedPackages: TkaPackage[];
+  completedPackageIds: string[];
   totalActivePackages: number;
 }> {
   const cleanName = normalizeTkaStudentName(studentName);
   const allActive = await listActiveTkaPackages({ force: true });
   const matchedPackages: TkaPackage[] = [];
+  const completedPackageIds: string[] = [];
 
   for (const pkg of allActive) {
     const ok = await verifyStudentPinForPackage(pkg, cleanName, pin);
@@ -357,50 +422,98 @@ export async function verifyStudentTkaAccess(
     }
   }
 
+  const completionChecks = await Promise.all(
+    matchedPackages.map(async (pkg) => ({
+      id: pkg.id,
+      done: await hasStudentCompletedTkaPackage(pkg.id, cleanName),
+    }))
+  );
+  for (const item of completionChecks) {
+    if (item.done) completedPackageIds.push(item.id);
+  }
+
   return {
     cleanName,
     matchedPackages,
+    completedPackageIds,
     totalActivePackages: allActive.length,
   };
 }
 
 /**
- * Simpan hasil pengerjaan siswa ke Firestore & localStorage fallback.
+ * Simpan hasil pengerjaan siswa ke Firestore & localStorage fallback dengan
+ * ID deterministik + kunci 1× pengerjaan di `simulasiTkaLocks`.
  */
 export async function submitTkaSubmission(
   submission: TkaSubmission
-): Promise<{ syncedToFirestore: boolean }> {
-  const local = getLocalSubmissions().filter((s) => s.id !== submission.id);
-  saveLocalSubmissions([submission, ...local]);
+): Promise<{ syncedToFirestore: boolean; alreadySubmitted: boolean }> {
+  const lockId = await buildTkaSubmissionId(
+    submission.packageId,
+    submission.studentName
+  );
+  const finalSubmission: TkaSubmission = {
+    ...submission,
+    id: lockId,
+  };
+
+  // Tandai di lokal terlebih dahulu agar offline pun tidak bisa mengerjakan 2×
+  const alreadyLocal =
+    Boolean(readCompletedMapLocal()[lockId]) ||
+    hasLocalLegacySubmission(submission.packageId, submission.studentName);
+  if (!alreadyLocal) {
+    const local = getLocalSubmissions().filter((s) => s.id !== finalSubmission.id);
+    saveLocalSubmissions([finalSubmission, ...local]);
+  }
+  writeCompletedLocal(lockId, finalSubmission.id, finalSubmission.submittedAtMs);
 
   let syncedToFirestore = false;
+  let alreadySubmitted = false;
   try {
-    await setDoc(doc(db, 'simulasiTkaSubmissions', submission.id), {
-      id: submission.id,
-      packageId: submission.packageId,
-      packageTitle: submission.packageTitle.slice(0, 140),
-      packageType: submission.packageType,
-      ownerUid: submission.ownerUid || 'local',
-      schoolName: (submission.schoolName || '').slice(0, 100),
-      studentName: normalizeTkaStudentName(submission.studentName).slice(0, 80),
-      totalScore: submission.totalScore,
-      maxScore: submission.maxScore,
-      percentage: submission.percentage,
-      correctCount: submission.correctCount,
-      totalQuestions: submission.totalQuestions,
-      durationSeconds: submission.durationSeconds,
-      status: submission.status,
-      subjectBreakdown: submission.subjectBreakdown,
-      competencyBreakdown: submission.competencyBreakdown,
-      questionResults: submission.questionResults.slice(0, 60),
-      submittedAtMs: submission.submittedAtMs,
+    await setDoc(doc(db, 'simulasiTkaSubmissions', finalSubmission.id), {
+      id: finalSubmission.id,
+      packageId: finalSubmission.packageId,
+      packageTitle: finalSubmission.packageTitle.slice(0, 140),
+      packageType: finalSubmission.packageType,
+      ownerUid: finalSubmission.ownerUid || 'local',
+      schoolName: (finalSubmission.schoolName || '').slice(0, 100),
+      studentName: normalizeTkaStudentName(finalSubmission.studentName).slice(0, 80),
+      totalScore: finalSubmission.totalScore,
+      maxScore: finalSubmission.maxScore,
+      percentage: finalSubmission.percentage,
+      correctCount: finalSubmission.correctCount,
+      totalQuestions: finalSubmission.totalQuestions,
+      durationSeconds: finalSubmission.durationSeconds,
+      status: finalSubmission.status,
+      subjectBreakdown: finalSubmission.subjectBreakdown,
+      competencyBreakdown: finalSubmission.competencyBreakdown,
+      questionResults: finalSubmission.questionResults.slice(0, 60),
+      submittedAtMs: finalSubmission.submittedAtMs,
+    });
+    await setDoc(doc(db, 'simulasiTkaLocks', lockId), {
+      id: lockId,
+      packageId: finalSubmission.packageId,
+      ownerUid: finalSubmission.ownerUid || 'local',
+      completedAtMs: finalSubmission.submittedAtMs,
     });
     syncedToFirestore = true;
-  } catch {
-    // Tetap tersimpan lokal jika Firestore offline atau belum deploy rules
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'permission-denied') {
+      try {
+        const lockSnap = await getDoc(doc(db, 'simulasiTkaLocks', lockId));
+        if (lockSnap.exists()) {
+          alreadySubmitted = true;
+        }
+      } catch {
+        // Tetap aman dengan fallback lokal
+      }
+    }
   }
 
-  return { syncedToFirestore };
+  return { syncedToFirestore, alreadySubmitted };
 }
 
 export async function listTkaSubmissionsForTeacher(
@@ -434,6 +547,83 @@ export async function listTkaSubmissionsForTeacher(
   );
   merged.sort((a, b) => (b.submittedAtMs || 0) - (a.submittedAtMs || 0));
   return merged;
+}
+
+export async function deleteTkaSubmission(
+  submissionId: string,
+  meta?: { packageId?: string; studentName?: string }
+): Promise<{ syncedToFirestore: boolean }> {
+  const idSet = new Set<string>([submissionId]);
+  let lockIdToDelete = submissionId;
+  if (meta?.packageId && meta?.studentName) {
+    lockIdToDelete = await buildTkaSubmissionId(meta.packageId, meta.studentName);
+    idSet.add(lockIdToDelete);
+  }
+
+  const remaining = getLocalSubmissions().filter((s) => !idSet.has(s.id));
+  saveLocalSubmissions(remaining);
+  removeCompletedLocalBySubmissionIds(idSet);
+
+  let syncedToFirestore = false;
+  try {
+    await deleteDoc(doc(db, 'simulasiTkaSubmissions', submissionId));
+    syncedToFirestore = true;
+  } catch {
+    // Tetap terhapus dari cache lokal jika sedang offline
+  }
+  try {
+    await deleteDoc(doc(db, 'simulasiTkaLocks', lockIdToDelete));
+  } catch {
+    // Abaikan jika kunci lama tidak ada
+  }
+  return { syncedToFirestore };
+}
+
+export async function deleteTkaSubmissionsBulk(
+  items: Array<string | { id: string; packageId?: string; studentName?: string }>
+): Promise<{ deletedCount: number; syncedCount: number }> {
+  const normalized = items
+    .map((item) => (typeof item === 'string' ? { id: item } : item))
+    .filter((item) => Boolean(item.id));
+  const uniqueMap = new Map<
+    string,
+    { id: string; packageId?: string; studentName?: string }
+  >();
+  for (const item of normalized) {
+    uniqueMap.set(item.id, item);
+  }
+  const uniqueItems = Array.from(uniqueMap.values());
+  if (uniqueItems.length === 0) {
+    return { deletedCount: 0, syncedCount: 0 };
+  }
+
+  const idSet = new Set<string>();
+  const lockIds: string[] = [];
+  for (const item of uniqueItems) {
+    idSet.add(item.id);
+    if (item.packageId && item.studentName) {
+      const lockId = await buildTkaSubmissionId(item.packageId, item.studentName);
+      idSet.add(lockId);
+      lockIds.push(lockId);
+    } else {
+      lockIds.push(item.id);
+    }
+  }
+
+  const remaining = getLocalSubmissions().filter((s) => !idSet.has(s.id));
+  saveLocalSubmissions(remaining);
+  removeCompletedLocalBySubmissionIds(idSet);
+
+  const results = await Promise.allSettled(
+    uniqueItems.map((item) => deleteDoc(doc(db, 'simulasiTkaSubmissions', item.id)))
+  );
+  await Promise.allSettled(
+    Array.from(new Set(lockIds)).map((lockId) =>
+      deleteDoc(doc(db, 'simulasiTkaLocks', lockId))
+    )
+  );
+  const syncedCount = results.filter((r) => r.status === 'fulfilled').length;
+  return { deletedCount: uniqueItems.length, syncedCount };
 }
 
 // =========================================================
@@ -696,11 +886,14 @@ export async function listTeacherTkaRoster(
       ? query(colRef, limit(200))
       : query(colRef, where('ownerUid', '==', ownerUid), limit(200));
     const snap = await getDocs(q);
-    remote = snap.docs.map((d) => ({
-      ...(d.data() as Omit<TkaRosterStudent, 'id' | 'pin'>),
-      id: d.id,
-      pin: '',
-    }));
+    remote = snap.docs.map((d) => {
+      const data = d.data() as Omit<TkaRosterStudent, 'id'>;
+      return {
+        ...data,
+        id: d.id,
+        pin: typeof data.pin === 'string' ? data.pin : '',
+      };
+    });
   } catch {
     // Fallback lokal saat offline atau rules belum aktif
   }
@@ -758,6 +951,7 @@ export async function saveTkaRosterStudent(raw: {
       ownerUid: student.ownerUid,
       schoolName: student.schoolName || '',
       studentName: student.studentName,
+      pin: student.pin || '',
       pinHash: student.pinHash || '',
       createdAtMs: student.createdAtMs,
       updatedAtMs: student.updatedAtMs,

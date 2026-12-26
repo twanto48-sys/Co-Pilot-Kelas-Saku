@@ -605,10 +605,14 @@ export async function generateTkaQuestionsApi(payload: {
   count: number;
   difficulty: 'Mudah' | 'Sedang' | 'Tantangan';
   questionTypes?: TkaQuestionType[];
+  quotaMode?: 'hemat' | 'standar';
 }): Promise<{
   subject: string;
   topic: string;
   difficulty: string;
+  quotaMode?: 'hemat' | 'standar';
+  modelUsed?: string;
+  cacheHit?: boolean;
   questions: TkaQuestion[];
 }> {
   const response = await fetchWithTimeout(
@@ -634,6 +638,9 @@ export async function generateTkaQuestionsApi(payload: {
     subject: string;
     topic: string;
     difficulty: string;
+    quotaMode?: 'hemat' | 'standar';
+    modelUsed?: string;
+    cacheHit?: boolean;
     questions: TkaQuestion[];
   };
 }

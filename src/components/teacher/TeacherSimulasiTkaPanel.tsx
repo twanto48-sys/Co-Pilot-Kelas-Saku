@@ -9,6 +9,7 @@ import {
   Download,
   FilePlus2,
   FileSpreadsheet,
+  FileText,
   GraduationCap,
   KeyRound,
   Loader2,
@@ -27,6 +28,10 @@ import {
   downloadTkaRosterTemplateExcel,
   parseTkaRosterExcelFile,
 } from '../../utils/tkaRosterExcel';
+import {
+  downloadTkaRecapPdf,
+  downloadTkaStudentReportPdf,
+} from '../../utils/tkaReportPdf';
 import { generateTkaQuestionsApi } from '../../services/kelasSakuApi';
 import {
   buildTkaDomainBreakdown,
@@ -35,6 +40,8 @@ import {
   createSampleGrade6TkaQuestions,
   deleteTkaPackage,
   deleteTkaRosterStudent,
+  deleteTkaSubmission,
+  deleteTkaSubmissionsBulk,
   generateRandomPin6,
   listTeacherTkaPackages,
   listTeacherTkaRoster,
@@ -60,7 +67,8 @@ import {
   isValidTkaPinFormat,
 } from '../../utils/tkaAccess';
 
-type TkaTeacherTab = 'peserta' | 'paket' | 'bank_soal' | 'ai_generator' | 'rekap';
+type TkaTeacherTab = 'peserta' | 'paket' | 'bank_soal' | 'rekap';
+type BankSoalMode = 'manual' | 'ai';
 
 interface TeacherSimulasiTkaPanelProps {
   activeUserUid?: string;
@@ -83,6 +91,89 @@ const DEFAULT_MAPEL_OPTIONS = [
   'PJOK',
   'SBdP',
 ];
+
+const TKA_DOMAIN_TOPICS: Record<
+  'Literasi Membaca' | 'Numerasi' | 'Penalaran',
+  {
+    summary: string;
+    topics: Array<{ label: string; value: string }>;
+  }
+> = {
+  'Literasi Membaca': {
+    summary:
+      'Fokus pada menangkap, menafsirkan, dan mengevaluasi isi teks (bukan sekadar mencari definisi).',
+    topics: [
+      {
+        label: 'Struktur & gagasan',
+        value:
+          'Struktur & gagasan: ide pokok, informasi tersirat, serta hubungan antarparagraf',
+      },
+      {
+        label: 'Jenis teks (Bahasa Indonesia)',
+        value:
+          'Jenis teks (konteks Bahasa Indonesia): teks eksplanasi, argumentasi, prosedur, dan persuasi',
+      },
+      {
+        label: 'Konteks Bahasa Inggris',
+        value:
+          'Konteks Bahasa Inggris (jenjang tertentu): reading comprehension, functional text, procedure text, serta kosakata dan tata bahasa dalam konteks bacaan',
+      },
+    ],
+  },
+  Numerasi: {
+    summary:
+      'Fokus pada penerapan konsep matematika untuk membaca data, mengukur, dan menyelesaikan masalah sehari-hari.',
+    topics: [
+      {
+        label: 'Bilangan & operasi',
+        value:
+          'Bilangan & operasi: pecahan, rasio/persentase, serta perhitungan laju atau rata-rata dalam soal cerita',
+      },
+      {
+        label: 'Aljabar & fungsi',
+        value:
+          'Aljabar & fungsi: persamaan/pertidaksamaan, sistem persamaan (misalnya SPLDV), dan relasi/fungsi',
+      },
+      {
+        label: 'Geometri & pengukuran',
+        value:
+          'Geometri & pengukuran: luas/keliling, teorema Pythagoras, bangun datar/lingkaran, serta konversi satuan',
+      },
+      {
+        label: 'Data & ketidakpastian',
+        value:
+          'Data & ketidakpastian: membaca tabel/grafik, statistika dasar, dan peluang',
+      },
+    ],
+  },
+  Penalaran: {
+    summary:
+      'Penalaran menyatu di dalam soal literasi maupun numerasi (termasuk konteks sains/sosial pada materi tertentu).',
+    topics: [
+      {
+        label: 'Logika & pemecahan masalah',
+        value:
+          'Logika & pemecahan masalah: menarik kesimpulan, menguji asumsi, menyusun langkah dari kondisi yang diberikan, dan memilih strategi penyelesaian',
+      },
+      {
+        label: 'Analisis data & lintas konteks',
+        value:
+          'Analisis data & lintas konteks: menghubungkan informasi teks dengan angka/grafik, membandingkan skenario, serta memperkirakan dampak perubahan satu variabel (konteks IPA/IPS seperti sistem organ, ekosistem, energi, ekonomi, atau geografi)',
+      },
+    ],
+  },
+};
+
+function getTkaDomainPreset(subject: string) {
+  if (
+    subject === 'Literasi Membaca' ||
+    subject === 'Numerasi' ||
+    subject === 'Penalaran'
+  ) {
+    return TKA_DOMAIN_TOPICS[subject];
+  }
+  return null;
+}
 
 function parseStudentPinLines(raw: string): TkaStudentPinEntry[] {
   const out: TkaStudentPinEntry[] = [];
@@ -139,7 +230,7 @@ export function TeacherSimulasiTkaPanel({
   const [editingPkgId, setEditingPkgId] = useState<string | null>(null);
   const [judul, setJudul] = useState('');
   const [jenis, setJenis] = useState<TkaPackageType>('simulasi_ujian');
-  const [durasiMenit, setDurasiMenit] = useState(60);
+  const [durasiMenit, setDurasiMenit] = useState('60');
   const [tanggalAktif, setTanggalAktif] = useState(
     () => new Date().toISOString().slice(0, 10)
   );
@@ -149,6 +240,10 @@ export function TeacherSimulasiTkaPanel({
   const [pinMode, setPinMode] = useState<TkaPinMode>('class');
   const [classPin, setClassPin] = useState('123456');
   const [studentPinsText, setStudentPinsText] = useState('');
+
+  // Mode Bank Soal (Manual atau Generator AI)
+  const [bankSoalMode, setBankSoalMode] = useState<BankSoalMode>('manual');
+  const questionFormRef = useRef<HTMLFormElement | null>(null);
 
   // Form Bank Soal
   const [editingQId, setEditingQId] = useState<string | null>(null);
@@ -165,16 +260,26 @@ export function TeacherSimulasiTkaPanel({
   // Generator AI (JSON Terstruktur)
   const [aiTopic, setAiTopic] = useState('');
   const [aiSubject, setAiSubject] = useState('Literasi Membaca');
-  const [aiCount, setAiCount] = useState(4);
+  const [aiCount, setAiCount] = useState('4');
   const [aiDifficulty, setAiDifficulty] = useState<'Mudah' | 'Sedang' | 'Tantangan'>('Sedang');
+  const [aiQuotaMode, setAiQuotaMode] = useState<'hemat' | 'standar'>('hemat');
+  const [aiMeta, setAiMeta] = useState<{
+    cacheHit?: boolean;
+    modelUsed?: string;
+    quotaMode?: string;
+  } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiDraftQuestions, setAiDraftQuestions] = useState<TkaQuestion[]>([]);
   const [showRawJson, setShowRawJson] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
 
-  // Filter Rekap
+  // Filter Rekap, Hapus, & Ekspor PDF
   const [rekapFilterPkgId, setRekapFilterPkgId] = useState<string>('all');
   const [rekapTrackFilter, setRekapTrackFilter] = useState<'all' | TkaPackageType>('all');
+  const [confirmDeleteSubId, setConfirmDeleteSubId] = useState<string | null>(null);
+  const [confirmDeleteBulk, setConfirmDeleteBulk] = useState(false);
+  const [deletingSubBusy, setDeletingSubBusy] = useState(false);
+  const [pdfBusyKey, setPdfBusyKey] = useState<string | null>(null);
 
   const refreshData = async () => {
     if (!hasAccess) return;
@@ -248,7 +353,7 @@ export function TeacherSimulasiTkaPanel({
     setEditingPkgId(null);
     setJudul('');
     setJenis('simulasi_ujian');
-    setDurasiMenit(60);
+    setDurasiMenit('60');
     setTanggalAktif(new Date().toISOString().slice(0, 10));
     setAcakSoal(true);
     setTampilkanPembahasan(true);
@@ -262,7 +367,7 @@ export function TeacherSimulasiTkaPanel({
     setEditingPkgId(pkg.id);
     setJudul(pkg.judul);
     setJenis(pkg.jenis);
-    setDurasiMenit(pkg.durasiMenit);
+    setDurasiMenit(String(pkg.durasiMenit));
     setTanggalAktif(pkg.tanggalAktif || new Date().toISOString().slice(0, 10));
     setAcakSoal(pkg.acakSoal);
     setTampilkanPembahasan(pkg.tampilkanPembahasan);
@@ -281,6 +386,12 @@ export function TeacherSimulasiTkaPanel({
 
     if (judul.trim().length < 3) {
       setErrorMsg('Judul paket minimal 3 karakter.');
+      return;
+    }
+    const cleanDurasi = durasiMenit.trim();
+    const parsedDurasi = Number(cleanDurasi);
+    if (!cleanDurasi || Number.isNaN(parsedDurasi) || parsedDurasi < 5 || parsedDurasi > 240) {
+      setErrorMsg('Durasi (menit) harus diisi antara 5 sampai 240 menit.');
       return;
     }
     if (pinMode === 'class' && !editingPkgId && !isValidTkaPinFormat(classPin)) {
@@ -303,7 +414,7 @@ export function TeacherSimulasiTkaPanel({
         schoolName: existing?.schoolName || assignedSchoolName,
         judul: judul.trim(),
         jenis,
-        durasiMenit: Math.max(5, Math.min(240, Number(durasiMenit) || 60)),
+        durasiMenit: Math.round(parsedDurasi),
         tanggalAktif,
         acakSoal,
         tampilkanPembahasan,
@@ -388,6 +499,7 @@ export function TeacherSimulasiTkaPanel({
   };
 
   const handleEditQuestion = (q: TkaQuestion) => {
+    setBankSoalMode('manual');
     setEditingQId(q.id);
     setQMapel(q.mapel);
     setQKompetensi(q.kompetensi);
@@ -402,6 +514,9 @@ export function TeacherSimulasiTkaPanel({
     setQKunci(q.kunci);
     setQBobot(q.bobot);
     setQPembahasan(q.pembahasan);
+    window.setTimeout(() => {
+      questionFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
   };
 
   const handleSaveQuestion = async (e: FormEvent) => {
@@ -475,6 +590,11 @@ export function TeacherSimulasiTkaPanel({
       setErrorMsg('Isi topik minimal 3 karakter sebelum membuat draf soal AI.');
       return;
     }
+    const parsedCount = Number.parseInt(aiCount.trim(), 10);
+    if (!Number.isFinite(parsedCount) || parsedCount < 1 || parsedCount > 15) {
+      setErrorMsg('Jumlah soal AI harus diisi antara 1 sampai 15.');
+      return;
+    }
     setAiBusy(true);
     setErrorMsg(null);
     setNotice(null);
@@ -482,11 +602,25 @@ export function TeacherSimulasiTkaPanel({
       const res = await generateTkaQuestionsApi({
         topic: aiTopic.trim(),
         subject: aiSubject,
-        count: aiCount,
+        count: parsedCount,
         difficulty: aiDifficulty,
+        quotaMode: aiQuotaMode,
       });
       setAiDraftQuestions(res.questions);
-      setNotice(`${res.questions.length} draf soal siap ditinjau sebelum ditambahkan ke Bank Soal.`);
+      setAiMeta({
+        cacheHit: res.cacheHit,
+        modelUsed: res.modelUsed,
+        quotaMode: res.quotaMode || aiQuotaMode,
+      });
+      setNotice(
+        `${res.questions.length} draf soal siap ditinjau sebelum ditambahkan ke Bank Soal${
+          res.cacheHit
+            ? ' (dari cache — 0 kuota terpakai).'
+            : res.quotaMode === 'hemat'
+            ? ' (Mode Hemat Kuota).'
+            : '.'
+        }`
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal membuat soal AI. Silakan coba lagi.'
@@ -513,9 +647,110 @@ export function TeacherSimulasiTkaPanel({
         `${aiDraftQuestions.length} soal hasil pratinjau berhasil dipublikasikan ke "${activePackage.judul}".`
       );
       setAiDraftQuestions([]);
-      setTab('bank_soal');
+      setBankSoalMode('manual');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteSubmission = async (sub: TkaSubmission) => {
+    setDeletingSubBusy(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const { syncedToFirestore } = await deleteTkaSubmission(sub.id, {
+        packageId: sub.packageId,
+        studentName: sub.studentName,
+      });
+      setConfirmDeleteSubId(null);
+      await refreshData();
+      setNotice(
+        `Hasil pengerjaan "${sub.studentName}" dihapus${
+          syncedToFirestore ? ' dari database & perangkat ini' : ' dari perangkat ini'
+        }. Akses 1× pengerjaan siswa tersebut kini terbuka kembali.`
+      );
+    } catch {
+      setErrorMsg('Gagal menghapus hasil pengerjaan siswa. Coba lagi.');
+    } finally {
+      setDeletingSubBusy(false);
+    }
+  };
+
+  const handleDeleteFilteredSubmissions = async () => {
+    if (filteredSubmissions.length === 0) return;
+    setDeletingSubBusy(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const items = filteredSubmissions.map((s) => ({
+        id: s.id,
+        packageId: s.packageId,
+        studentName: s.studentName,
+      }));
+      const { deletedCount, syncedCount } = await deleteTkaSubmissionsBulk(items);
+      setConfirmDeleteBulk(false);
+      await refreshData();
+      setNotice(
+        `${deletedCount} hasil pengerjaan terfilter telah dibersihkan${
+          syncedCount > 0 ? ` (${syncedCount} tersinkron ke database)` : ' di perangkat ini'
+        } dan akses 1× pengerjaan siswa dibuka kembali.`
+      );
+    } catch {
+      setErrorMsg('Gagal membersihkan hasil pengerjaan siswa. Coba lagi.');
+    } finally {
+      setDeletingSubBusy(false);
+    }
+  };
+
+  const getRekapFilterLabel = (): string => {
+    const trackLabel =
+      rekapTrackFilter === 'tka'
+        ? 'TKA'
+        : rekapTrackFilter === 'simulasi_ujian'
+        ? 'Simulasi Ujian'
+        : 'Semua Jalur';
+    const pkgLabel =
+      rekapFilterPkgId === 'all'
+        ? 'Semua Paket'
+        : packages.find((p) => p.id === rekapFilterPkgId)?.judul || 'Paket Terpilih';
+    return `${trackLabel} - ${pkgLabel}`;
+  };
+
+  const handleDownloadRecapPdf = async () => {
+    setPdfBusyKey('recap');
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      await downloadTkaRecapPdf({
+        submissions: filteredSubmissions,
+        domainInsights,
+        misconceptionInsights,
+        schoolName: assignedSchoolName,
+        teacherName: activeTeacherName,
+        filterLabel: getRekapFilterLabel(),
+      });
+      setNotice('PDF Rekap & Analisis UN-TKA berhasil diunduh.');
+    } catch {
+      setErrorMsg('Gagal membuat PDF rekap. Silakan coba beberapa saat lagi.');
+    } finally {
+      setPdfBusyKey(null);
+    }
+  };
+
+  const handleDownloadStudentPdf = async (sub: TkaSubmission) => {
+    setPdfBusyKey(sub.id);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      await downloadTkaStudentReportPdf(sub, {
+        schoolName: assignedSchoolName,
+        teacherName: activeTeacherName,
+      });
+      setNotice(`PDF hasil pengerjaan "${sub.studentName}" berhasil diunduh.`);
+    } catch {
+      setErrorMsg('Gagal membuat PDF hasil siswa. Silakan coba lagi.');
+    } finally {
+      setPdfBusyKey(null);
     }
   };
 
@@ -671,7 +906,7 @@ export function TeacherSimulasiTkaPanel({
                 </span>
               </div>
               <p className="text-[11px] text-[#475569] mt-0.5">
-                Pengelolaan peserta, PIN, paket, bank soal, generator AI, dan rekap hasil berdiri sendiri (tidak bercampur dengan Input Siswa, Sumber Materi, Buat Kelas, Buat Kuis, Miskonsepsi, maupun Arsip).
+                Pengelolaan peserta, PIN, paket, bank soal (manual &amp; Generator AI), dan rekap hasil berdiri sendiri (tidak bercampur dengan Input Siswa, Sumber Materi, Buat Kelas, Buat Kuis, Miskonsepsi, maupun Arsip).
               </p>
             </div>
           </div>
@@ -708,17 +943,16 @@ export function TeacherSimulasiTkaPanel({
         </div>
       </div>
 
-      {/* 5 Sub-Tab Navigasi Mandiri */}
+      {/* 4 Sub-Tab Navigasi Mandiri */}
       <div
         role="tablist"
         aria-label="Sub menu Kelola Simulasi dan TKA"
-        className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 rounded-2xl border border-[#CBD5E1] bg-white p-1.5"
+        className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 rounded-2xl border border-[#CBD5E1] bg-white p-1.5"
       >
         {[
           { id: 'peserta', label: `Peserta (${roster.length})`, icon: Users },
           { id: 'paket', label: 'Paket & Jadwal', icon: KeyRound },
-          { id: 'bank_soal', label: 'Bank Soal', icon: BookOpen },
-          { id: 'ai_generator', label: 'Generator AI', icon: Sparkles },
+          { id: 'bank_soal', label: 'Bank Soal (Manual & AI)', icon: BookOpen },
           { id: 'rekap', label: 'Rekap & Analisis', icon: BarChart3 },
         ].map((item) => {
           const Icon = item.icon;
@@ -953,7 +1187,7 @@ export function TeacherSimulasiTkaPanel({
                           {item.studentName}
                         </td>
                         <td className="px-4 py-2.5 font-mono font-bold text-[#4338CA] tracking-wider">
-                          {item.pin || '(Tersimpan di perangkat lain)'}
+                          {item.pin || '(Belum tersinkron — klik Edit)'}
                         </td>
                         <td className="px-4 py-2.5 text-right whitespace-nowrap">
                           <button
@@ -1061,11 +1295,12 @@ export function TeacherSimulasiTkaPanel({
                   Durasi (menit)
                 </label>
                 <input
-                  type="number"
-                  min={5}
-                  max={240}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={3}
                   value={durasiMenit}
-                  onChange={(e) => setDurasiMenit(Number(e.target.value))}
+                  onChange={(e) => setDurasiMenit(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                  placeholder="Contoh: 60 (5–240 menit)"
                   className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] px-3 py-2 text-xs sm:text-sm"
                 />
               </div>
@@ -1269,399 +1504,620 @@ export function TeacherSimulasiTkaPanel({
       )}
 
       {/* =================================================
-          TAB 2: BANK SOAL EDITOR
+          TAB 3: BANK SOAL TERPADU (MANUAL & GENERATOR AI)
           ================================================= */}
       {tab === 'bank_soal' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[#CBD5E1] bg-white p-3 flex flex-wrap items-center justify-between gap-2">
-            <label className="text-xs font-bold text-[#0F2942]">Paket Aktif:</label>
-            <select
-              value={activePackage?.id || ''}
-              onChange={(e) => setSelectedPkgId(e.target.value)}
-              className="flex-1 min-w-[200px] min-h-[38px] rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold"
-            >
-              {packages.length === 0 ? (
-                <option value="">Belum ada paket</option>
-              ) : (
-                packages.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.judul} ({p.questions.length} soal)
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          <form
-            onSubmit={handleSaveQuestion}
-            className="rounded-2xl border border-[#CBD5E1] bg-white p-4 sm:p-5 space-y-3"
-          >
-            <h4 className="font-display text-sm font-bold text-[#0F2942]">
-              {editingQId ? 'Edit Butir Soal' : 'Tambah Butir Soal Manual'}
-            </h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#334155] mb-1">Mapel</label>
-                <select
-                  value={qMapel}
-                  onChange={(e) => setQMapel(e.target.value)}
-                  className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs"
-                >
-                  {DEFAULT_MAPEL_OPTIONS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-[#334155] mb-1">Tipe Soal</label>
-                <select
-                  value={qTipe}
-                  onChange={(e) => {
-                    const nextType = e.target.value as TkaQuestionType;
-                    setQTipe(nextType);
-                    if (nextType === 'benar_salah') setQKunci('Benar');
-                    else if (nextType === 'pg') setQKunci('A');
-                    else if (nextType === 'pg_kompleks') setQKunci('A,C');
-                    else setQKunci('');
-                  }}
-                  className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs"
-                >
-                  <option value="pg">Pilihan Ganda (4 opsi)</option>
-                  <option value="pg_kompleks">Pilihan Ganda Kompleks</option>
-                  <option value="benar_salah">Benar / Salah</option>
-                  <option value="isian_singkat">Isian Singkat</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-[#334155] mb-1">Bobot</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={qBobot}
-                  onChange={(e) => setQBobot(Number(e.target.value))}
-                  className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                />
-              </div>
-            </div>
-
-            <input
-              type="text"
-              value={qKompetensi}
-              onChange={(e) => setQKompetensi(e.target.value)}
-              placeholder="Kompetensi / Indikator soal (misal: Menyelesaikan masalah pecahan)"
-              className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-3 text-xs"
-            />
-            <textarea
-              rows={2}
-              value={qStimulus}
-              onChange={(e) => setQStimulus(e.target.value)}
-              placeholder="Stimulus / bacaan singkat / data (opsional)"
-              className="w-full rounded-lg border border-[#CBD5E1] p-2.5 text-xs"
-            />
-            <textarea
-              rows={2}
-              value={qPertanyaan}
-              onChange={(e) => setQPertanyaan(e.target.value)}
-              placeholder="Tulis pertanyaan soal..."
-              className="w-full rounded-lg border border-[#CBD5E1] p-2.5 text-xs"
-            />
-
-            {(qTipe === 'pg' || qTipe === 'pg_kompleks') && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {[0, 1, 2, 3].map((i) => (
-                  <input
-                    key={i}
-                    type="text"
-                    value={qOpsi[i] || ''}
-                    onChange={(e) =>
-                      setQOpsi((prev) => prev.map((v, idx) => (idx === i ? e.target.value : v)))
-                    }
-                    placeholder={`Opsi ${String.fromCharCode(65 + i)}`}
-                    className="min-h-[38px] rounded-lg border border-[#CBD5E1] px-3 text-xs"
-                  />
-                ))}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#334155] mb-1">
-                  Kunci ({qTipe === 'pg_kompleks' ? 'misal: A,C' : qTipe === 'isian_singkat' ? 'pisahkan | untuk sinonim' : qTipe === 'benar_salah' ? 'Benar / Salah' : 'A / B / C / D'})
-                </label>
-                <input
-                  type="text"
-                  value={qKunci}
-                  onChange={(e) => setQKunci(e.target.value)}
-                  className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-3 text-xs font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-[#334155] mb-1">
-                  Pembahasan
-                </label>
-                <input
-                  type="text"
-                  value={qPembahasan}
-                  onChange={(e) => setQPembahasan(e.target.value)}
-                  placeholder="Penjelasan singkat jawaban benar"
-                  className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-3 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                disabled={saving || !activePackage}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+          <div className="rounded-2xl border border-[#CBD5E1] bg-white p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-[#0F2942]">Paket Aktif:</label>
+              <select
+                value={activePackage?.id || ''}
+                onChange={(e) => setSelectedPkgId(e.target.value)}
+                className="flex-1 min-w-[200px] min-h-[40px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{editingQId ? 'Simpan Soal' : 'Tambah ke Bank Soal'}</span>
-              </button>
-              {editingQId && (
+                {packages.length === 0 ? (
+                  <option value="">Belum ada paket</option>
+                ) : (
+                  packages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.judul} ({p.questions.length} soal)
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            {!activePackage && (
+              <p className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]">
+                Belum ada paket soal aktif. Silakan buat paket terlebih dahulu di tab{' '}
                 <button
                   type="button"
-                  onClick={resetQuestionForm}
-                  className="min-h-[40px] rounded-xl border border-[#CBD5E1] px-3 text-xs font-bold text-[#475569] cursor-pointer"
+                  onClick={() => setTab('paket')}
+                  className="font-bold underline cursor-pointer"
                 >
-                  Batal
+                  Paket &amp; Jadwal
                 </button>
-              )}
-            </div>
-          </form>
+                .
+              </p>
+            )}
 
-          {activePackage && (
-            <div className="space-y-2.5">
-              {activePackage.questions.map((q, idx) => (
-                <div
-                  key={q.id}
-                  className="rounded-xl border border-[#CBD5E1] bg-white p-3.5 space-y-1.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#0F2942]">
-                      #{idx + 1} · {q.mapel} · {q.tipe} · {q.bobot} poin
-                    </span>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleEditQuestion(q)}
-                        className="rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-bold text-[#334155] cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteQuestion(q.id)}
-                        className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-xs text-[#334155]">{q.pertanyaan}</p>
-                  <p className="text-[11px] text-[#0F766E] font-semibold">
-                    Kunci: {q.kunci} {q.kompetensi ? `· ${q.kompetensi}` : ''}
-                  </p>
-                </div>
-              ))}
+            {/* Pilihan Mode Penyusunan Soal */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setBankSoalMode('manual');
+                  setErrorMsg(null);
+                }}
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  bankSoalMode === 'manual'
+                    ? 'bg-[#4F46E5] text-white shadow-xs'
+                    : 'text-[#334155] hover:bg-white'
+                }`}
+              >
+                <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Buat Soal Manual</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBankSoalMode('ai');
+                  setErrorMsg(null);
+                }}
+                className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  bankSoalMode === 'ai'
+                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#0284C7] text-white shadow-xs'
+                    : 'text-[#334155] hover:bg-white'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  Generator AI{aiDraftQuestions.length > 0 ? ` (${aiDraftQuestions.length})` : ''}
+                </span>
+              </button>
             </div>
-          )}
-        </div>
-      )}
+          </div>
 
-      {/* =================================================
-          TAB 3: GENERATOR AI (JSON TERSTRUKTUR + PRATINJAU WAJIB)
-          ================================================= */}
-      {tab === 'ai_generator' && (
-        <div className="space-y-4">
-          <form
-            onSubmit={handleGenerateAi}
-            className="rounded-2xl border border-[#CBD5E1] bg-white p-4 sm:p-5 space-y-3"
-          >
-            <h4 className="font-display text-sm font-bold text-[#0F2942]">
-              Generator Soal AI (JSON Terstruktur)
-            </h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-[#334155] mb-1">Topik / Materi</label>
-                <input
-                  type="text"
-                  value={aiTopic}
-                  onChange={(e) => setAiTopic(e.target.value)}
-                  placeholder="Contoh: Operasi hitung pecahan campuran & perbandingan senilai"
-                  className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] px-3 text-xs sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#334155] mb-1">Mata Pelajaran</label>
-                <select
-                  value={aiSubject}
-                  onChange={(e) => setAiSubject(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs"
+          {bankSoalMode === 'manual' ? (
+            <form
+              ref={questionFormRef}
+              onSubmit={handleSaveQuestion}
+              className="rounded-2xl border border-[#CBD5E1] bg-white p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-bold text-[#0F2942]">
+                  {editingQId ? 'Edit Butir Soal' : 'Tambah Butir Soal Manual'}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setBankSoalMode('ai')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-2.5 py-1 text-[11px] font-bold text-[#4338CA] hover:bg-[#E0E7FF] cursor-pointer"
                 >
-                  {DEFAULT_MAPEL_OPTIONS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>Butuh draf cepat? Pakai AI</span>
+                </button>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#334155] mb-1">Jumlah Soal</label>
+                  <label className="block text-[11px] font-semibold text-[#334155] mb-1">Mapel</label>
+                  <select
+                    value={qMapel}
+                    onChange={(e) => setQMapel(e.target.value)}
+                    className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs"
+                  >
+                    {DEFAULT_MAPEL_OPTIONS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#334155] mb-1">Tipe Soal</label>
+                  <select
+                    value={qTipe}
+                    onChange={(e) => {
+                      const nextType = e.target.value as TkaQuestionType;
+                      setQTipe(nextType);
+                      if (nextType === 'benar_salah') setQKunci('Benar');
+                      else if (nextType === 'pg') setQKunci('A');
+                      else if (nextType === 'pg_kompleks') setQKunci('A,C');
+                      else setQKunci('');
+                    }}
+                    className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs"
+                  >
+                    <option value="pg">Pilihan Ganda (4 opsi)</option>
+                    <option value="pg_kompleks">Pilihan Ganda Kompleks</option>
+                    <option value="benar_salah">Benar / Salah</option>
+                    <option value="isian_singkat">Isian Singkat</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#334155] mb-1">Bobot</label>
                   <input
                     type="number"
                     min={1}
-                    max={15}
-                    value={aiCount}
-                    onChange={(e) => setAiCount(Number(e.target.value))}
-                    className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] px-3 text-xs"
+                    max={100}
+                    value={qBobot}
+                    onChange={(e) => setQBobot(Number(e.target.value))}
+                    className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={qKompetensi}
+                  onChange={(e) => setQKompetensi(e.target.value)}
+                  placeholder="Kompetensi / Indikator soal (misal: Menyelesaikan masalah pecahan)"
+                  className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-3 text-xs"
+                />
+                {(() => {
+                  const preset = getTkaDomainPreset(qMapel);
+                  if (!preset) return null;
+                  return (
+                    <div className="rounded-lg border border-[#DCEBF7] bg-[#F8FBFF] p-2.5 space-y-1.5">
+                      <p className="text-[10.5px] font-medium text-[#475569] leading-snug">
+                        <strong className="text-[#0F2942]">Fokus {qMapel}:</strong>{' '}
+                        {preset.summary}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {preset.topics.map((t) => {
+                          const selected = qKompetensi === t.value;
+                          return (
+                            <button
+                              key={t.label}
+                              type="button"
+                              onClick={() => setQKompetensi(t.value)}
+                              className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold transition-colors cursor-pointer ${
+                                selected
+                                  ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                                  : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-[#EFF6FF]'
+                              }`}
+                            >
+                              {t.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+              <textarea
+                rows={2}
+                value={qStimulus}
+                onChange={(e) => setQStimulus(e.target.value)}
+                placeholder="Stimulus / bacaan singkat / data (opsional)"
+                className="w-full rounded-lg border border-[#CBD5E1] p-2.5 text-xs"
+              />
+              <textarea
+                rows={2}
+                value={qPertanyaan}
+                onChange={(e) => setQPertanyaan(e.target.value)}
+                placeholder="Tulis pertanyaan soal..."
+                className="w-full rounded-lg border border-[#CBD5E1] p-2.5 text-xs"
+              />
+
+              {(qTipe === 'pg' || qTipe === 'pg_kompleks') && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {[0, 1, 2, 3].map((i) => (
+                    <input
+                      key={i}
+                      type="text"
+                      value={qOpsi[i] || ''}
+                      onChange={(e) =>
+                        setQOpsi((prev) => prev.map((v, idx) => (idx === i ? e.target.value : v)))
+                      }
+                      placeholder={`Opsi ${String.fromCharCode(65 + i)}`}
+                      className="min-h-[38px] rounded-lg border border-[#CBD5E1] px-3 text-xs"
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#334155] mb-1">
+                    Kunci ({qTipe === 'pg_kompleks' ? 'misal: A,C' : qTipe === 'isian_singkat' ? 'pisahkan | untuk sinonim' : qTipe === 'benar_salah' ? 'Benar / Salah' : 'A / B / C / D'})
+                  </label>
+                  <input
+                    type="text"
+                    value={qKunci}
+                    onChange={(e) => setQKunci(e.target.value)}
+                    className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-3 text-xs font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#334155] mb-1">Kesulitan</label>
-                  <select
-                    value={aiDifficulty}
-                    onChange={(e) =>
-                      setAiDifficulty(e.target.value as 'Mudah' | 'Sedang' | 'Tantangan')
-                    }
-                    className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] bg-white px-2 text-xs"
-                  >
-                    <option value="Mudah">Mudah</option>
-                    <option value="Sedang">Sedang</option>
-                    <option value="Tantangan">Tantangan</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={aiBusy}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#0284C7] px-5 py-2 text-xs font-bold text-white disabled:opacity-60 cursor-pointer"
-            >
-              {aiBusy ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              )}
-              <span>{aiBusy ? 'Menyusun JSON Soal...' : 'Buat Draf Soal AI'}</span>
-            </button>
-          </form>
-
-          {/* Layar Pratinjau Wajib Sebelum Masuk Bank Soal */}
-          {aiDraftQuestions.length > 0 && (
-            <section className="rounded-2xl border-2 border-[#A5B4FC] bg-[#EEF2FF]/45 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h5 className="font-display text-sm font-extrabold text-[#312E81]">
-                    Pratinjau &amp; Persetujuan Soal ({aiDraftQuestions.length})
-                  </h5>
-                  <p className="text-[11px] text-[#4338CA]">
-                    Periksa dan edit butir soal sebelum dipublikasikan ke paket: <strong>{activePackage?.judul || '(Belum dipilih)'}</strong>
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowRawJson((v) => !v)}
-                    className="rounded-lg border border-[#A5B4FC] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3730A3] cursor-pointer"
-                  >
-                    {showRawJson ? 'Sembunyikan JSON' : 'Lihat JSON'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyJson()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#A5B4FC] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3730A3] cursor-pointer"
-                  >
-                    {copiedJson ? <Check className="h-3 w-3" /> : <ClipboardCopy className="h-3 w-3" />}
-                    {copiedJson ? 'Tersalin' : 'Salin JSON'}
-                  </button>
+                  <label className="block text-[11px] font-semibold text-[#334155] mb-1">
+                    Pembahasan
+                  </label>
+                  <input
+                    type="text"
+                    value={qPembahasan}
+                    onChange={(e) => setQPembahasan(e.target.value)}
+                    placeholder="Penjelasan singkat jawaban benar"
+                    className="w-full min-h-[40px] rounded-lg border border-[#CBD5E1] px-3 text-xs"
+                  />
                 </div>
               </div>
 
-              {showRawJson && (
-                <pre className="max-h-[240px] overflow-auto rounded-xl border border-[#CBD5E1] bg-slate-900 p-3 text-[11px] text-emerald-300">
-                  {JSON.stringify({ questions: aiDraftQuestions }, null, 2)}
-                </pre>
-              )}
-
-              <div className="space-y-2.5">
-                {aiDraftQuestions.map((dq, idx) => (
-                  <div
-                    key={dq.id}
-                    className="rounded-xl border border-[#CBD5E1] bg-white p-3 space-y-2"
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={saving || !activePackage}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{editingQId ? 'Simpan Soal' : 'Tambah ke Bank Soal'}</span>
+                </button>
+                {editingQId && (
+                  <button
+                    type="button"
+                    onClick={resetQuestionForm}
+                    className="min-h-[40px] rounded-xl border border-[#CBD5E1] px-3 text-xs font-bold text-[#475569] cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#3730A3]">
-                        Draf #{idx + 1} · {dq.tipe} · {dq.bobot} poin
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAiDraftQuestions((prev) => prev.filter((item) => item.id !== dq.id))
-                        }
-                        className="text-[11px] font-bold text-[#B91C1C] cursor-pointer"
-                      >
-                        Hapus
-                      </button>
+                    Batal
+                  </button>
+                )}
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <form
+                onSubmit={handleGenerateAi}
+                className="rounded-2xl border border-[#C7D2FE] bg-gradient-to-br from-[#EEF2FF]/60 via-white to-[#F0F9FF]/60 p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-display text-sm font-bold text-[#0F2942]">
+                      Generator Soal AI (JSON Terstruktur)
+                    </h4>
+                    <p className="text-[11px] text-[#475569]">
+                      Draf akan tampil pada layar pratinjau agar bisa diedit dan disetujui sebelum masuk ke Bank Soal paket aktif.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#334155] mb-1">Mata Pelajaran</label>
+                    <select
+                      value={aiSubject}
+                      onChange={(e) => setAiSubject(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs"
+                    >
+                      {DEFAULT_MAPEL_OPTIONS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#334155] mb-1">Jumlah Soal</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={2}
+                        value={aiCount}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                          setAiCount(digits);
+                        }}
+                        placeholder="1–15"
+                        className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs"
+                      />
                     </div>
-                    <input
-                      type="text"
-                      value={dq.pertanyaan}
-                      onChange={(e) =>
-                        setAiDraftQuestions((prev) =>
-                          prev.map((item) =>
-                            item.id === dq.id ? { ...item, pertanyaan: e.target.value } : item
-                          )
-                        )
-                      }
-                      className="w-full rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
-                    />
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <input
-                        type="text"
-                        value={dq.kunci}
+                    <div>
+                      <label className="block text-xs font-semibold text-[#334155] mb-1">Kesulitan</label>
+                      <select
+                        value={aiDifficulty}
                         onChange={(e) =>
-                          setAiDraftQuestions((prev) =>
-                            prev.map((item) =>
-                              item.id === dq.id ? { ...item, kunci: e.target.value } : item
-                            )
-                          )
+                          setAiDifficulty(e.target.value as 'Mudah' | 'Sedang' | 'Tantangan')
                         }
-                        placeholder="Kunci jawaban"
-                        className="rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs font-bold"
-                      />
-                      <input
-                        type="text"
-                        value={dq.pembahasan}
-                        onChange={(e) =>
-                          setAiDraftQuestions((prev) =>
-                            prev.map((item) =>
-                              item.id === dq.id ? { ...item, pembahasan: e.target.value } : item
-                            )
-                          )
-                        }
-                        placeholder="Pembahasan"
-                        className="rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
-                      />
+                        className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] bg-white px-2 text-xs"
+                      >
+                        <option value="Mudah">Mudah</option>
+                        <option value="Sedang">Sedang</option>
+                        <option value="Tantangan">Tantangan</option>
+                      </select>
                     </div>
                   </div>
-                ))}
-              </div>
+                  <div className="sm:col-span-2 space-y-2">
+                    <label className="block text-xs font-semibold text-[#334155]">
+                      Topik / Materi
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={aiTopic}
+                      onChange={(e) => setAiTopic(e.target.value)}
+                      placeholder="Pilih rekomendasi topik di bawah atau ketik sendiri (misal: Operasi hitung pecahan campuran & perbandingan senilai)"
+                      className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs sm:text-sm"
+                    />
+                    {(() => {
+                      const preset = getTkaDomainPreset(aiSubject);
+                      if (!preset) return null;
+                      return (
+                        <div className="rounded-xl border border-[#C7D2FE] bg-white p-3 space-y-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <p className="text-[11px] text-[#334155] leading-snug">
+                              <strong className="text-[#312E81]">
+                                Fokus {aiSubject}:
+                              </strong>{' '}
+                              {preset.summary}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAiTopic(
+                                  preset.topics.map((t) => t.label).join('; ')
+                                )
+                              }
+                              className="shrink-0 rounded-lg border border-[#A5B4FC] bg-[#EEF2FF] px-2.5 py-1 text-[10.5px] font-bold text-[#3730A3] hover:bg-[#E0E7FF] cursor-pointer"
+                            >
+                              Pakai Semua Subtopik
+                            </button>
+                          </div>
+                          <ul className="space-y-1.5">
+                            {preset.topics.map((t) => {
+                              const active = aiTopic.trim() === t.value;
+                              return (
+                                <li key={t.label}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAiTopic(t.value)}
+                                    className={`w-full rounded-lg border px-3 py-2 text-left text-[11px] leading-snug transition-colors cursor-pointer ${
+                                      active
+                                        ? 'border-[#4F46E5] bg-[#EEF2FF] text-[#312E81] font-semibold'
+                                        : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#A5B4FC] hover:bg-[#EEF2FF]/50'
+                                    }`}
+                                  >
+                                    • {t.value}
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#334155] mb-1">
+                      Mode Kuota AI
+                    </label>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setAiQuotaMode('hemat')}
+                        className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                          aiQuotaMode === 'hemat'
+                            ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
+                            : 'border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <span className="text-xs font-bold">
+                          Mode Hemat Kuota (Direkomendasikan)
+                        </span>
+                        <span className="text-[10.5px] opacity-85">
+                          Prompt &amp; JSON ramping + cache 30 menit + akurasi kunci ketat.
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiQuotaMode('standar')}
+                        className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                          aiQuotaMode === 'standar'
+                            ? 'border-[#4F46E5] bg-[#EEF2FF] text-[#312E81]'
+                            : 'border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <span className="text-xs font-bold">
+                          Mode Standar (Detail Lebih Panjang)
+                        </span>
+                        <span className="text-[10.5px] opacity-85">
+                          Stimulus bacaan &amp; pembahasan sedikit lebih rinci (token lebih besar).
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                disabled={saving || !activePackage}
-                onClick={() => void handleApproveAiDraftsToBank()}
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer"
-              >
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Setujui &amp; Tambahkan ke Bank Soal</span>
-              </button>
+                <button
+                  type="submit"
+                  disabled={aiBusy}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#0284C7] px-5 py-2 text-xs font-bold text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {aiBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{aiBusy ? 'Menyusun JSON Soal...' : 'Buat Draf Soal AI'}</span>
+                </button>
+                <p className="text-[11px] text-[#64748B]">
+                  Mode Hemat Kuota memangkas ~35–45% token tanpa mengurangi akurasi, otomatis memakai cache untuk permintaan identik (0 kuota), serta merotasi seluruh API key cadangan di server.
+                </p>
+              </form>
+
+              {/* Layar Pratinjau Wajib Sebelum Masuk Bank Soal */}
+              {aiDraftQuestions.length > 0 && (
+                <section className="rounded-2xl border-2 border-[#A5B4FC] bg-[#EEF2FF]/45 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h5 className="font-display text-sm font-extrabold text-[#312E81]">
+                          Pratinjau &amp; Persetujuan Soal ({aiDraftQuestions.length})
+                        </h5>
+                        {aiMeta?.cacheHit && (
+                          <span className="rounded-md bg-[#CCFBF1] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]">
+                            Dari cache · 0 kuota
+                          </span>
+                        )}
+                        {!aiMeta?.cacheHit && aiMeta?.quotaMode === 'hemat' && (
+                          <span className="rounded-md bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                            Hemat Kuota
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#4338CA]">
+                        Periksa dan edit butir soal sebelum ditambahkan ke paket:{' '}
+                        <strong>{activePackage?.judul || '(Belum dipilih)'}</strong>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowRawJson((v) => !v)}
+                        className="rounded-lg border border-[#A5B4FC] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3730A3] cursor-pointer"
+                      >
+                        {showRawJson ? 'Sembunyikan JSON' : 'Lihat JSON'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyJson()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#A5B4FC] bg-white px-2.5 py-1 text-[11px] font-bold text-[#3730A3] cursor-pointer"
+                      >
+                        {copiedJson ? <Check className="h-3 w-3" /> : <ClipboardCopy className="h-3 w-3" />}
+                        {copiedJson ? 'Tersalin' : 'Salin JSON'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {showRawJson && (
+                    <pre className="max-h-[240px] overflow-auto rounded-xl border border-[#CBD5E1] bg-slate-900 p-3 text-[11px] text-emerald-300">
+                      {JSON.stringify({ questions: aiDraftQuestions }, null, 2)}
+                    </pre>
+                  )}
+
+                  <div className="space-y-2.5">
+                    {aiDraftQuestions.map((dq, idx) => (
+                      <div
+                        key={dq.id}
+                        className="rounded-xl border border-[#CBD5E1] bg-white p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-[#3730A3]">
+                            Draf #{idx + 1} · {dq.tipe} · {dq.bobot} poin
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAiDraftQuestions((prev) => prev.filter((item) => item.id !== dq.id))
+                            }
+                            className="text-[11px] font-bold text-[#B91C1C] cursor-pointer"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={dq.pertanyaan}
+                          onChange={(e) =>
+                            setAiDraftQuestions((prev) =>
+                              prev.map((item) =>
+                                item.id === dq.id ? { ...item, pertanyaan: e.target.value } : item
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                        />
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <input
+                            type="text"
+                            value={dq.kunci}
+                            onChange={(e) =>
+                              setAiDraftQuestions((prev) =>
+                                prev.map((item) =>
+                                  item.id === dq.id ? { ...item, kunci: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Kunci jawaban"
+                            className="rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs font-bold"
+                          />
+                          <input
+                            type="text"
+                            value={dq.pembahasan}
+                            onChange={(e) =>
+                              setAiDraftQuestions((prev) =>
+                                prev.map((item) =>
+                                  item.id === dq.id ? { ...item, pembahasan: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Pembahasan"
+                            className="rounded-lg border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={saving || !activePackage}
+                    onClick={() => void handleApproveAiDraftsToBank()}
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <span>Setujui &amp; Tambahkan ke Bank Soal</span>
+                  </button>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Daftar Soal Paket Aktif (selalu terlihat untuk kedua mode) */}
+          {activePackage && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <h4 className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
+                  Daftar Soal di &ldquo;{activePackage.judul}&rdquo; ({activePackage.questions.length} soal)
+                </h4>
+              </div>
+              {activePackage.questions.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-xs text-[#64748B]">
+                  Belum ada soal pada paket ini. Tambahkan secara manual atau gunakan mode{' '}
+                  <strong>Generator AI</strong> di atas.
+                </div>
+              ) : (
+                activePackage.questions.map((q, idx) => (
+                  <div
+                    key={q.id}
+                    className="rounded-xl border border-[#CBD5E1] bg-white p-3.5 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#0F2942]">
+                        #{idx + 1} · {q.mapel} · {q.tipe} · {q.bobot} poin
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditQuestion(q)}
+                          className="rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-bold text-[#334155] cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteQuestion(q.id)}
+                          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[#334155]">{q.pertanyaan}</p>
+                    <p className="text-[11px] text-[#0F766E] font-semibold">
+                      Kunci: {q.kunci} {q.kompetensi ? `· ${q.kompetensi}` : ''}
+                    </p>
+                  </div>
+                ))
+              )}
             </section>
           )}
         </div>
@@ -1672,39 +2128,110 @@ export function TeacherSimulasiTkaPanel({
           ================================================= */}
       {tab === 'rekap' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CBD5E1] bg-white p-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: 'all', label: 'Semua Jalur' },
-                { id: 'simulasi_ujian', label: 'Simulasi Ujian Sekolah' },
-                { id: 'tka', label: 'TKA (Literasi/Numerasi/Penalaran)' },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setRekapTrackFilter(opt.id as 'all' | TkaPackageType)}
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
-                    rekapTrackFilter === opt.id
-                      ? 'bg-[#4F46E5] text-white'
-                      : 'border border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#EEF2FF]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+          <div className="rounded-2xl border border-[#CBD5E1] bg-white p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all', label: 'Semua Jalur' },
+                  { id: 'simulasi_ujian', label: 'Simulasi Ujian Sekolah' },
+                  { id: 'tka', label: 'TKA (Literasi/Numerasi/Penalaran)' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setRekapTrackFilter(opt.id as 'all' | TkaPackageType);
+                      setConfirmDeleteBulk(false);
+                      setConfirmDeleteSubId(null);
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                      rekapTrackFilter === opt.id
+                        ? 'bg-[#4F46E5] text-white'
+                        : 'border border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#EEF2FF]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <select
+                value={rekapFilterPkgId}
+                onChange={(e) => {
+                  setRekapFilterPkgId(e.target.value);
+                  setConfirmDeleteBulk(false);
+                  setConfirmDeleteSubId(null);
+                }}
+                className="min-h-[38px] rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold"
+              >
+                <option value="all">Semua Paket ({submissions.length})</option>
+                {packages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.judul}
+                  </option>
+                ))}
+              </select>
             </div>
-            <select
-              value={rekapFilterPkgId}
-              onChange={(e) => setRekapFilterPkgId(e.target.value)}
-              className="min-h-[38px] rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold"
-            >
-              <option value="all">Semua Paket ({submissions.length})</option>
-              {packages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.judul}
-                </option>
-              ))}
-            </select>
+
+            {/* Aksi Ekspor PDF & Pembersihan Data Rekap */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
+              <p className="text-[11px] text-[#475569]">
+                Menampilkan <strong>{filteredSubmissions.length}</strong> hasil pengerjaan siswa.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={filteredSubmissions.length === 0 || pdfBusyKey !== null}
+                  onClick={() => void handleDownloadRecapPdf()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer"
+                >
+                  {pdfBusyKey === 'recap' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>Download PDF Rekap</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={filteredSubmissions.length === 0 || deletingSubBusy}
+                  onClick={() => {
+                    setConfirmDeleteBulk((v) => !v);
+                    setConfirmDeleteSubId(null);
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Hapus Terfilter ({filteredSubmissions.length})</span>
+                </button>
+              </div>
+            </div>
+
+            {confirmDeleteBulk && filteredSubmissions.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]">
+                <span>
+                  Hapus permanen <strong>{filteredSubmissions.length}</strong> hasil pengerjaan siswa sesuai filter saat ini? (Menghapus hasil juga membuka kembali akses 1× pengerjaan bagi siswa terkait.)
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={deletingSubBusy}
+                    onClick={() => void handleDeleteFilteredSubmissions()}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#DC2626] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
+                  >
+                    {deletingSubBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                    <span>Ya, Bersihkan</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingSubBusy}
+                    onClick={() => setConfirmDeleteBulk(false)}
+                    className="min-h-[32px] rounded-lg border border-[#CBD5E1] bg-white px-3 py-1 text-[11px] font-bold text-[#475569] cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Pemetaan Domain TKA: Literasi Membaca, Numerasi, Penalaran */}
@@ -1774,12 +2301,13 @@ export function TeacherSimulasiTkaPanel({
                     <th className="px-3.5 py-2.5 font-bold">Skor</th>
                     <th className="px-3.5 py-2.5 font-bold">Durasi</th>
                     <th className="px-3.5 py-2.5 font-bold">Status</th>
+                    <th className="px-3.5 py-2.5 font-bold text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9]">
                   {filteredSubmissions.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-[#64748B]">
+                      <td colSpan={6} className="px-4 py-6 text-center text-[#64748B]">
                         Belum ada hasil pengerjaan siswa.
                       </td>
                     </tr>
@@ -1798,7 +2326,7 @@ export function TeacherSimulasiTkaPanel({
                         </td>
                         <td className="px-3.5 py-2.5">
                           <span
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
                               sub.status === 'waktu_habis'
                                 ? 'bg-[#FEF3C7] text-[#B45309]'
                                 : 'bg-[#DCFCE7] text-[#15803D]'
@@ -1806,6 +2334,58 @@ export function TeacherSimulasiTkaPanel({
                           >
                             {sub.status === 'waktu_habis' ? 'Waktu Habis' : 'Selesai'}
                           </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                          {confirmDeleteSubId === sub.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingSubBusy}
+                                onClick={() => void handleDeleteSubmission(sub)}
+                                className="inline-flex min-h-[28px] items-center rounded-lg bg-[#DC2626] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                              >
+                                Ya
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingSubBusy}
+                                onClick={() => setConfirmDeleteSubId(null)}
+                                className="inline-flex min-h-[28px] items-center rounded-lg border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-bold text-[#475569] cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={pdfBusyKey !== null}
+                                onClick={() => void handleDownloadStudentPdf(sub)}
+                                title={`Download PDF hasil ${sub.studentName}`}
+                                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[11px] font-bold text-[#0F766E] hover:bg-[#CCFBF1] disabled:opacity-50 cursor-pointer"
+                              >
+                                {pdfBusyKey === sub.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <FileText className="h-3 w-3" aria-hidden="true" />
+                                )}
+                                <span>PDF</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingSubBusy}
+                                onClick={() => {
+                                  setConfirmDeleteSubId(sub.id);
+                                  setConfirmDeleteBulk(false);
+                                }}
+                                title={`Hapus hasil ${sub.studentName}`}
+                                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Award,
@@ -14,7 +15,9 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Maximize2,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -22,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   clearTkaDraft,
+  hasStudentCompletedTkaPackage,
   loadTkaDraft,
   saveTkaDraft,
   submitTkaSubmission,
@@ -35,6 +39,7 @@ import type {
 } from '../../types/kelasSaku';
 import {
   buildQuestionOrder,
+  buildTkaSubmissionId,
   computeTkaSubmission,
   formatDurationCompact,
   isValidTkaPinFormat,
@@ -74,6 +79,10 @@ export function StudentSimulasiTkaView({
   const [pinInput, setPinInput] = useState('');
   const [verifiedName, setVerifiedName] = useState('');
   const [accessiblePackages, setAccessiblePackages] = useState<TkaPackage[]>([]);
+  const [completedPackageIds, setCompletedPackageIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [startingPkgId, setStartingPkgId] = useState<string | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
 
@@ -86,19 +95,133 @@ export function StudentSimulasiTkaView({
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<TkaSubmission | null>(null);
+  const [focusOverlayVisible, setFocusOverlayVisible] = useState(false);
+  const [focusLeaveCount, setFocusLeaveCount] = useState(0);
+  const [isFullscreenActive, setIsFullscreenActive] = useState(false);
 
   const resultTopRef = useRef<HTMLElement | null>(null);
   const autoSubmittedRef = useRef<string | null>(null);
   const latestDraftRef = useRef<TkaExamDraft | null>(null);
+  const wasFullscreenEnteredRef = useRef(false);
+  const isExamFocusLocked = Boolean(activePackage && draft && !submitResult);
+
+  const requestFocusFullscreen = () => {
+    try {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!document.fullscreenElement) {
+        if (typeof el.requestFullscreen === 'function') {
+          void Promise.resolve(el.requestFullscreen()).catch(() => {});
+        } else if (typeof el.webkitRequestFullscreen === 'function') {
+          void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+        }
+      }
+    } catch {
+      // Abaikan jika browser/iframe membatasi fullscreen
+    }
+  };
+
+  const exitFocusFullscreen = () => {
+    wasFullscreenEnteredRef.current = false;
+    try {
+      const doc = document as Document & {
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      if (document.fullscreenElement) {
+        if (typeof doc.exitFullscreen === 'function') {
+          void Promise.resolve(doc.exitFullscreen()).catch(() => {});
+        } else if (typeof doc.webkitExitFullscreen === 'function') {
+          void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+        }
+      }
+    } catch {
+      // Abaikan jika browser tidak mendukung exitFullscreen
+    }
+  };
 
   // Beri tahu parent jika sedang aktif mengerjakan ujian
   useEffect(() => {
-    const active = Boolean(activePackage && draft && !submitResult);
-    onActiveExamChange?.(active);
+    onActiveExamChange?.(isExamFocusLocked);
     return () => {
       onActiveExamChange?.(false);
     };
-  }, [activePackage, draft, submitResult, onActiveExamChange]);
+  }, [isExamFocusLocked, onActiveExamChange]);
+
+  // Penjaga Mode Fokus Ketat selama siswa sedang mengerjakan Simulasi Ujian & TKA
+  useEffect(() => {
+    if (!isExamFocusLocked) {
+      setFocusOverlayVisible(false);
+      setIsFullscreenActive(false);
+      return;
+    }
+
+    const triggerFocusWarning = () => {
+      setFocusLeaveCount((c) => c + 1);
+      setFocusOverlayVisible(true);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        triggerFocusWarning();
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreenActive(active);
+      if (active) {
+        wasFullscreenEnteredRef.current = true;
+      } else if (wasFullscreenEnteredRef.current) {
+        triggerFocusWarning();
+      }
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue =
+        'Ujian Simulasi & TKA masih berlangsung. Kumpulkan jawaban sebelum keluar.';
+      return e.returnValue;
+    };
+
+    const handlePopState = () => {
+      window.history.pushState({ tkaFocusGuard: true }, '', window.location.href);
+      triggerFocusWarning();
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ['t', 'n', 'w', 'l'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        triggerFocusWarning();
+      }
+    };
+
+    window.history.pushState({ tkaFocusGuard: true }, '', window.location.href);
+    setIsFullscreenActive(Boolean(document.fullscreenElement));
+    if (document.fullscreenElement) {
+      wasFullscreenEnteredRef.current = true;
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('popstate', handlePopState);
+    document.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('popstate', handlePopState);
+      document.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExamFocusLocked]);
 
   // Auto-scroll ke bagian atas kartu nilai ketika selesai mengumpulkan
   useEffect(() => {
@@ -211,12 +334,13 @@ export function StudentSimulasiTkaView({
       }
       if (result.matchedPackages.length === 0) {
         setGateError(
-          'Nama Lengkap atau PIN tidak sesuai dengan paket Simulasi & TKA yang sedang aktif. Periksa kembali ejaan nama dan PIN dari guru.'
+          'Nama Lengkap atau PIN tidak sesuai dengan paket Simulasi Ujian & TKA yang sedang aktif. Periksa kembali ejaan nama dan PIN dari guru.'
         );
         return;
       }
       setVerifiedName(result.cleanName);
       setAccessiblePackages(result.matchedPackages);
+      setCompletedPackageIds(new Set(result.completedPackageIds));
       setSubmitResult(null);
       setActivePackage(null);
       setDraft(null);
@@ -227,12 +351,38 @@ export function StudentSimulasiTkaView({
     }
   };
 
-  const handleStartPackage = (pkg: TkaPackage) => {
+  const handleStartPackage = async (pkg: TkaPackage) => {
     if (!pkg.questions || pkg.questions.length === 0) {
       setGateError('Paket ini belum memiliki butir soal. Hubungi gurumu.');
       return;
     }
+    if (completedPackageIds.has(pkg.id)) {
+      setGateError(
+        `Kamu sudah menyelesaikan "${pkg.judul}". Setiap siswa hanya diperbolehkan mengerjakan 1 kali.`
+      );
+      return;
+    }
+
+    setStartingPkgId(pkg.id);
     setGateError(null);
+    try {
+      const alreadyDone = await hasStudentCompletedTkaPackage(pkg.id, verifiedName);
+      if (alreadyDone) {
+        setCompletedPackageIds((prev) => {
+          const next = new Set(prev);
+          next.add(pkg.id);
+          return next;
+        });
+        clearTkaDraft(pkg.id, verifiedName);
+        setGateError(
+          `Kamu sudah menyelesaikan "${pkg.judul}". Setiap siswa hanya diperbolehkan mengerjakan 1 kali. Hubungi guru jika perlu membuka ulang.`
+        );
+        return;
+      }
+    } finally {
+      setStartingPkgId(null);
+    }
+
     setSubmitResult(null);
     setConfirmSubmitOpen(false);
     setShowNavDrawer(false);
@@ -265,7 +415,10 @@ export function StudentSimulasiTkaView({
     setActivePackage(pkg);
     setDraft(nextDraft);
     setCurrentIndex(0);
+    setFocusLeaveCount(0);
+    setFocusOverlayVisible(false);
     setRemainingSeconds(Math.max(0, Math.ceil((nextDraft.endTimeMs - Date.now()) / 1000)));
+    requestFocusFullscreen();
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -331,16 +484,26 @@ export function StudentSimulasiTkaView({
         1,
         Math.round((Date.now() - draft.startTimeMs) / 1000)
       );
+      const studentName = verifiedName || draft.studentName;
+      const submissionId = await buildTkaSubmissionId(activePackage.id, studentName);
       const computed = computeTkaSubmission({
         pkg: activePackage,
-        studentName: verifiedName || draft.studentName,
+        studentName,
         answers: draft.answers,
         durationSeconds,
         status,
+        submissionId,
       });
       await submitTkaSubmission(computed);
       clearTkaDraft(activePackage.id, draft.studentName);
       latestDraftRef.current = null;
+      setCompletedPackageIds((prev) => {
+        const next = new Set(prev);
+        next.add(activePackage.id);
+        return next;
+      });
+      setFocusOverlayVisible(false);
+      exitFocusFullscreen();
       setSubmitResult(computed);
     } finally {
       setIsSubmitting(false);
@@ -590,6 +753,36 @@ export function StudentSimulasiTkaView({
 
     return (
       <div className="mx-auto max-w-3xl space-y-4">
+        {/* Spanduk Peringatan Mode Fokus Aktif */}
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F59E0B] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-[#D97706]" aria-hidden="true" />
+            <span className="font-bold leading-snug">
+              Mode Fokus Aktif · Tidak boleh keluar sebelum menekan Kumpulkan Jawaban.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {focusLeaveCount > 0 && (
+              <span className="rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#B91C1C] tabular-nums">
+                {focusLeaveCount}× keluar fokus
+              </span>
+            )}
+            {!isFullscreenActive && (
+              <button
+                type="button"
+                onClick={requestFocusFullscreen}
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#FCD34D] bg-white px-2.5 py-1 text-[11px] font-bold text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
+              >
+                <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                <span>Layar Penuh</span>
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Bilah Timer Sticky */}
         <div
           className={`sticky top-[62px] sm:top-[68px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 shadow-sm backdrop-blur-md ${
@@ -939,6 +1132,51 @@ export function StudentSimulasiTkaView({
             </div>
           </div>
         )}
+
+        {/* Layar Peringatan Keras Saat Siswa Keluar Dari Mode Fokus */}
+        {focusOverlayVisible && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="tka-focus-lock-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/92 p-4 backdrop-blur-sm"
+          >
+            <div className="w-full max-w-md rounded-2xl border-2 border-[#F59E0B] bg-white p-6 text-center shadow-2xl space-y-4">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#D97706]">
+                <AlertTriangle className="h-7 w-7" aria-hidden="true" />
+              </div>
+              <div className="space-y-2">
+                <h3
+                  id="tka-focus-lock-title"
+                  className="font-display text-lg font-extrabold text-[#0F2942]"
+                >
+                  Mode Fokus Simulasi Ujian &amp; TKA Aktif!
+                </h3>
+                <p className="text-xs sm:text-sm leading-relaxed text-[#475569]">
+                  Kamu belum selesai mengerjakan. Kamu tidak diperbolehkan keluar dari pengerjaan ini sebelum menekan tombol{' '}
+                  <strong className="text-[#0F766E]">Kumpulkan Jawaban</strong>.
+                </p>
+              </div>
+              {focusLeaveCount > 0 && (
+                <p className="inline-flex items-center gap-1.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#B91C1C]">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Terdeteksi keluar fokus sebanyak {focusLeaveCount} kali.</span>
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusOverlayVisible(false);
+                  requestFocusFullscreen();
+                }}
+                className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#0284C7] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:opacity-95 cursor-pointer"
+              >
+                <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                <span>Kembali Mengerjakan Sekarang</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -968,6 +1206,7 @@ export function StudentSimulasiTkaView({
             onClick={() => {
               setVerifiedName('');
               setAccessiblePackages([]);
+              setCompletedPackageIds(new Set());
               setPinInput('');
             }}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-bold text-[#475569] hover:text-[#0F2942] cursor-pointer"
@@ -986,14 +1225,20 @@ export function StudentSimulasiTkaView({
 
         <div className="grid grid-cols-1 gap-3">
           {accessiblePackages.map((pkg) => {
-            const existingDraft = loadTkaDraft(pkg.id, verifiedName);
+            const isCompleted = completedPackageIds.has(pkg.id);
+            const existingDraft = isCompleted ? null : loadTkaDraft(pkg.id, verifiedName);
             const hasOngoingDraft = Boolean(
               existingDraft && existingDraft.endTimeMs > Date.now()
             );
+            const isChecking = startingPkgId === pkg.id;
             return (
               <div
                 key={pkg.id}
-                className="rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-5 shadow-xs space-y-3"
+                className={`rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3 ${
+                  isCompleted
+                    ? 'border-[#CBD5E1] bg-[#F8FAFC]'
+                    : 'border-[#CFE2F3] bg-white'
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
@@ -1007,9 +1252,21 @@ export function StudentSimulasiTkaView({
                       >
                         {pkg.jenis === 'tka' ? 'TKA' : 'Simulasi Ujian'}
                       </span>
-                      <span className="rounded-md bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
-                        Aktif
-                      </span>
+                      {isCompleted ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#E2E8F0] px-2 py-0.5 text-[10px] font-bold text-[#334155]">
+                          <Lock className="h-3 w-3" aria-hidden="true" />
+                          Sudah Dikerjakan (1×)
+                        </span>
+                      ) : (
+                        <>
+                          <span className="rounded-md bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                            Aktif
+                          </span>
+                          <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-bold text-[#475569]">
+                            1× Pengerjaan
+                          </span>
+                        </>
+                      )}
                       {hasOngoingDraft && (
                         <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
                           Draf Tersimpan
@@ -1025,24 +1282,54 @@ export function StudentSimulasiTkaView({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleStartPackage(pkg)}
-                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#0284C7] px-5 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 cursor-pointer"
-                  >
-                    <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                    <span>{hasOngoingDraft ? 'Lanjutkan Ujian' : 'Mulai Kerjakan'}</span>
-                  </button>
+                  {isCompleted ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-[#E2E8F0] px-5 py-2 text-xs font-bold text-[#475569] cursor-not-allowed"
+                    >
+                      <CheckCircle2 className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+                      <span>Selesai (1×)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isChecking}
+                      onClick={() => void handleStartPackage(pkg)}
+                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#0284C7] px-5 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                    >
+                      {isChecking ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>
+                        {isChecking
+                          ? 'Memeriksa...'
+                          : hasOngoingDraft
+                          ? 'Lanjutkan Ujian'
+                          : 'Mulai Kerjakan'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-[11px] text-[#64748B] border-t border-[#F1F5F9] pt-2.5">
-                  <span>{pkg.acakSoal ? 'Urutan soal diacak' : 'Urutan soal tetap'}</span>
-                  <span>·</span>
-                  <span>
-                    {pkg.tampilkanPembahasan
-                      ? 'Pembahasan tampil setelah selesai'
-                      : 'Pembahasan disembunyikan'}
-                  </span>
+                  {isCompleted ? (
+                    <span className="text-[#475569] font-medium">
+                      Paket ini sudah kamu selesaikan (batas 1 kali pengerjaan). Hubungi guru jika perlu membuka ulang.
+                    </span>
+                  ) : (
+                    <>
+                      <span>{pkg.acakSoal ? 'Urutan soal diacak' : 'Urutan soal tetap'}</span>
+                      <span>·</span>
+                      <span>
+                        {pkg.tampilkanPembahasan
+                          ? 'Pembahasan tampil setelah selesai'
+                          : 'Pembahasan disembunyikan'}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -1068,7 +1355,7 @@ export function StudentSimulasiTkaView({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <h2 className="font-display text-base sm:text-xl font-extrabold text-[#0F2942]">
-                Simulasi &amp; TKA
+                Simulasi Ujian &amp; TKA
               </h2>
               <span className="rounded-md bg-[#4F46E5] px-2 py-0.5 text-[10px] font-bold text-white">
                 Kelas 6
@@ -1183,7 +1470,7 @@ export function StudentSimulasiTkaView({
               ) : (
                 <>
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  <span>Masuk Simulasi &amp; TKA</span>
+                  <span>Masuk Simulasi Ujian &amp; TKA</span>
                 </>
               )}
             </button>

@@ -190,8 +190,66 @@ export function resolveApiKeyWithSource(env: BackendEnv): {
   return { apiKey: null, source: null };
 }
 
+export function resolveAllApiKeys(
+  env: BackendEnv
+): Array<{ apiKey: string; source: string }> {
+  const combined: Record<string, unknown> = {
+    ...getProcessEnvSafe(),
+    ...(env || {}),
+  };
+
+  const lowerLookup = new Map<string, { originalKey: string; value: string }>();
+  for (const [originalKey, rawVal] of Object.entries(combined)) {
+    const cleaned = cleanSecretString(rawVal);
+    if (!cleaned) continue;
+    const lower = originalKey.toLowerCase();
+    if (!lowerLookup.has(lower)) {
+      lowerLookup.set(lower, { originalKey, value: cleaned });
+    }
+  }
+
+  const seenKeys = new Set<string>();
+  const results: Array<{ apiKey: string; source: string }> = [];
+  const pushHit = (hit: { originalKey: string; value: string }) => {
+    if (seenKeys.has(hit.value)) return;
+    seenKeys.add(hit.value);
+    results.push({ apiKey: hit.value, source: hit.originalKey });
+  };
+
+  for (const candidate of PRIORITY_API_KEY_NAMES) {
+    const hit = lowerLookup.get(candidate);
+    if (hit) pushHit(hit);
+  }
+
+  const numberedKeys = Array.from(lowerLookup.entries())
+    .filter(
+      ([lower, hit]) =>
+        (lower.includes('gemini') || (lower.includes('api') && lower.includes('key'))) &&
+        hit.value.startsWith('AIza')
+    )
+    .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }));
+
+  for (const [, hit] of numberedKeys) {
+    pushHit(hit);
+  }
+
+  return results;
+}
+
 export function resolveApiKey(env: BackendEnv): string | null {
   return resolveApiKeyWithSource(env).apiKey;
+}
+
+function createAiClientForKey(apiKey: string, timeoutMs = 15000): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: timeoutMs,
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 }
 
 function getAiClient(env: BackendEnv, timeoutMs = 15000): GoogleGenAI | null {
@@ -1229,12 +1287,101 @@ export async function handleQuizGeneration(
   }
 }
 
+const TKA_CACHE_TTL_MS = 30 * 60 * 1000;
+const TKA_CACHE_MAX_ENTRIES = 100;
+const TKA_COOLDOWN_MS = 60 * 1000;
+
+const tkaGenCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    questions: Array<Record<string, unknown>>;
+    modelUsed: string;
+    quotaMode: 'hemat' | 'standar';
+  }
+>();
+const tkaKeyCooldowns = new Map<string, number>();
+
+function normalizeTkaCacheKey(parts: {
+  subject: string;
+  topic: string;
+  count: number;
+  difficulty: string;
+  allowedTypes: string[];
+  quotaMode: string;
+}): string {
+  return [
+    parts.quotaMode,
+    parts.subject.toLowerCase().trim(),
+    parts.topic.toLowerCase().replace(/\s+/g, ' ').trim(),
+    String(parts.count),
+    parts.difficulty,
+    [...parts.allowedTypes].sort().join(','),
+  ].join('|');
+}
+
+function setTkaCacheEntry(
+  key: string,
+  value: {
+    questions: Array<Record<string, unknown>>;
+    modelUsed: string;
+    quotaMode: 'hemat' | 'standar';
+  }
+): void {
+  if (tkaGenCache.size >= TKA_CACHE_MAX_ENTRIES) {
+    const oldestKey = tkaGenCache.keys().next().value;
+    if (oldestKey) tkaGenCache.delete(oldestKey);
+  }
+  tkaGenCache.set(key, {
+    ...value,
+    expiresAt: Date.now() + TKA_CACHE_TTL_MS,
+  });
+}
+
+function normalizeAiTkaKey(
+  tipe: 'pg' | 'pg_kompleks' | 'benar_salah' | 'isian_singkat',
+  rawKey: unknown,
+  opsi: string[]
+): string {
+  const cleaned = typeof rawKey === 'string' ? rawKey.trim() : '';
+  if (tipe === 'pg') {
+    const letter = cleaned.match(/^([A-D])\b/i)?.[1]?.toUpperCase();
+    if (letter) return letter;
+    return 'A';
+  }
+  if (tipe === 'pg_kompleks') {
+    const letters = Array.from(
+      new Set(
+        cleaned
+          .toUpperCase()
+          .split(/[^A-D]+/)
+          .filter((ch) => /^[A-D]$/.test(ch))
+      )
+    ).sort();
+    return letters.length > 0 ? letters.join(',') : 'A,B';
+  }
+  if (tipe === 'benar_salah') {
+    return /^s/i.test(cleaned) ? 'Salah' : 'Benar';
+  }
+  if (cleaned) return cleaned.slice(0, 200);
+  return opsi[0] ? opsi[0].slice(0, 200) : '';
+}
+
+function ensureFourLabeledOptions(rawOpsi: string[]): string[] {
+  const labels = ['A', 'B', 'C', 'D'];
+  return rawOpsi.slice(0, 4).map((opt, idx) => {
+    const trimmed = opt.trim();
+    if (/^[A-D]\s*[.):\-]/i.test(trimmed)) return trimmed;
+    return `${labels[idx]}. ${trimmed}`;
+  });
+}
+
 export async function handleTkaQuestionGeneration(
   body: unknown,
   env: BackendEnv
 ): Promise<ApiHandlerResult> {
-  const ai = getAiClient(env, 25000);
-  if (!ai) {
+  const apiKeys = resolveAllApiKeys(env);
+  if (apiKeys.length === 0) {
     return {
       status: 503,
       body: {
@@ -1251,9 +1398,10 @@ export async function handleTkaQuestionGeneration(
     count?: unknown;
     difficulty?: unknown;
     questionTypes?: unknown;
+    quotaMode?: unknown;
   };
 
-  const topic = typeof input.topic === 'string' ? input.topic.trim().slice(0, 200) : '';
+  const topic = typeof input.topic === 'string' ? input.topic.trim().slice(0, 400) : '';
   const subject =
     typeof input.subject === 'string' && input.subject.trim()
       ? input.subject.trim().slice(0, 80)
@@ -1268,6 +1416,8 @@ export async function handleTkaQuestionGeneration(
     input.difficulty === 'Tantangan'
       ? input.difficulty
       : 'Sedang';
+  const quotaMode: 'hemat' | 'standar' =
+    input.quotaMode === 'standar' ? 'standar' : 'hemat';
   const requestedTypes = Array.isArray(input.questionTypes)
     ? input.questionTypes.filter(
         (t): t is string =>
@@ -1290,170 +1440,239 @@ export async function handleTkaQuestionGeneration(
     };
   }
 
-  const promptText = `Buat tepat ${count} butir soal Simulasi Ujian / Tes Kemampuan Akademik (TKA) untuk Kelas 6 SD (Kurikulum Merdeka) dalam Bahasa Indonesia.
+  // Hemat kuota 100%: cek cache untuk parameter identik (0 token API)
+  const cacheKey = normalizeTkaCacheKey({
+    subject,
+    topic,
+    count,
+    difficulty,
+    allowedTypes,
+    quotaMode,
+  });
+  const cached = tkaGenCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    const freshQuestions = cached.questions.map((q, idx) => ({
+      ...q,
+      id: `tka-${Date.now()}-${idx + 1}`,
+    }));
+    return {
+      status: 200,
+      body: {
+        subject,
+        topic,
+        difficulty,
+        quotaMode: cached.quotaMode,
+        modelUsed: cached.modelUsed,
+        cacheHit: true,
+        questions: freshQuestions,
+      },
+    };
+  }
+
+  const isHemat = quotaMode === 'hemat';
+  const promptText = isHemat
+    ? `Buat ${count} soal TKA/US Kelas 6 SD (Kurikulum Merdeka). Mapel: ${subject}. Topik: ${topic}. Level: ${difficulty}. Tipe: ${allowedTypes.join('/')}.
+Aturan wajib akurat:
+- kompetensi: indikator singkat.
+- stimulus: konteks ringkas 1-2 kalimat tanpa LaTeX.
+- pertanyaan: jelas, tepat konsep, 1 jawaban pasti.
+- opsi: pg & pg_kompleks=4 opsi "A. ..." s.d. "D. ..."; benar_salah=["Benar","Salah"]; isian_singkat=[].
+- kunci: pg="A"|"B"|"C"|"D"; pg_kompleks="A,C" (2-3 benar); benar_salah="Benar"|"Salah"; isian_singkat=jawaban singkat (sinonim dipisah "|").
+- bobot: 10 (atau 5-20).
+- pembahasan: 1 kalimat padat & akurat.`
+    : `Buat tepat ${count} butir soal Simulasi Ujian / Tes Kemampuan Akademik (TKA) untuk Kelas 6 SD (Kurikulum Merdeka) dalam Bahasa Indonesia.
 Mata Pelajaran: ${subject}
 Topik: ${topic}
 Tingkat Kesulitan Dominan: ${difficulty}
 Jenis soal yang digunakan (variasikan dari daftar ini): ${allowedTypes.join(', ')}.
 
-Aturan format setiap butir soal:
-- "id": string unik seperti "tka-q-1", "tka-q-2", dst.
-- "mapel": "${subject}"
+Aturan akurasi setiap butir soal:
 - "kompetensi": indikator kompetensi singkat (contoh: "Menyelesaikan masalah pecahan senilai").
-- "stimulus": konteks bacaan singkat, data tabel teks, atau cerita soal (boleh ringkas 1-3 kalimat).
-- "pertanyaan": pertanyaan jelas untuk siswa kelas 6 SD tanpa kode LaTeX.
+- "stimulus": konteks bacaan singkat, data tabel teks, atau cerita soal (2-3 kalimat jelas tanpa kode LaTeX).
+- "pertanyaan": pertanyaan jelas untuk siswa kelas 6 SD dan selaras dengan kunci jawaban.
 - "tipe": salah satu dari "pg", "pg_kompleks", "benar_salah", "isian_singkat".
-- "opsi":
-  * untuk "pg": wajib 4 opsi berlabel "A. ...", "B. ...", "C. ...", "D. ...".
-  * untuk "pg_kompleks": wajib 4 opsi berlabel "A. ...", "B. ...", "C. ...", "D. ..." (ada 2 atau 3 jawaban benar).
-  * untuk "benar_salah": wajib ["Benar", "Salah"].
-  * untuk "isian_singkat": wajib [].
-- "kunci":
-  * untuk "pg": huruf tunggal "A", "B", "C", atau "D".
-  * untuk "pg_kompleks": huruf dipisah koma tanpa spasi, contoh "A,C".
-  * untuk "benar_salah": "Benar" atau "Salah".
-  * untuk "isian_singkat": jawaban singkat tepat (gunakan "|" untuk sinonim bila perlu).
+- "opsi": pg & pg_kompleks wajib 4 opsi berlabel "A. ...", "B. ...", "C. ...", "D. ..."; benar_salah wajib ["Benar", "Salah"]; isian_singkat wajib [].
+- "kunci": pg huruf tunggal A-D; pg_kompleks huruf dipisah koma contoh "A,C"; benar_salah "Benar"|"Salah"; isian_singkat jawaban singkat tepat ("|" untuk sinonim).
 - "bobot": angka bulat 5 sampai 20 (umumnya 10).
-- "pembahasan": penjelasan langkah penyelesaian ramah anak SD (1-2 kalimat).
-
-Keluarkan HANYA JSON valid sesuai schema.`;
+- "pembahasan": penjelasan langkah penyelesaian ramah anak SD (1-2 kalimat akurat).`;
 
   const models = getQuizModelCandidates(env);
   let lastError: unknown;
+  let attempts = 0;
+  const nowMs = Date.now();
 
-  for (const model of models) {
-    try {
-      const isGemini4 = model.startsWith('gemini-4');
-      const response = await ai.models.generateContent({
-        model,
-        contents: promptText,
-        config: {
-          systemInstruction:
-            'Kamu penyusun soal TKA dan Simulasi Ujian Kelas 6 SD yang akurat, edukatif, dan bebas bias. Keluarkan hanya JSON valid sesuai schema.',
-          safetySettings: STRICT_SAFETY_SETTINGS,
-          ...(!isGemini4 ? { temperature: 0.35 } : {}),
-          maxOutputTokens: Math.min(6000, Math.max(2000, count * 420)),
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: { type: Type.STRING },
-                    mapel: { type: Type.STRING },
-                    kompetensi: { type: Type.STRING },
-                    stimulus: { type: Type.STRING },
-                    pertanyaan: { type: Type.STRING },
-                    tipe: { type: Type.STRING },
-                    opsi: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
+  for (const { apiKey, source } of apiKeys) {
+    const ai = createAiClientForKey(apiKey, 25000);
+    for (const model of models) {
+      const cooldownKey = `${source}:${model}`;
+      const cooldownUntil = tkaKeyCooldowns.get(cooldownKey) || 0;
+      if (cooldownUntil > nowMs) {
+        continue;
+      }
+
+      attempts += 1;
+      try {
+        const isGemini4 = model.startsWith('gemini-4');
+        const response = await ai.models.generateContent({
+          model,
+          contents: promptText,
+          config: {
+            systemInstruction: isHemat
+              ? 'Penyusun soal Kelas 6 SD akurat. Keluarkan JSON sesuai schema, verifikasi hitung/fakta sebelum menjawab.'
+              : 'Kamu penyusun soal TKA dan Simulasi Ujian Kelas 6 SD yang akurat, edukatif, dan bebas bias. Pastikan kunci jawaban benar secara konsep dan keluarkan hanya JSON valid sesuai schema.',
+            safetySettings: STRICT_SAFETY_SETTINGS,
+            ...(!isGemini4 ? { temperature: isHemat ? 0.2 : 0.3 } : {}),
+            maxOutputTokens: isHemat
+              ? Math.min(4200, Math.max(900, count * 290))
+              : Math.min(6000, Math.max(1600, count * 420)),
+            responseMimeType: 'application/json',
+            // Schema ramping tanpa field duplikat (id & mapel diisi server -> hemat token output!)
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      kompetensi: { type: Type.STRING },
+                      stimulus: { type: Type.STRING },
+                      pertanyaan: { type: Type.STRING },
+                      tipe: { type: Type.STRING },
+                      opsi: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                      kunci: { type: Type.STRING },
+                      bobot: { type: Type.INTEGER },
+                      pembahasan: { type: Type.STRING },
                     },
-                    kunci: { type: Type.STRING },
-                    bobot: { type: Type.INTEGER },
-                    pembahasan: { type: Type.STRING },
+                    required: [
+                      'kompetensi',
+                      'stimulus',
+                      'pertanyaan',
+                      'tipe',
+                      'opsi',
+                      'kunci',
+                      'bobot',
+                      'pembahasan',
+                    ],
                   },
-                  required: [
-                    'id',
-                    'mapel',
-                    'kompetensi',
-                    'stimulus',
-                    'pertanyaan',
-                    'tipe',
-                    'opsi',
-                    'kunci',
-                    'bobot',
-                    'pembahasan',
-                  ],
                 },
               },
+              required: ['questions'],
             },
-            required: ['questions'],
           },
-        },
-      });
+        });
 
-      const parsed = parseJsonResponse<{ questions?: unknown }>(response.text);
-      if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
-        throw new Error('INVALID_AI_TKA_RESPONSE');
-      }
+        const parsed = parseJsonResponse<{ questions?: unknown }>(response.text);
+        if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+          throw new Error('INVALID_AI_TKA_RESPONSE');
+        }
 
-      const normalized = parsed.questions
-        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
-        .map((item, idx) => {
-          const rawType = String(item.tipe || 'pg');
-          const tipe =
-            rawType === 'pg_kompleks' ||
-            rawType === 'benar_salah' ||
-            rawType === 'isian_singkat'
-              ? rawType
-              : 'pg';
-          const rawOpsi = Array.isArray(item.opsi)
-            ? item.opsi.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
-            : [];
-          const opsi =
-            tipe === 'benar_salah'
-              ? ['Benar', 'Salah']
-              : tipe === 'isian_singkat'
-              ? []
-              : rawOpsi.slice(0, 4);
-          const rawBobot = Number(item.bobot);
-          const bobot =
-            Number.isFinite(rawBobot) && rawBobot >= 1 && rawBobot <= 100
-              ? Math.round(rawBobot)
-              : 10;
-          return {
-            id: `tka-${Date.now()}-${idx + 1}`,
-            mapel:
-              typeof item.mapel === 'string' && item.mapel.trim()
-                ? item.mapel.trim().slice(0, 80)
-                : subject,
-            kompetensi:
-              typeof item.kompetensi === 'string' && item.kompetensi.trim()
-                ? item.kompetensi.trim().slice(0, 160)
-                : topic,
-            stimulus:
-              typeof item.stimulus === 'string' ? item.stimulus.trim().slice(0, 1200) : '',
-            pertanyaan:
-              typeof item.pertanyaan === 'string' ? item.pertanyaan.trim().slice(0, 1000) : '',
-            tipe,
-            opsi,
-            kunci: typeof item.kunci === 'string' ? item.kunci.trim().slice(0, 200) : '',
-            bobot,
-            pembahasan:
-              typeof item.pembahasan === 'string' ? item.pembahasan.trim().slice(0, 600) : '',
-            tingkatKesulitan: difficulty,
-          };
-        })
-        .filter((q) => q.pertanyaan.length > 0);
+        const normalized = parsed.questions
+          .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+          .map((item, idx) => {
+            const rawType = String(item.tipe || 'pg');
+            const tipe: 'pg' | 'pg_kompleks' | 'benar_salah' | 'isian_singkat' =
+              rawType === 'pg_kompleks' ||
+              rawType === 'benar_salah' ||
+              rawType === 'isian_singkat'
+                ? rawType
+                : 'pg';
+            const rawOpsi = Array.isArray(item.opsi)
+              ? item.opsi.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+              : [];
+            const opsi =
+              tipe === 'benar_salah'
+                ? ['Benar', 'Salah']
+                : tipe === 'isian_singkat'
+                ? []
+                : ensureFourLabeledOptions(rawOpsi);
+            const rawBobot = Number(item.bobot);
+            const bobot =
+              Number.isFinite(rawBobot) && rawBobot >= 1 && rawBobot <= 100
+                ? Math.round(rawBobot)
+                : 10;
+            const kunci = normalizeAiTkaKey(tipe, item.kunci, opsi);
+            return {
+              id: `tka-${Date.now()}-${idx + 1}`,
+              mapel: subject,
+              kompetensi:
+                typeof item.kompetensi === 'string' && item.kompetensi.trim()
+                  ? item.kompetensi.trim().slice(0, 160)
+                  : topic,
+              stimulus:
+                typeof item.stimulus === 'string' ? item.stimulus.trim().slice(0, 1200) : '',
+              pertanyaan:
+                typeof item.pertanyaan === 'string' ? item.pertanyaan.trim().slice(0, 1000) : '',
+              tipe,
+              opsi,
+              kunci,
+              bobot,
+              pembahasan:
+                typeof item.pembahasan === 'string' ? item.pembahasan.trim().slice(0, 600) : '',
+              tingkatKesulitan: difficulty,
+            };
+          })
+          .filter(
+            (q) =>
+              q.pertanyaan.length > 0 &&
+              q.kunci.length > 0 &&
+              (q.tipe === 'isian_singkat' ||
+                q.tipe === 'benar_salah' ||
+                q.opsi.length >= 2)
+          );
 
-      if (normalized.length === 0) {
-        throw new Error('EMPTY_AI_TKA_QUESTIONS');
-      }
+        if (normalized.length === 0) {
+          throw new Error('EMPTY_AI_TKA_QUESTIONS');
+        }
 
-      return {
-        status: 200,
-        body: {
-          subject,
-          topic,
-          difficulty,
+        setTkaCacheEntry(cacheKey, {
           questions: normalized,
-        },
-      };
-    } catch (err) {
-      lastError = err;
-      continue;
+          modelUsed: model,
+          quotaMode,
+        });
+
+        return {
+          status: 200,
+          body: {
+            subject,
+            topic,
+            difficulty,
+            quotaMode,
+            modelUsed: model,
+            cacheHit: false,
+            questions: normalized,
+          },
+        };
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (isQuotaOrRateLimitError(err)) {
+          tkaKeyCooldowns.set(cooldownKey, Date.now() + TKA_COOLDOWN_MS);
+        }
+        console.warn(`[TKA AI] Percobaan gagal (key=${source}, model=${model}):`, msg);
+        continue;
+      }
     }
   }
 
-  console.error('Error /api/guru/tka/generate:', lastError);
+  console.error(`Error /api/guru/tka/generate after ${attempts} attempts:`, lastError);
   const mapped = mapGeminiError(lastError);
+  if (mapped.status === 429 && apiKeys.length > 0) {
+    return {
+      status: 429,
+      body: {
+        code: mapped.code,
+        error: `Kuota gratis sementara habis pada ${apiKeys.length} API key yang tersedia. Tunggu ~1 menit lalu coba lagi, atau gunakan Mode Hemat Kuota dengan jumlah soal lebih sedikit (mis. 3–5 soal per sekali generate).`,
+      },
+    };
+  }
   return {
     status: mapped.status,
     body: { code: mapped.code, error: mapped.error },
   };
 }
+
 

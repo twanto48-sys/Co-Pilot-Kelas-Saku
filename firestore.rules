@@ -319,6 +319,31 @@ service cloud.firestore {
         data.submittedAtMs >= 0;
     }
 
+    function isValidTkaLock(data, lockId) {
+      return data.keys().hasAll([
+          'id',
+          'packageId',
+          'ownerUid',
+          'completedAtMs'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'packageId',
+          'ownerUid',
+          'completedAtMs'
+        ]) &&
+        data.id is string &&
+        data.id == lockId &&
+        isValidId(data.id) &&
+        data.packageId is string &&
+        isValidId(data.packageId) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 1 &&
+        data.ownerUid.size() <= 128 &&
+        data.completedAtMs is number &&
+        data.completedAtMs >= 0;
+    }
+
     function isValidTkaRosterStudent(data, rosterId) {
       return data.keys().hasAll([
           'id',
@@ -334,6 +359,7 @@ service cloud.firestore {
           'ownerUid',
           'schoolName',
           'studentName',
+          'pin',
           'pinHash',
           'createdAtMs',
           'updatedAtMs'
@@ -349,6 +375,7 @@ service cloud.firestore {
         data.studentName is string &&
         data.studentName.size() >= 2 &&
         data.studentName.size() <= 80 &&
+        (!('pin' in data) || (data.pin is string && (data.pin == '' || data.pin.matches('^[0-9]{4,6}$')))) &&
         data.pinHash is string &&
         data.pinHash.size() >= 16 &&
         data.pinHash.size() <= 128 &&
@@ -1693,6 +1720,22 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerifiedAuth() &&
         isValidId(submissionId) &&
+        isGrade6Teacher() &&
+        (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
+    }
+
+    // Penanda kunci 1 kali pengerjaan per siswa per paket (tanpa nama/nilai/PII)
+    match /simulasiTkaLocks/{lockId} {
+      allow get: if isValidId(lockId);
+      allow list: if false;
+      allow create: if isValidId(lockId) &&
+        isValidTkaLock(incoming(), lockId) &&
+        exists(/databases/$(database)/documents/simulasiTkaPackages/$(incoming().packageId)) &&
+        get(/databases/$(database)/documents/simulasiTkaPackages/$(incoming().packageId)).data.status == 'aktif' &&
+        get(/databases/$(database)/documents/simulasiTkaPackages/$(incoming().packageId)).data.ownerUid == incoming().ownerUid;
+      allow update: if false;
+      allow delete: if isVerifiedAuth() &&
+        isValidId(lockId) &&
         isGrade6Teacher() &&
         (isInisiator() || resource == null || existing().ownerUid == request.auth.uid);
     }

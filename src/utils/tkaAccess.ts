@@ -149,6 +149,23 @@ export async function hashTkaPin(pin: string, salt = 'ks-tka-v1'): Promise<strin
 }
 
 /**
+ * ID deterministik per (paket, nama siswa ternormalisasi) agar satu siswa hanya
+ * dapat mengumpulkan tepat 1 kali untuk setiap paket Simulasi UN maupun TKA.
+ */
+export async function buildTkaSubmissionId(
+  packageId: string,
+  studentName: string
+): Promise<string> {
+  const cleanName = normalizeTkaStudentName(studentName).toLowerCase();
+  const safePkg = (packageId || 'pkg')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 60);
+  const digest = (await hashTkaPin(cleanName, `sub:${safePkg}`)).slice(0, 20);
+  return `tkas-${safePkg}-${digest}`;
+}
+
+/**
  * Validasi Nama Lengkap dan PIN terhadap 1 paket TKA aktif.
  */
 export async function verifyStudentPinForPackage(
@@ -291,6 +308,7 @@ export function computeTkaSubmission(params: {
   durationSeconds: number;
   status: 'selesai' | 'waktu_habis';
   ownerUid?: string;
+  submissionId?: string;
 }): TkaSubmission {
   const { pkg, studentName, answers, durationSeconds, status } = params;
 
@@ -364,7 +382,9 @@ export function computeTkaSubmission(params: {
   const percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
 
   return {
-    id: `tkasub-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    id:
+      params.submissionId ||
+      `tkasub-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     packageId: pkg.id,
     packageTitle: pkg.judul,
     packageType: pkg.jenis,
