@@ -36,6 +36,7 @@ import {
 } from '../../utils/tkaReportPdf';
 import { generateTkaQuestionsApi } from '../../services/kelasSakuApi';
 import {
+  buildSimulasiSubjectBreakdown,
   buildTkaDomainBreakdown,
   buildTkaMisconceptionInsights,
   bulkSaveTkaRosterStudents,
@@ -44,10 +45,12 @@ import {
   deleteTkaRosterStudent,
   deleteTkaSubmission,
   deleteTkaSubmissionsBulk,
+  formatTkaExpiryRemaining,
   generateRandomPin6,
   listTeacherTkaPackages,
   listTeacherTkaRoster,
   listTkaSubmissionsForTeacher,
+  purgeExpiredTkaPackages,
   saveTkaPackage,
   saveTkaRosterStudent,
 } from '../../services/simulasiTkaService';
@@ -292,15 +295,24 @@ export function TeacherSimulasiTkaPanel({
         listTeacherTkaPackages(activeUserUid, isInisiator),
         listTeacherTkaRoster(activeUserUid, isInisiator),
       ]);
-      setPackages(pkgs);
+      const cleanup = await purgeExpiredTkaPackages(pkgs);
+      const activePkgs = cleanup.activePackages;
+      setPackages(activePkgs);
       setRoster(rosterList);
-      if (pkgs.length > 0 && !pkgs.some((p) => p.id === selectedPkgId)) {
-        setSelectedPkgId(pkgs[0].id);
+      if (activePkgs.length > 0 && !activePkgs.some((p) => p.id === selectedPkgId)) {
+        setSelectedPkgId(activePkgs[0].id);
+      } else if (activePkgs.length === 0) {
+        setSelectedPkgId('');
+      }
+      if (cleanup.deletedCount > 0) {
+        setNotice(
+          `${cleanup.deletedCount} paket (> 2 hari) beserta bank soal dan cache sementaranya telah dibersihkan otomatis.`
+        );
       }
       const subs = await listTkaSubmissionsForTeacher(
         activeUserUid,
         isInisiator,
-        pkgs.map((p) => p.id)
+        activePkgs.map((p) => p.id)
       );
       setSubmissions(subs);
     } finally {
@@ -317,14 +329,37 @@ export function TeacherSimulasiTkaPanel({
     [packages, selectedPkgId]
   );
 
+  const trackFilteredPackages = useMemo(
+    () =>
+      rekapTrackFilter === 'all'
+        ? packages
+        : packages.filter((p) => p.jenis === rekapTrackFilter),
+    [packages, rekapTrackFilter]
+  );
+
+  const trackFilteredSubmissions = useMemo(
+    () =>
+      rekapTrackFilter === 'all'
+        ? submissions
+        : submissions.filter((s) => s.packageType === rekapTrackFilter),
+    [submissions, rekapTrackFilter]
+  );
+
   const filteredSubmissions = useMemo(
     () =>
-      submissions.filter((s) => {
-        if (rekapTrackFilter !== 'all' && s.packageType !== rekapTrackFilter) return false;
+      trackFilteredSubmissions.filter((s) => {
         if (rekapFilterPkgId !== 'all' && s.packageId !== rekapFilterPkgId) return false;
         return true;
       }),
-    [submissions, rekapFilterPkgId, rekapTrackFilter]
+    [trackFilteredSubmissions, rekapFilterPkgId]
+  );
+
+  const pdfPackages = useMemo(
+    () =>
+      rekapFilterPkgId === 'all'
+        ? trackFilteredPackages
+        : trackFilteredPackages.filter((p) => p.id === rekapFilterPkgId),
+    [trackFilteredPackages, rekapFilterPkgId]
   );
 
   const misconceptionInsights = useMemo(
@@ -334,6 +369,11 @@ export function TeacherSimulasiTkaPanel({
 
   const domainInsights = useMemo(
     () => buildTkaDomainBreakdown(filteredSubmissions),
+    [filteredSubmissions]
+  );
+
+  const subjectInsights = useMemo(
+    () => buildSimulasiSubjectBreakdown(filteredSubmissions),
     [filteredSubmissions]
   );
 
@@ -710,12 +750,14 @@ export function TeacherSimulasiTkaPanel({
       rekapTrackFilter === 'tka'
         ? 'TKA'
         : rekapTrackFilter === 'simulasi_ujian'
-        ? 'Simulasi Ujian'
+        ? 'Simulasi Ujian Sekolah'
         : 'Semua Jalur';
     const pkgLabel =
       rekapFilterPkgId === 'all'
         ? 'Semua Paket'
-        : packages.find((p) => p.id === rekapFilterPkgId)?.judul || 'Paket Terpilih';
+        : trackFilteredPackages.find((p) => p.id === rekapFilterPkgId)?.judul ||
+          packages.find((p) => p.id === rekapFilterPkgId)?.judul ||
+          'Paket Terpilih';
     return `${trackLabel} - ${pkgLabel}`;
   };
 
@@ -727,12 +769,15 @@ export function TeacherSimulasiTkaPanel({
       await downloadTkaRecapPdf({
         submissions: filteredSubmissions,
         domainInsights,
+        subjectInsights,
         misconceptionInsights,
+        packages: pdfPackages,
+        trackMode: rekapTrackFilter,
         schoolName: assignedSchoolName,
         teacherName: activeTeacherName,
         filterLabel: getRekapFilterLabel(),
       });
-      setNotice('PDF Rekap & Analisis UN-TKA berhasil diunduh.');
+      setNotice('PDF Rekap, Analisis & Paket Soal berhasil diunduh.');
     } catch {
       setErrorMsg('Gagal membuat PDF rekap. Silakan coba beberapa saat lagi.');
     } finally {
@@ -745,9 +790,11 @@ export function TeacherSimulasiTkaPanel({
     setErrorMsg(null);
     setNotice(null);
     try {
+      const matchedPkg = packages.find((p) => p.id === sub.packageId) || null;
       await downloadTkaStudentReportPdf(sub, {
         schoolName: assignedSchoolName,
         teacherName: activeTeacherName,
+        pkg: matchedPkg,
       });
       setNotice(`PDF hasil pengerjaan "${sub.studentName}" berhasil diunduh.`);
     } catch {
@@ -1461,6 +1508,9 @@ export function TeacherSimulasiTkaPanel({
                       <span className="text-[11px] font-semibold text-[#64748B]">
                         {pkg.questions.length} soal · {pkg.durasiMenit} mnt
                       </span>
+                      <span className="rounded-md bg-[#FEF3C7]/80 px-2 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                        {formatTkaExpiryRemaining(pkg)}
+                      </span>
                     </div>
                     <h5 className="font-display text-sm font-bold text-[#0F2942] truncate">
                       {pkg.judul}
@@ -2168,7 +2218,9 @@ export function TeacherSimulasiTkaPanel({
                     key={opt.id}
                     type="button"
                     onClick={() => {
-                      setRekapTrackFilter(opt.id as 'all' | TkaPackageType);
+                      const nextTrack = opt.id as 'all' | TkaPackageType;
+                      setRekapTrackFilter(nextTrack);
+                      setRekapFilterPkgId('all');
                       setConfirmDeleteBulk(false);
                       setConfirmDeleteSubId(null);
                     }}
@@ -2191,8 +2243,14 @@ export function TeacherSimulasiTkaPanel({
                 }}
                 className="min-h-[38px] rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold"
               >
-                <option value="all">Semua Paket ({submissions.length})</option>
-                {packages.map((p) => (
+                <option value="all">
+                  {rekapTrackFilter === 'tka'
+                    ? `Semua Paket TKA (${trackFilteredSubmissions.length})`
+                    : rekapTrackFilter === 'simulasi_ujian'
+                    ? `Semua Paket Ujian Sekolah (${trackFilteredSubmissions.length})`
+                    : `Semua Paket (${trackFilteredSubmissions.length})`}
+                </option>
+                {trackFilteredPackages.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.judul}
                   </option>
@@ -2203,12 +2261,16 @@ export function TeacherSimulasiTkaPanel({
             {/* Aksi Ekspor PDF & Pembersihan Data Rekap */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
               <p className="text-[11px] text-[#475569]">
-                Menampilkan <strong>{filteredSubmissions.length}</strong> hasil pengerjaan siswa.
+                Menampilkan <strong>{filteredSubmissions.length}</strong> hasil pengerjaan siswa ·{' '}
+                <strong>{pdfPackages.length}</strong> paket soal siap ikut terunduh di PDF.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={filteredSubmissions.length === 0 || pdfBusyKey !== null}
+                  disabled={
+                    (filteredSubmissions.length === 0 && pdfPackages.length === 0) ||
+                    pdfBusyKey !== null
+                  }
                   onClick={() => void handleDownloadRecapPdf()}
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-50 cursor-pointer"
                 >
@@ -2262,62 +2324,128 @@ export function TeacherSimulasiTkaPanel({
             )}
           </div>
 
-          {/* Pemetaan Domain TKA: Literasi Membaca, Numerasi, Penalaran */}
-          <section className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF]/45 p-4 space-y-3">
-            <div>
-              <h4 className="font-display text-sm font-bold text-[#3730A3]">
-                Pemetaan Kemampuan TKA (Literasi Membaca, Numerasi &amp; Penalaran)
-              </h4>
-              <p className="text-[11px] text-[#475569]">
-                Persentase ketepatan dan topik yang paling sering salah berdasarkan hasil pengerjaan siswa.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {domainInsights.map((d) => (
-                <div
-                  key={d.domain}
-                  className="rounded-xl border border-[#CBD5E1] bg-white p-3 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#0F2942]">{d.domain}</span>
-                    <span
-                      className={`text-xs font-extrabold tabular-nums ${
-                        d.totalQuestions === 0
-                          ? 'text-[#64748B]'
-                          : d.accuracyPercent >= 75
-                          ? 'text-[#15803D]'
-                          : d.accuracyPercent >= 50
-                          ? 'text-[#B45309]'
-                          : 'text-[#B91C1C]'
-                      }`}
-                    >
-                      {d.totalQuestions === 0 ? '—' : `${d.accuracyPercent}%`}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+          {/* Pemetaan Kemampuan Sesuai Jalur */}
+          {rekapTrackFilter === 'simulasi_ujian' ? (
+            <section className="rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF]/60 p-4 space-y-3">
+              <div>
+                <h4 className="font-display text-sm font-bold text-[#0369A1]">
+                  Pemetaan Penguasaan Mata Pelajaran (Simulasi Ujian Sekolah)
+                </h4>
+                <p className="text-[11px] text-[#475569]">
+                  Persentase ketuntasan per mata pelajaran dan indikator/materi ujian sekolah yang perlu penguatan.
+                </p>
+              </div>
+              {subjectInsights.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#BAE6FD] bg-white px-3 py-4 text-center text-xs text-[#64748B]">
+                  Belum ada data pengerjaan Simulasi Ujian Sekolah untuk dipetakan per mata pelajaran.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {subjectInsights.map((s) => (
                     <div
-                      className={`h-full rounded-full ${
-                        d.accuracyPercent >= 75
-                          ? 'bg-[#16A34A]'
-                          : d.accuracyPercent >= 50
-                          ? 'bg-[#F59E0B]'
-                          : 'bg-[#DC2626]'
-                      }`}
-                      style={{ width: `${d.totalQuestions === 0 ? 0 : d.accuracyPercent}%` }}
-                    />
-                  </div>
-                  <p className="text-[10.5px] text-[#64748B] tabular-nums">
-                    {d.correctCount}/{d.totalQuestions} jawaban benar
-                  </p>
-                  {d.weakTopics.length > 0 && (
-                    <p className="text-[10.5px] text-[#92400E] leading-snug">
-                      <strong>Topik lemah:</strong> {d.weakTopics.join('; ')}
-                    </p>
-                  )}
+                      key={s.subject}
+                      className="rounded-xl border border-[#CBD5E1] bg-white p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0F2942] truncate">
+                          {s.subject}
+                        </span>
+                        <span
+                          className={`text-xs font-extrabold tabular-nums shrink-0 ${
+                            s.totalQuestions === 0
+                              ? 'text-[#64748B]'
+                              : s.accuracyPercent >= 75
+                              ? 'text-[#15803D]'
+                              : s.accuracyPercent >= 50
+                              ? 'text-[#B45309]'
+                              : 'text-[#B91C1C]'
+                          }`}
+                        >
+                          {s.totalQuestions === 0 ? '—' : `${s.accuracyPercent}%`}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                        <div
+                          className={`h-full rounded-full ${
+                            s.accuracyPercent >= 75
+                              ? 'bg-[#16A34A]'
+                              : s.accuracyPercent >= 50
+                              ? 'bg-[#F59E0B]'
+                              : 'bg-[#DC2626]'
+                          }`}
+                          style={{ width: `${s.totalQuestions === 0 ? 0 : s.accuracyPercent}%` }}
+                        />
+                      </div>
+                      <p className="text-[10.5px] text-[#64748B] tabular-nums">
+                        {s.correctCount}/{s.totalQuestions} jawaban benar
+                      </p>
+                      {s.weakTopics.length > 0 && (
+                        <p className="text-[10.5px] text-[#92400E] leading-snug">
+                          <strong>Materi perlu penguatan:</strong> {s.weakTopics.join('; ')}
+                        </p>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </section>
+              )}
+            </section>
+          ) : (
+            <section className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF]/45 p-4 space-y-3">
+              <div>
+                <h4 className="font-display text-sm font-bold text-[#3730A3]">
+                  Pemetaan Kemampuan TKA (Literasi Membaca, Numerasi &amp; Penalaran)
+                </h4>
+                <p className="text-[11px] text-[#475569]">
+                  Persentase ketepatan dan topik yang paling sering salah berdasarkan hasil pengerjaan siswa.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {domainInsights.map((d) => (
+                  <div
+                    key={d.domain}
+                    className="rounded-xl border border-[#CBD5E1] bg-white p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#0F2942]">{d.domain}</span>
+                      <span
+                        className={`text-xs font-extrabold tabular-nums ${
+                          d.totalQuestions === 0
+                            ? 'text-[#64748B]'
+                            : d.accuracyPercent >= 75
+                            ? 'text-[#15803D]'
+                            : d.accuracyPercent >= 50
+                            ? 'text-[#B45309]'
+                            : 'text-[#B91C1C]'
+                        }`}
+                      >
+                        {d.totalQuestions === 0 ? '—' : `${d.accuracyPercent}%`}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                      <div
+                        className={`h-full rounded-full ${
+                          d.accuracyPercent >= 75
+                            ? 'bg-[#16A34A]'
+                            : d.accuracyPercent >= 50
+                            ? 'bg-[#F59E0B]'
+                            : 'bg-[#DC2626]'
+                        }`}
+                        style={{ width: `${d.totalQuestions === 0 ? 0 : d.accuracyPercent}%` }}
+                      />
+                    </div>
+                    <p className="text-[10.5px] text-[#64748B] tabular-nums">
+                      {d.correctCount}/{d.totalQuestions} jawaban benar
+                    </p>
+                    {d.weakTopics.length > 0 && (
+                      <p className="text-[10.5px] text-[#92400E] leading-snug">
+                        <strong>Topik lemah:</strong> {d.weakTopics.join('; ')}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white">
             <div className="overflow-x-auto">

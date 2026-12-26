@@ -32,8 +32,127 @@ const LOCAL_COMPLETED_KEY = 'ks_tka_completed_v1';
 const LOCAL_TEACHER_PINS_KEY = 'ks_tka_teacher_pins_v1';
 const LOCAL_TEACHER_ROSTER_PINS_KEY = 'ks_tka_teacher_roster_pins_v1';
 const TKA_CACHE_TTL_MS = 15_000;
+export const TKA_PACKAGE_RETENTION_MS = 2 * 24 * 60 * 60 * 1000; // 2 hari (48 jam)
 
 let activePackagesCache: { data: TkaPackage[]; expiresAt: number } | null = null;
+
+export function getTkaPackageAgeReferenceMs(pkg: Pick<TkaPackage, 'updatedAtMs' | 'createdAtMs'>): number {
+  return pkg.updatedAtMs || pkg.createdAtMs || 0;
+}
+
+export function isTkaPackageExpired(
+  pkg: Pick<TkaPackage, 'updatedAtMs' | 'createdAtMs'>,
+  nowMs = Date.now()
+): boolean {
+  const ref = getTkaPackageAgeReferenceMs(pkg);
+  if (!ref) return false;
+  return nowMs - ref >= TKA_PACKAGE_RETENTION_MS;
+}
+
+export function formatTkaExpiryRemaining(
+  pkg: Pick<TkaPackage, 'updatedAtMs' | 'createdAtMs'>,
+  nowMs = Date.now()
+): string {
+  const ref = getTkaPackageAgeReferenceMs(pkg);
+  if (!ref) return 'Aktif 2 hari';
+  const remainingMs = Math.max(0, TKA_PACKAGE_RETENTION_MS - (nowMs - ref));
+  if (remainingMs <= 0) return 'Segera dibersihkan';
+  const totalHours = Math.ceil(remainingMs / (60 * 60 * 1000));
+  if (totalHours >= 24) {
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    return hours > 0 ? `Hapus otomatis dlm ${days} hr ${hours} jam` : `Hapus otomatis dlm ${days} hari`;
+  }
+  return `Hapus otomatis dlm ${totalHours} jam`;
+}
+
+function cleanupPackageLocalTrash(packageIds: string[]): void {
+  const uniqueIds = Array.from(new Set(packageIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+  const idSet = new Set(uniqueIds);
+
+  // Hapus paket kadaluarsa/terhapus dari cache lokal
+  const remainingPkgs = getLocalPackages().filter((p) => !idSet.has(p.id));
+  saveLocalPackages(remainingPkgs);
+
+  // Bersihkan brankas PIN lokal paket terkait
+  const pinVault = readTeacherPinVault();
+  let vaultChanged = false;
+  for (const id of uniqueIds) {
+    if (pinVault[id]) {
+      delete pinVault[id];
+      vaultChanged = true;
+    }
+  }
+  if (vaultChanged) {
+    writeJsonLocal(LOCAL_TEACHER_PINS_KEY, pinVault);
+  }
+
+  // Bersihkan draf siswa sementara yang sudah tidak terpakai
+  if (typeof window !== 'undefined') {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (!key || !key.startsWith(LOCAL_DRAFT_PREFIX)) continue;
+        for (const id of uniqueIds) {
+          if (key.startsWith(`${LOCAL_DRAFT_PREFIX}${id}:`)) {
+            keysToRemove.push(key);
+            break;
+          }
+        }
+      }
+      for (const k of keysToRemove) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {
+      // Abaikan jika browser membatasi akses localStorage
+    }
+  }
+
+  invalidateTkaPackagesCache();
+}
+
+/**
+ * Membersihkan otomatis Paket & Jadwal (beserta Bank Soal di dalamnya)
+ * yang sudah melewati masa simpan 2 hari (48 jam) dari Firestore & sampah lokal.
+ */
+export async function purgeExpiredTkaPackages(
+  packages: TkaPackage[]
+): Promise<{
+  activePackages: TkaPackage[];
+  deletedCount: number;
+  deletedTitles: string[];
+}> {
+  const nowMs = Date.now();
+  const expired: TkaPackage[] = [];
+  const activePackages: TkaPackage[] = [];
+
+  for (const pkg of packages) {
+    if (isTkaPackageExpired(pkg, nowMs)) {
+      expired.push(pkg);
+    } else {
+      activePackages.push(pkg);
+    }
+  }
+
+  if (expired.length === 0) {
+    return { activePackages, deletedCount: 0, deletedTitles: [] };
+  }
+
+  const expiredIds = expired.map((p) => p.id);
+  cleanupPackageLocalTrash(expiredIds);
+
+  await Promise.allSettled(
+    expiredIds.map((id) => deleteDoc(doc(db, 'simulasiTkaPackages', id)))
+  );
+
+  return {
+    activePackages,
+    deletedCount: expired.length,
+    deletedTitles: expired.map((p) => p.judul),
+  };
+}
 
 function readJsonLocal<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -249,7 +368,7 @@ export async function listActiveTkaPackages(options?: {
   }
 
   const merged = mergeById(remoteActive, localActive).filter(
-    (p) => p.status === 'aktif'
+    (p) => p.status === 'aktif' && !isTkaPackageExpired(p)
   );
   merged.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
   activePackagesCache = {
@@ -327,9 +446,7 @@ export async function saveTkaPackage(
 }
 
 export async function deleteTkaPackage(packageId: string): Promise<void> {
-  const remaining = getLocalPackages().filter((p) => p.id !== packageId);
-  saveLocalPackages(remaining);
-  invalidateTkaPackagesCache();
+  cleanupPackageLocalTrash([packageId]);
   try {
     await deleteDoc(doc(db, 'simulasiTkaPackages', packageId));
   } catch {
@@ -1099,4 +1216,58 @@ export function buildTkaDomainBreakdown(
       weakTopics,
     };
   });
+}
+
+export interface TkaSubjectInsight {
+  subject: string;
+  correctCount: number;
+  totalQuestions: number;
+  accuracyPercent: number;
+  weakTopics: string[];
+}
+
+export function buildSimulasiSubjectBreakdown(
+  submissions: TkaSubmission[]
+): TkaSubjectInsight[] {
+  const map = new Map<
+    string,
+    { correct: number; total: number; wrongTopics: Map<string, number> }
+  >();
+
+  for (const sub of submissions) {
+    for (const q of sub.questionResults || []) {
+      const subject = (q.mapel || 'Umum').trim() || 'Umum';
+      const bucket = map.get(subject) || {
+        correct: 0,
+        total: 0,
+        wrongTopics: new Map(),
+      };
+      bucket.total += 1;
+      if (q.isCorrect) {
+        bucket.correct += 1;
+      } else {
+        const topic = (q.kompetensi || subject).trim();
+        bucket.wrongTopics.set(topic, (bucket.wrongTopics.get(topic) || 0) + 1);
+      }
+      map.set(subject, bucket);
+    }
+  }
+
+  return Array.from(map.entries())
+    .map(([subject, bucket]) => {
+      const accuracyPercent =
+        bucket.total > 0 ? Math.round((bucket.correct / bucket.total) * 100) : 0;
+      const weakTopics = Array.from(bucket.wrongTopics.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([topic]) => topic);
+      return {
+        subject,
+        correctCount: bucket.correct,
+        totalQuestions: bucket.total,
+        accuracyPercent,
+        weakTopics,
+      };
+    })
+    .sort((a, b) => b.totalQuestions - a.totalQuestions || a.subject.localeCompare(b.subject, 'id'));
 }

@@ -1,9 +1,23 @@
 import type {
   TkaDomainInsight,
   TkaItemErrorInsight,
+  TkaSubjectInsight,
 } from '../services/simulasiTkaService';
-import type { TkaSubmission } from '../types/kelasSaku';
+import type { TkaPackage, TkaQuestionType, TkaSubmission } from '../types/kelasSaku';
 import { formatDurationCompact } from './tkaAccess';
+
+function getQuestionTypeLabelPdf(tipe: TkaQuestionType): string {
+  switch (tipe) {
+    case 'pg_kompleks':
+      return 'PG Kompleks';
+    case 'benar_salah':
+      return 'Benar/Salah';
+    case 'isian_singkat':
+      return 'Isian Singkat';
+    default:
+      return 'PG';
+  }
+}
 
 function cleanPdfText(value: unknown): string {
   return String(value ?? '')
@@ -67,7 +81,10 @@ function applyPageFooters(
 export interface TkaRecapPdfParams {
   submissions: TkaSubmission[];
   domainInsights: TkaDomainInsight[];
+  subjectInsights?: TkaSubjectInsight[];
   misconceptionInsights: TkaItemErrorInsight[];
+  packages?: TkaPackage[];
+  trackMode?: 'all' | 'simulasi_ujian' | 'tka';
   schoolName?: string;
   teacherName?: string;
   filterLabel?: string;
@@ -76,7 +93,10 @@ export interface TkaRecapPdfParams {
 export async function downloadTkaRecapPdf({
   submissions,
   domainInsights,
+  subjectInsights = [],
   misconceptionInsights,
+  packages = [],
+  trackMode = 'all',
   schoolName = '',
   teacherName = '',
   filterLabel = 'Semua Paket & Jalur',
@@ -105,12 +125,26 @@ export async function downloadTkaRecapPdf({
   };
 
   // Header Banner
-  doc.setFillColor(55, 48, 163);
+  const isSimulasiOnly = trackMode === 'simulasi_ujian';
+  const isTkaOnly = trackMode === 'tka';
+  if (isSimulasiOnly) {
+    doc.setFillColor(3, 105, 161);
+  } else {
+    doc.setFillColor(55, 48, 163);
+  }
   doc.roundedRect(marginX, 12, contentWidth, 24, 2.5, 2.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('REKAP HASIL SIMULASI UJIAN & TKA (KELAS 6)', marginX + 5, 21);
+  doc.text(
+    isSimulasiOnly
+      ? 'REKAP & PAKET SOAL SIMULASI UJIAN SEKOLAH (KELAS 6)'
+      : isTkaOnly
+      ? 'REKAP & PAKET SOAL TKA KELAS 6'
+      : 'REKAP & PAKET SOAL SIMULASI UJIAN & TKA (KELAS 6)',
+    marginX + 5,
+    21
+  );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   const metaLine = [
@@ -171,44 +205,95 @@ export async function downloadTkaRecapPdf({
 
   cursorY += 21;
 
-  // Section 1: Pemetaan Domain TKA
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(55, 48, 163);
-  doc.text('1. Pemetaan Kemampuan TKA', marginX, cursorY);
-  cursorY += 2.5;
+  // Section 1: Pemetaan sesuai jalur (TKA vs Simulasi Ujian Sekolah)
+  if (isSimulasiOnly) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(3, 105, 161);
+    doc.text(
+      '1. Pemetaan Penguasaan Mata Pelajaran (Simulasi Ujian Sekolah)',
+      marginX,
+      cursorY
+    );
+    cursorY += 2.5;
 
-  autoTable(doc, {
-    startY: cursorY,
-    margin: { left: marginX, right: marginX },
-    head: [['Domain', 'Benar / Total', 'Akurasi', 'Topik Lemah']],
-    body: domainInsights.map((d) => [
-      cleanPdfText(d.domain),
-      `${d.correctCount}/${d.totalQuestions}`,
-      d.totalQuestions === 0 ? '-' : `${d.accuracyPercent}%`,
-      cleanPdfText(d.weakTopics.length > 0 ? d.weakTopics.join('; ') : '-'),
-    ]),
-    styles: {
-      font: 'helvetica',
-      fontSize: 8.2,
-      cellPadding: 2.6,
-      textColor: [30, 41, 59],
-    },
-    headStyles: {
-      fillColor: [79, 70, 229],
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-    },
-    alternateRowStyles: {
-      fillColor: [248, 250, 252],
-    },
-    columnStyles: {
-      0: { cellWidth: 40, fontStyle: 'bold' },
-      1: { cellWidth: 26, halign: 'center' },
-      2: { cellWidth: 20, halign: 'center' },
-      3: { cellWidth: 'auto' },
-    },
-  });
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: marginX, right: marginX },
+      head: [['Mata Pelajaran', 'Benar / Total', 'Akurasi', 'Kompetensi Perlu Penguatan']],
+      body:
+        subjectInsights.length === 0
+          ? [['-', '0/0', '-', 'Belum ada data pengerjaan Simulasi Ujian Sekolah.']]
+          : subjectInsights.map((s) => [
+              cleanPdfText(s.subject),
+              `${s.correctCount}/${s.totalQuestions}`,
+              s.totalQuestions === 0 ? '-' : `${s.accuracyPercent}%`,
+              cleanPdfText(s.weakTopics.length > 0 ? s.weakTopics.join('; ') : '-'),
+            ]),
+      styles: {
+        font: 'helvetica',
+        fontSize: 8.2,
+        cellPadding: 2.6,
+        textColor: [30, 41, 59],
+      },
+      headStyles: {
+        fillColor: [3, 105, 161],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+      },
+      alternateRowStyles: {
+        fillColor: [240, 249, 255],
+      },
+      columnStyles: {
+        0: { cellWidth: 40, fontStyle: 'bold' },
+        1: { cellWidth: 26, halign: 'center' },
+        2: { cellWidth: 20, halign: 'center' },
+        3: { cellWidth: 'auto' },
+      },
+    });
+  } else {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(55, 48, 163);
+    doc.text(
+      '1. Pemetaan Kemampuan TKA (Literasi Membaca, Numerasi & Penalaran)',
+      marginX,
+      cursorY
+    );
+    cursorY += 2.5;
+
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: marginX, right: marginX },
+      head: [['Domain', 'Benar / Total', 'Akurasi', 'Topik Lemah']],
+      body: domainInsights.map((d) => [
+        cleanPdfText(d.domain),
+        `${d.correctCount}/${d.totalQuestions}`,
+        d.totalQuestions === 0 ? '-' : `${d.accuracyPercent}%`,
+        cleanPdfText(d.weakTopics.length > 0 ? d.weakTopics.join('; ') : '-'),
+      ]),
+      styles: {
+        font: 'helvetica',
+        fontSize: 8.2,
+        cellPadding: 2.6,
+        textColor: [30, 41, 59],
+      },
+      headStyles: {
+        fillColor: [79, 70, 229],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+      },
+      alternateRowStyles: {
+        fillColor: [248, 250, 252],
+      },
+      columnStyles: {
+        0: { cellWidth: 40, fontStyle: 'bold' },
+        1: { cellWidth: 26, halign: 'center' },
+        2: { cellWidth: 20, halign: 'center' },
+        3: { cellWidth: 'auto' },
+      },
+    });
+  }
 
   cursorY = getLastTableY(cursorY) + 8;
 
@@ -317,16 +402,127 @@ export async function downloadTkaRecapPdf({
         5: { cellWidth: 'auto' },
       },
     });
+    cursorY = getLastTableY(cursorY) + 8;
   }
 
-  applyPageFooters(doc, 'Co-Pilot Kelas Saku - Laporan UN-TKA Kelas 6');
+  // Section 4: Lampiran Paket Soal / Bank Soal Lengkap
+  const packagesWithQuestions = packages.filter(
+    (pkg) => pkg && Array.isArray(pkg.questions)
+  );
+  if (packagesWithQuestions.length > 0) {
+    doc.addPage();
+    cursorY = 16;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(15, 41, 66);
+    doc.text('4. Lampiran Paket Soal / Bank Soal', marginX, cursorY);
+    cursorY += 6;
+
+    for (const pkg of packagesWithQuestions) {
+      if (cursorY > 245) {
+        doc.addPage();
+        cursorY = 16;
+      }
+
+      doc.setFillColor(241, 245, 249);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(marginX, cursorY, contentWidth, 13, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.2);
+      doc.setTextColor(15, 41, 66);
+      doc.text(
+        cleanPdfText(
+          `${pkg.judul}  (${pkg.jenis === 'tka' ? 'TKA' : 'Simulasi Ujian Sekolah'})`
+        ),
+        marginX + 3,
+        cursorY + 5.2
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(71, 85, 105);
+      doc.text(
+        cleanPdfText(
+          `${pkg.questions.length} soal | Durasi: ${pkg.durasiMenit} menit | Tanggal: ${
+            pkg.tanggalAktif || '-'
+          } | Status: ${pkg.status.toUpperCase()}`
+        ),
+        marginX + 3,
+        cursorY + 10.2
+      );
+      cursorY += 16;
+
+      autoTable(doc, {
+        startY: cursorY,
+        margin: { left: marginX, right: marginX },
+        head: [['No', 'Mapel & Tipe', 'Stimulus, Pertanyaan & Opsi', 'Kunci / Bobot', 'Pembahasan']],
+        body:
+          pkg.questions.length === 0
+            ? [['-', '-', 'Belum ada butir soal di paket ini.', '-', '-']]
+            : pkg.questions.map((q, idx) => {
+                const detailParts = [
+                  q.stimulus ? `Stimulus: ${q.stimulus}` : '',
+                  q.pertanyaan,
+                  q.opsi && q.opsi.length > 0 ? q.opsi.join('\n') : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                const metaText = [
+                  q.mapel || '-',
+                  q.kompetensi ? `(${q.kompetensi})` : '',
+                  getQuestionTypeLabelPdf(q.tipe),
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                return [
+                  String(idx + 1),
+                  cleanPdfText(metaText),
+                  cleanPdfText(detailParts),
+                  cleanPdfText(`${q.kunci || '-'}\n(${q.bobot || 10} poin)`),
+                  cleanPdfText(q.pembahasan || '-'),
+                ];
+              }),
+        styles: {
+          font: 'helvetica',
+          fontSize: 7.3,
+          cellPadding: 2.2,
+          textColor: [30, 41, 59],
+          overflow: 'linebreak',
+          valign: 'top',
+        },
+        headStyles: {
+          fillColor: isSimulasiOnly ? [3, 105, 161] : [55, 48, 163],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252],
+        },
+        columnStyles: {
+          0: { cellWidth: 8, halign: 'center' },
+          1: { cellWidth: 28 },
+          2: { cellWidth: 'auto' },
+          3: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+          4: { cellWidth: 38 },
+        },
+      });
+
+      cursorY = getLastTableY(cursorY) + 8;
+    }
+  }
+
+  applyPageFooters(
+    doc,
+    isSimulasiOnly
+      ? 'Co-Pilot Kelas Saku - Rekap & Bank Soal Simulasi Ujian Sekolah Kelas 6'
+      : 'Co-Pilot Kelas Saku - Laporan & Bank Soal UN-TKA Kelas 6'
+  );
   const datePart = new Date().toISOString().slice(0, 10);
   doc.save(`rekap-un-tka-${slugifyFilePart(filterLabel)}-${datePart}.pdf`);
 }
 
 export async function downloadTkaStudentReportPdf(
   submission: TkaSubmission,
-  options?: { schoolName?: string; teacherName?: string }
+  options?: { schoolName?: string; teacherName?: string; pkg?: TkaPackage | null }
 ): Promise<void> {
   const [{ jsPDF }, autoTableModule] = await Promise.all([
     import('jspdf'),
@@ -490,17 +686,26 @@ export async function downloadTkaStudentReportPdf(
     startY: cursorY,
     margin: { left: marginX, right: marginX },
     head: [['No', 'Mapel', 'Pertanyaan & Pembahasan', 'Jawaban Siswa', 'Kunci', 'Hasil', 'Poin']],
-    body: (submission.questionResults || []).map((q, idx) => [
-      String(idx + 1),
-      cleanPdfText(q.mapel || '-'),
-      cleanPdfText(
-        q.pembahasan ? `${q.pertanyaan}\nPembahasan: ${q.pembahasan}` : q.pertanyaan
-      ),
-      cleanPdfText(q.userAnswer || '(Kosong)'),
-      cleanPdfText(q.correctAnswer || '-'),
-      q.isCorrect ? 'Benar' : 'Salah',
-      `${q.earnedScore}/${q.maxScore}`,
-    ]),
+    body: (submission.questionResults || []).map((q, idx) => {
+      const sourceQ = options?.pkg?.questions?.find((item) => item.id === q.questionId);
+      const questionLines = [
+        sourceQ?.stimulus ? `Stimulus: ${sourceQ.stimulus}` : '',
+        q.pertanyaan,
+        sourceQ?.opsi && sourceQ.opsi.length > 0 ? sourceQ.opsi.join('\n') : '',
+        q.pembahasan ? `Pembahasan: ${q.pembahasan}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      return [
+        String(idx + 1),
+        cleanPdfText(q.mapel || '-'),
+        cleanPdfText(questionLines),
+        cleanPdfText(q.userAnswer || '(Kosong)'),
+        cleanPdfText(q.correctAnswer || '-'),
+        q.isCorrect ? 'Benar' : 'Salah',
+        `${q.earnedScore}/${q.maxScore}`,
+      ];
+    }),
     styles: {
       font: 'helvetica',
       fontSize: 7.4,
