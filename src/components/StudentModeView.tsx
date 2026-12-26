@@ -545,9 +545,6 @@ export function StudentModeView({
                 Kelas 6
               </span>
             </div>
-            <p className="mt-0.5 text-[10.5px] sm:text-xs text-[#475569] leading-snug">
-              Pintasan latihan Ujian Sekolah &amp; TKA (Literasi, Numerasi, Penalaran) dengan Nama Lengkap &amp; PIN.
-            </p>
           </div>
         </div>
         <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#4F46E5] text-white shadow-sm transition-transform group-hover:translate-x-0.5">

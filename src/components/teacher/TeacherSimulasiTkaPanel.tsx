@@ -267,6 +267,9 @@ export function TeacherSimulasiTkaPanel({
   const [aiSubject, setAiSubject] = useState('Literasi Membaca');
   const [aiCount, setAiCount] = useState('4');
   const [aiDifficulty, setAiDifficulty] = useState<'Mudah' | 'Sedang' | 'Tantangan'>('Sedang');
+  const [aiQuestionTypeChoice, setAiQuestionTypeChoice] = useState<
+    TkaQuestionType | 'gabungan'
+  >('gabungan');
   const [aiQuotaMode, setAiQuotaMode] = useState<'hemat' | 'standar'>('hemat');
   const [aiMeta, setAiMeta] = useState<{
     cacheHit?: boolean;
@@ -641,12 +644,17 @@ export function TeacherSimulasiTkaPanel({
     setAiBusy(true);
     setErrorMsg(null);
     setNotice(null);
+    const selectedTypes: TkaQuestionType[] =
+      aiQuestionTypeChoice === 'gabungan'
+        ? ['pg', 'pg_kompleks', 'benar_salah', 'isian_singkat']
+        : [aiQuestionTypeChoice];
     try {
       const res = await generateTkaQuestionsApi({
         topic: aiTopic.trim(),
         subject: aiSubject,
         count: parsedCount,
         difficulty: aiDifficulty,
+        questionTypes: selectedTypes,
         quotaMode: aiQuotaMode,
       });
       setAiDraftQuestions(res.questions);
@@ -974,19 +982,19 @@ export function TeacherSimulasiTkaPanel({
 
         {/* Ringkasan Fokus Dua Jalur */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="rounded-xl border border-[#BAE6FD] bg-white/90 px-3 py-2">
+          <div className="rounded-xl border border-[#7DD3FC] border-l-4 border-l-[#0369A1] bg-[#E0F2FE]/55 px-3 py-2">
             <p className="text-[11px] font-extrabold text-[#0369A1]">
               Simulasi Ujian Sekolah
             </p>
-            <p className="text-[10.5px] text-[#475569]">
+            <p className="text-[10.5px] text-[#334155]">
               Paket terjadwal &amp; berwaktu, navigasi nomor soal, auto-save jawaban lokal (aman saat sinyal HP naik-turun), dan rekap nilai akhir.
             </p>
           </div>
-          <div className="rounded-xl border border-[#DDD6FE] bg-white/90 px-3 py-2">
-            <p className="text-[11px] font-extrabold text-[#5B21B6]">
+          <div className="rounded-xl border border-[#6EE7B7] border-l-4 border-l-[#059669] bg-[#ECFDF5]/80 px-3 py-2">
+            <p className="text-[11px] font-extrabold text-[#047857]">
               Tes Kemampuan Akademik (TKA)
             </p>
-            <p className="text-[10.5px] text-[#475569]">
+            <p className="text-[10.5px] text-[#334155]">
               Fokus pada <strong>Literasi Membaca</strong>, <strong>Numerasi</strong>, dan <strong>Penalaran</strong> dengan pemetaan topik lemah/miskonsepsi.
             </p>
           </div>
@@ -1000,10 +1008,38 @@ export function TeacherSimulasiTkaPanel({
         className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 rounded-2xl border border-[#CBD5E1] bg-white p-1.5"
       >
         {[
-          { id: 'peserta', label: `Peserta (${roster.length})`, icon: Users },
-          { id: 'paket', label: 'Paket & Jadwal', icon: KeyRound },
-          { id: 'bank_soal', label: 'Bank Soal (Manual & AI)', icon: BookOpen },
-          { id: 'rekap', label: 'Rekap & Analisis', icon: BarChart3 },
+          {
+            id: 'peserta',
+            label: `Peserta (${roster.length})`,
+            icon: Users,
+            activeCls: 'bg-[#0D9488] text-white border border-[#0D9488] shadow-xs',
+            inactiveCls:
+              'border border-[#5EEAD4] bg-[#CCFBF1]/45 text-[#0F766E] hover:bg-[#99F6E4]/65',
+          },
+          {
+            id: 'paket',
+            label: 'Paket & Jadwal',
+            icon: KeyRound,
+            activeCls: 'bg-[#0284C7] text-white border border-[#0284C7] shadow-xs',
+            inactiveCls:
+              'border border-[#7DD3FC] bg-[#E0F2FE]/65 text-[#0369A1] hover:bg-[#BAE6FD]/75',
+          },
+          {
+            id: 'bank_soal',
+            label: 'Bank Soal (Manual & AI)',
+            icon: BookOpen,
+            activeCls: 'bg-[#4F46E5] text-white border border-[#4F46E5] shadow-xs',
+            inactiveCls:
+              'border border-[#A5B4FC] bg-[#E0E7FF]/60 text-[#4338CA] hover:bg-[#C7D2FE]/75',
+          },
+          {
+            id: 'rekap',
+            label: 'Rekap & Analisis',
+            icon: BarChart3,
+            activeCls: 'bg-[#E11D48] text-white border border-[#E11D48] shadow-xs',
+            inactiveCls:
+              'border border-[#FDA4AF] bg-[#FFE4E6]/65 text-[#BE123C] hover:bg-[#FECDD3]/80',
+          },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -1018,9 +1054,7 @@ export function TeacherSimulasiTkaPanel({
                 setErrorMsg(null);
               }}
               className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
-                active
-                  ? 'bg-[#4F46E5] text-white shadow-xs'
-                  : 'text-[#334155] hover:bg-[#EEF2FF] hover:text-[#4338CA]'
+                active ? item.activeCls : item.inactiveCls
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1596,7 +1630,7 @@ export function TeacherSimulasiTkaPanel({
             )}
 
             {/* Pilihan Mode Penyusunan Soal */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-1">
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1605,8 +1639,8 @@ export function TeacherSimulasiTkaPanel({
                 }}
                 className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   bankSoalMode === 'manual'
-                    ? 'bg-[#4F46E5] text-white shadow-xs'
-                    : 'text-[#334155] hover:bg-white'
+                    ? 'bg-[#D97706] text-white border border-[#D97706] shadow-xs'
+                    : 'border border-[#FCD34D] bg-[#FEF3C7]/65 text-[#B45309] hover:bg-[#FDE68A]/75'
                 }`}
               >
                 <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1620,8 +1654,8 @@ export function TeacherSimulasiTkaPanel({
                 }}
                 className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   bankSoalMode === 'ai'
-                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#0284C7] text-white shadow-xs'
-                    : 'text-[#334155] hover:bg-white'
+                    ? 'bg-[#7C3AED] text-white border border-[#7C3AED] shadow-xs'
+                    : 'border border-[#C4B5FD] bg-[#EDE9FE]/75 text-[#6D28D9] hover:bg-[#DDD6FE]'
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1636,7 +1670,7 @@ export function TeacherSimulasiTkaPanel({
             <form
               ref={questionFormRef}
               onSubmit={handleSaveQuestion}
-              className="rounded-2xl border border-[#CBD5E1] bg-white p-4 sm:p-5 space-y-3"
+              className="rounded-2xl border border-[#FCD34D] border-l-4 border-l-[#D97706] bg-white p-4 sm:p-5 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-display text-sm font-bold text-[#0F2942]">
@@ -1821,7 +1855,7 @@ export function TeacherSimulasiTkaPanel({
             <div className="space-y-4">
               <form
                 onSubmit={handleGenerateAi}
-                className="rounded-2xl border border-[#C7D2FE] bg-gradient-to-br from-[#EEF2FF]/60 via-white to-[#F0F9FF]/60 p-4 sm:p-5 space-y-3"
+                className="rounded-2xl border border-[#C4B5FD] border-l-4 border-l-[#7C3AED] bg-gradient-to-br from-[#F5F3FF]/80 via-white to-[#EDE9FE]/45 p-4 sm:p-5 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1878,6 +1912,42 @@ export function TeacherSimulasiTkaPanel({
                         <option value="Tantangan">Tantangan</option>
                       </select>
                     </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="ai-question-type-select"
+                      className="block text-xs font-semibold text-[#334155] mb-1"
+                    >
+                      Tipe Soal
+                    </label>
+                    <select
+                      id="ai-question-type-select"
+                      value={aiQuestionTypeChoice}
+                      onChange={(e) =>
+                        setAiQuestionTypeChoice(
+                          e.target.value as TkaQuestionType | 'gabungan'
+                        )
+                      }
+                      className="w-full min-h-[42px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-medium text-[#0F2942] focus:border-[#4F46E5] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/15"
+                    >
+                      <option value="pg">1. Pilihan Ganda (4 Opsi)</option>
+                      <option value="pg_kompleks">2. Pilihan Ganda Kompleks</option>
+                      <option value="benar_salah">3. Benar / Salah</option>
+                      <option value="isian_singkat">4. Isian Singkat</option>
+                      <option value="gabungan">5. Gabungan Pilihan 1, 2, 3 dan 4</option>
+                    </select>
+                    <p className="mt-1 text-[10.5px] text-[#64748B]">
+                      {aiQuestionTypeChoice === 'pg' &&
+                        'Semua soal yang dibuat berupa Pilihan Ganda 4 opsi (A–D) dengan 1 jawaban benar.'}
+                      {aiQuestionTypeChoice === 'pg_kompleks' &&
+                        'Semua soal berupa Pilihan Ganda Kompleks (4 opsi A–D) dengan 2–3 jawaban benar.'}
+                      {aiQuestionTypeChoice === 'benar_salah' &&
+                        'Semua soal berupa pernyataan dengan pilihan jawaban Benar atau Salah.'}
+                      {aiQuestionTypeChoice === 'isian_singkat' &&
+                        'Semua soal berupa Isian Singkat dengan kunci jawaban tegas.'}
+                      {aiQuestionTypeChoice === 'gabungan' &&
+                        'AI mencampur secara bervariasi: Pilihan Ganda, Pilihan Ganda Kompleks, Benar/Salah, dan Isian Singkat.'}
+                    </p>
                   </div>
                   <div className="sm:col-span-2 space-y-2">
                     <label className="block text-xs font-semibold text-[#334155]">
@@ -2210,9 +2280,27 @@ export function TeacherSimulasiTkaPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
-                  { id: 'all', label: 'Semua Jalur' },
-                  { id: 'simulasi_ujian', label: 'Simulasi Ujian Sekolah' },
-                  { id: 'tka', label: 'TKA (Literasi/Numerasi/Penalaran)' },
+                  {
+                    id: 'all',
+                    label: 'Semua Jalur',
+                    activeCls: 'bg-[#334155] text-white border border-[#334155] shadow-xs',
+                    inactiveCls:
+                      'border border-[#CBD5E1] bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]',
+                  },
+                  {
+                    id: 'simulasi_ujian',
+                    label: 'Simulasi Ujian Sekolah',
+                    activeCls: 'bg-[#0369A1] text-white border border-[#0369A1] shadow-xs',
+                    inactiveCls:
+                      'border border-[#7DD3FC] bg-[#E0F2FE]/70 text-[#0369A1] hover:bg-[#BAE6FD]/80',
+                  },
+                  {
+                    id: 'tka',
+                    label: 'TKA (Literasi/Numerasi/Penalaran)',
+                    activeCls: 'bg-[#059669] text-white border border-[#059669] shadow-xs',
+                    inactiveCls:
+                      'border border-[#6EE7B7] bg-[#D1FAE5]/65 text-[#047857] hover:bg-[#A7F3D0]/80',
+                  },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -2225,9 +2313,7 @@ export function TeacherSimulasiTkaPanel({
                       setConfirmDeleteSubId(null);
                     }}
                     className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
-                      rekapTrackFilter === opt.id
-                        ? 'bg-[#4F46E5] text-white'
-                        : 'border border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#EEF2FF]'
+                      rekapTrackFilter === opt.id ? opt.activeCls : opt.inactiveCls
                     }`}
                   >
                     {opt.label}
@@ -2390,9 +2476,9 @@ export function TeacherSimulasiTkaPanel({
               )}
             </section>
           ) : (
-            <section className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF]/45 p-4 space-y-3">
+            <section className="rounded-2xl border border-[#6EE7B7] bg-[#ECFDF5]/65 p-4 space-y-3">
               <div>
-                <h4 className="font-display text-sm font-bold text-[#3730A3]">
+                <h4 className="font-display text-sm font-bold text-[#047857]">
                   Pemetaan Kemampuan TKA (Literasi Membaca, Numerasi &amp; Penalaran)
                 </h4>
                 <p className="text-[11px] text-[#475569]">

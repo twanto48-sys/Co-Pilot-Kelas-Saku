@@ -38,6 +38,7 @@ import type {
   TkaQuestion,
   TkaSubmission,
 } from '../../types/kelasSaku';
+import { MascotHeadBlinking } from '../MascotHeadBlinking';
 import {
   buildQuestionOrder,
   buildTkaSubmissionId,
@@ -1144,8 +1145,14 @@ export function StudentSimulasiTkaView({
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/92 p-4 backdrop-blur-sm"
           >
             <div className="w-full max-w-md rounded-2xl border-2 border-[#F59E0B] bg-white p-6 text-center shadow-2xl space-y-4">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#D97706]">
-                <AlertTriangle className="h-7 w-7" aria-hidden="true" />
+              <div className="relative mx-auto w-fit">
+                <MascotHeadBlinking />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#F59E0B] text-white shadow-sm"
+                >
+                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                </span>
               </div>
               <div className="space-y-2">
                 <h3

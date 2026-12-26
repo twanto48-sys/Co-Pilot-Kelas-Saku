@@ -144,6 +144,80 @@
 }
 
 /* =========================================================================
+   Animasi Kepala Maskot Berkedip — Peringatan Mode Fokus Simulasi & TKA
+   ========================================================================= */
+@keyframes ks-mascot-head-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-2.5px) rotate(-1.5deg);
+  }
+  70% {
+    transform: translateY(-1.5px) rotate(1.5deg);
+  }
+}
+
+@keyframes ks-mascot-lid-blink {
+  0%,
+  36%,
+  44%,
+  50%,
+  58%,
+  100% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  39%,
+  41% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  53%,
+  55% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ks-mascot-lash-blink {
+  0%,
+  36%,
+  44%,
+  50%,
+  58%,
+  100% {
+    opacity: 0;
+    transform: scaleX(0.92);
+  }
+  39%,
+  41%,
+  53%,
+  55% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.mascot-head-bob {
+  animation: ks-mascot-head-bob 3s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.mascot-eyelid {
+  animation: ks-mascot-lid-blink 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+
+.mascot-eyelash {
+  animation: ks-mascot-lash-blink 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center center;
+}
+
+/* =========================================================================
    Mode Siswa — Sentuhan Warna Cerah & Modern (.siswa-modern-theme)
    Latar gradien lembut bernuansa langit, mint, mentari, dan lavender
    agar segar, ceria, modern, dan tetap nyaman dibaca.

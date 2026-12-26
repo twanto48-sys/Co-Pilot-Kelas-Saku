@@ -1469,9 +1469,24 @@ export async function handleTkaQuestionGeneration(
     };
   }
 
+  const isSingleType = allowedTypes.length === 1;
+  const singleTypeLabelMap: Record<string, string> = {
+    pg: 'Pilihan Ganda (4 opsi A-D, 1 jawaban benar)',
+    pg_kompleks: 'Pilihan Ganda Kompleks (4 opsi A-D, 2-3 jawaban benar dipisah koma)',
+    benar_salah: 'Benar / Salah (opsi ["Benar","Salah"], kunci "Benar" atau "Salah")',
+    isian_singkat: 'Isian Singkat (opsi [], kunci jawaban singkat tegas)',
+  };
+  const typeInstructionHemat = isSingleType
+    ? `SEMUA ${count} soal WAJIB bertipe "${allowedTypes[0]}" (${singleTypeLabelMap[allowedTypes[0]]}). Jangan campur tipe lain.`
+    : `Gabungan & variasi merata dari tipe: ${allowedTypes.join('/')}.`;
+  const typeInstructionStandar = isSingleType
+    ? `SEMUA tepat ${count} butir soal WAJIB bertipe "${allowedTypes[0]}" (${singleTypeLabelMap[allowedTypes[0]]}). Dilarang menghasilkan tipe soal lain.`
+    : `Distribusikan secara seimbang dan bervariasi dari gabungan tipe soal berikut: ${allowedTypes.join(', ')}.`;
+
   const isHemat = quotaMode === 'hemat';
   const promptText = isHemat
-    ? `Buat ${count} soal TKA/US Kelas 6 SD (Kurikulum Merdeka). Mapel: ${subject}. Topik: ${topic}. Level: ${difficulty}. Tipe: ${allowedTypes.join('/')}.
+    ? `Buat ${count} soal TKA/US Kelas 6 SD (Kurikulum Merdeka). Mapel: ${subject}. Topik: ${topic}. Level: ${difficulty}.
+Tipe wajib: ${typeInstructionHemat}
 Aturan wajib akurat:
 - kompetensi: indikator singkat.
 - stimulus: konteks ringkas 1-2 kalimat tanpa LaTeX.
@@ -1484,13 +1499,13 @@ Aturan wajib akurat:
 Mata Pelajaran: ${subject}
 Topik: ${topic}
 Tingkat Kesulitan Dominan: ${difficulty}
-Jenis soal yang digunakan (variasikan dari daftar ini): ${allowedTypes.join(', ')}.
+Jenis soal: ${typeInstructionStandar}
 
 Aturan akurasi setiap butir soal:
 - "kompetensi": indikator kompetensi singkat (contoh: "Menyelesaikan masalah pecahan senilai").
 - "stimulus": konteks bacaan singkat, data tabel teks, atau cerita soal (2-3 kalimat jelas tanpa kode LaTeX).
 - "pertanyaan": pertanyaan jelas untuk siswa kelas 6 SD dan selaras dengan kunci jawaban.
-- "tipe": salah satu dari "pg", "pg_kompleks", "benar_salah", "isian_singkat".
+- "tipe": ${isSingleType ? `WAJIB "${allowedTypes[0]}"` : 'salah satu dari "pg", "pg_kompleks", "benar_salah", "isian_singkat"'}.
 - "opsi": pg & pg_kompleks wajib 4 opsi berlabel "A. ...", "B. ...", "C. ...", "D. ..."; benar_salah wajib ["Benar", "Salah"]; isian_singkat wajib [].
 - "kunci": pg huruf tunggal A-D; pg_kompleks huruf dipisah koma contoh "A,C"; benar_salah "Benar"|"Salah"; isian_singkat jawaban singkat tepat ("|" untuk sinonim).
 - "bobot": angka bulat 5 sampai 20 (umumnya 10).
@@ -1573,13 +1588,23 @@ Aturan akurasi setiap butir soal:
         const normalized = parsed.questions
           .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
           .map((item, idx) => {
-            const rawType = String(item.tipe || 'pg');
-            const tipe: 'pg' | 'pg_kompleks' | 'benar_salah' | 'isian_singkat' =
+            const rawType = String(item.tipe || allowedTypes[0] || 'pg');
+            const parsedType: 'pg' | 'pg_kompleks' | 'benar_salah' | 'isian_singkat' =
               rawType === 'pg_kompleks' ||
               rawType === 'benar_salah' ||
-              rawType === 'isian_singkat'
+              rawType === 'isian_singkat' ||
+              rawType === 'pg'
                 ? rawType
                 : 'pg';
+            const tipe: 'pg' | 'pg_kompleks' | 'benar_salah' | 'isian_singkat' = isSingleType
+              ? (allowedTypes[0] as 'pg' | 'pg_kompleks' | 'benar_salah' | 'isian_singkat')
+              : allowedTypes.includes(parsedType)
+              ? parsedType
+              : (allowedTypes[idx % allowedTypes.length] as
+                  | 'pg'
+                  | 'pg_kompleks'
+                  | 'benar_salah'
+                  | 'isian_singkat');
             const rawOpsi = Array.isArray(item.opsi)
               ? item.opsi.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
               : [];
