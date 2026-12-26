@@ -25,7 +25,7 @@ export default defineConfig(() => {
   ) as { version?: string };
   const buildDate = new Date();
   const buildId = String(buildDate.getTime());
-  const appVersion = pkg.version || '2.2';
+  const appVersion = pkg.version || '3.0';
   const appUpdatedAt = formatBuildUpdatedAtWib(buildDate);
   const versionManifestPayload = JSON.stringify({
     version: appVersion,
@@ -134,7 +134,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

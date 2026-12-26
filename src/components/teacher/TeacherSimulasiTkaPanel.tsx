@@ -5,6 +5,8 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   Download,
   FilePlus2,
@@ -272,6 +274,7 @@ export function TeacherSimulasiTkaPanel({
   const [aiDraftQuestions, setAiDraftQuestions] = useState<TkaQuestion[]>([]);
   const [showRawJson, setShowRawJson] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [showSavedQuestions, setShowSavedQuestions] = useState(false);
 
   // Filter Rekap, Hapus, & Ekspor PDF
   const [rekapFilterPkgId, setRekapFilterPkgId] = useState<string>('all');
@@ -2071,52 +2074,77 @@ export function TeacherSimulasiTkaPanel({
             </div>
           )}
 
-          {/* Daftar Soal Paket Aktif (selalu terlihat untuk kedua mode) */}
+          {/* Daftar Soal Paket Aktif (tertutup secara bawaan agar hemat ruang) */}
           {activePackage && (
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <h4 className="font-display text-xs sm:text-sm font-bold text-[#0F2942]">
-                  Daftar Soal di &ldquo;{activePackage.judul}&rdquo; ({activePackage.questions.length} soal)
-                </h4>
-              </div>
-              {activePackage.questions.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-xs text-[#64748B]">
-                  Belum ada soal pada paket ini. Tambahkan secara manual atau gunakan mode{' '}
-                  <strong>Generator AI</strong> di atas.
+            <section className="overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white">
+              <button
+                type="button"
+                onClick={() => setShowSavedQuestions((prev) => !prev)}
+                aria-expanded={showSavedQuestions}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <h4 className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
+                    Daftar Soal di &ldquo;{activePackage.judul}&rdquo; ({activePackage.questions.length} soal)
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-[#64748B]">
+                    {showSavedQuestions
+                      ? 'Klik judul untuk menyembunyikan daftar soal.'
+                      : 'Klik judul untuk melihat, mengedit, atau menghapus soal.'}
+                  </p>
                 </div>
-              ) : (
-                activePackage.questions.map((q, idx) => (
-                  <div
-                    key={q.id}
-                    className="rounded-xl border border-[#CBD5E1] bg-white p-3.5 space-y-1.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#0F2942]">
-                        #{idx + 1} · {q.mapel} · {q.tipe} · {q.bobot} poin
-                      </span>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleEditQuestion(q)}
-                          className="rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-bold text-[#334155] cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteQuestion(q.id)}
-                          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] cursor-pointer"
-                        >
-                          Hapus
-                        </button>
-                      </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-[#334155]">
+                  <span>{showSavedQuestions ? 'Tutup' : 'Lihat'}</span>
+                  {showSavedQuestions ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+
+              {showSavedQuestions && (
+                <div className="border-t border-[#E2E8F0] p-3.5 space-y-2.5 bg-[#F8FAFC]/50">
+                  {activePackage.questions.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-5 text-center text-xs text-[#64748B]">
+                      Belum ada soal pada paket ini. Tambahkan secara manual atau gunakan mode{' '}
+                      <strong>Generator AI</strong> di atas.
                     </div>
-                    <p className="text-xs text-[#334155]">{q.pertanyaan}</p>
-                    <p className="text-[11px] text-[#0F766E] font-semibold">
-                      Kunci: {q.kunci} {q.kompetensi ? `· ${q.kompetensi}` : ''}
-                    </p>
-                  </div>
-                ))
+                  ) : (
+                    activePackage.questions.map((q, idx) => (
+                      <div
+                        key={q.id}
+                        className="rounded-xl border border-[#CBD5E1] bg-white p-3.5 space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#0F2942]">
+                            #{idx + 1} · {q.mapel} · {q.tipe} · {q.bobot} poin
+                          </span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleEditQuestion(q)}
+                              className="rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-bold text-[#334155] cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteQuestion(q.id)}
+                              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[#334155]">{q.pertanyaan}</p>
+                        <p className="text-[11px] text-[#0F766E] font-semibold">
+                          Kunci: {q.kunci} {q.kompetensi ? `· ${q.kompetensi}` : ''}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
               )}
             </section>
           )}
