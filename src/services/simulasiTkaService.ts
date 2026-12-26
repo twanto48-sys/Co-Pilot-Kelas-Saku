@@ -32,7 +32,7 @@ const LOCAL_COMPLETED_KEY = 'ks_tka_completed_v1';
 const LOCAL_TEACHER_PINS_KEY = 'ks_tka_teacher_pins_v1';
 const LOCAL_TEACHER_ROSTER_PINS_KEY = 'ks_tka_teacher_roster_pins_v1';
 const TKA_CACHE_TTL_MS = 15_000;
-export const TKA_PACKAGE_RETENTION_MS = 2 * 24 * 60 * 60 * 1000; // 2 hari (48 jam)
+export const TKA_PACKAGE_RETENTION_MS = 3 * 24 * 60 * 60 * 1000; // 3 hari (72 jam)
 
 let activePackagesCache: { data: TkaPackage[]; expiresAt: number } | null = null;
 
@@ -54,7 +54,7 @@ export function formatTkaExpiryRemaining(
   nowMs = Date.now()
 ): string {
   const ref = getTkaPackageAgeReferenceMs(pkg);
-  if (!ref) return 'Aktif 2 hari';
+  if (!ref) return 'Aktif 3 hari';
   const remainingMs = Math.max(0, TKA_PACKAGE_RETENTION_MS - (nowMs - ref));
   if (remainingMs <= 0) return 'Segera dibersihkan';
   const totalHours = Math.ceil(remainingMs / (60 * 60 * 1000));
@@ -115,7 +115,7 @@ function cleanupPackageLocalTrash(packageIds: string[]): void {
 
 /**
  * Membersihkan otomatis Paket & Jadwal (beserta Bank Soal di dalamnya)
- * yang sudah melewati masa simpan 2 hari (48 jam) dari Firestore & sampah lokal.
+ * yang sudah melewati masa simpan 3 hari (72 jam) dari Firestore & sampah lokal.
  */
 export async function purgeExpiredTkaPackages(
   packages: TkaPackage[]
@@ -452,6 +452,16 @@ export async function deleteTkaPackage(packageId: string): Promise<void> {
   } catch {
     // Abaikan jika gagal di Firestore saat offline
   }
+}
+
+export async function deleteTkaPackagesBulk(packageIds: string[]): Promise<number> {
+  const uniqueIds = Array.from(new Set(packageIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+  cleanupPackageLocalTrash(uniqueIds);
+  await Promise.allSettled(
+    uniqueIds.map((id) => deleteDoc(doc(db, 'simulasiTkaPackages', id)))
+  );
+  return uniqueIds.length;
 }
 
 function readCompletedMapLocal(): Record<string, { submissionId: string; completedAtMs: number }> {

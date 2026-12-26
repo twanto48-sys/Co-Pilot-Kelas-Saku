@@ -42,6 +42,7 @@ import {
   bulkSaveTkaRosterStudents,
   createSampleGrade6TkaQuestions,
   deleteTkaPackage,
+  deleteTkaPackagesBulk,
   deleteTkaRosterStudent,
   deleteTkaSubmission,
   deleteTkaSubmissionsBulk,
@@ -281,6 +282,8 @@ export function TeacherSimulasiTkaPanel({
   const [showRawJson, setShowRawJson] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [showSavedQuestions, setShowSavedQuestions] = useState(false);
+  const [confirmDeleteAllPkgs, setConfirmDeleteAllPkgs] = useState(false);
+  const [confirmDeleteAllQuestions, setConfirmDeleteAllQuestions] = useState(false);
 
   // Filter Rekap, Hapus, & Ekspor PDF
   const [rekapFilterPkgId, setRekapFilterPkgId] = useState<string>('all');
@@ -309,7 +312,7 @@ export function TeacherSimulasiTkaPanel({
       }
       if (cleanup.deletedCount > 0) {
         setNotice(
-          `${cleanup.deletedCount} paket (> 2 hari) beserta bank soal dan cache sementaranya telah dibersihkan otomatis.`
+          `${cleanup.deletedCount} paket (> 3 hari) beserta bank soal dan cache sementaranya telah dibersihkan otomatis.`
         );
       }
       const subs = await listTkaSubmissionsForTeacher(
@@ -526,6 +529,50 @@ export function TeacherSimulasiTkaPanel({
       await deleteTkaPackage(pkg.id);
       await refreshData();
       setNotice(`Paket "${pkg.judul}" dihapus.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteAllPackages = async () => {
+    if (packages.length === 0) return;
+    setSaving(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const count = await deleteTkaPackagesBulk(packages.map((p) => p.id));
+      resetPackageForm();
+      resetQuestionForm();
+      setSelectedPkgId('');
+      setAiDraftQuestions([]);
+      setConfirmDeleteAllPkgs(false);
+      setConfirmDeleteAllQuestions(false);
+      await refreshData();
+      setNotice(
+        `Semua ${count} paket beserta bank soal dan cache sementaranya telah dihapus.`
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteAllQuestions = async () => {
+    if (!activePackage || activePackage.questions.length === 0) return;
+    setSaving(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const totalDeleted = activePackage.questions.length;
+      await saveTkaPackage({
+        ...activePackage,
+        questions: [],
+      });
+      resetQuestionForm();
+      setConfirmDeleteAllQuestions(false);
+      await refreshData();
+      setNotice(
+        `Semua ${totalDeleted} soal di paket "${activePackage.judul}" berhasil dihapus.`
+      );
     } finally {
       setSaving(false);
     }
@@ -1513,6 +1560,53 @@ export function TeacherSimulasiTkaPanel({
 
           {/* Daftar Paket */}
           <div className="space-y-2.5">
+            {packages.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5">
+                  <p className="text-[11px] text-[#475569]">
+                    Tersimpan <strong>{packages.length}</strong> paket · Otomatis terhapus bersih setelah{' '}
+                    <strong>3 hari</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmDeleteAllPkgs((v) => !v)}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-1 text-[11px] font-bold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Hapus Semua ({packages.length})</span>
+                  </button>
+                </div>
+
+                {confirmDeleteAllPkgs && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]">
+                    <span>
+                      Hapus permanen semua <strong>{packages.length} paket</strong> beserta seluruh bank soal dan cache sementaranya?
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleDeleteAllPackages()}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#DC2626] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
+                      >
+                        {saving ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : null}
+                        <span>Ya, Hapus Semua</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => setConfirmDeleteAllPkgs(false)}
+                        className="min-h-[32px] rounded-lg border border-[#CBD5E1] bg-white px-3 py-1 text-[11px] font-bold text-[#475569] cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {packages.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-xs text-[#64748B]">
                 Belum ada paket Simulasi / TKA. Buat baru atau klik <strong>Buat Paket Contoh Cepat</strong> di atas.
@@ -1600,7 +1694,10 @@ export function TeacherSimulasiTkaPanel({
               <label className="text-xs font-bold text-[#0F2942]">Paket Aktif:</label>
               <select
                 value={activePackage?.id || ''}
-                onChange={(e) => setSelectedPkgId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedPkgId(e.target.value);
+                  setConfirmDeleteAllQuestions(false);
+                }}
                 className="flex-1 min-w-[200px] min-h-[40px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold"
               >
                 {packages.length === 0 ? (
@@ -2197,31 +2294,71 @@ export function TeacherSimulasiTkaPanel({
           {/* Daftar Soal Paket Aktif (tertutup secara bawaan agar hemat ruang) */}
           {activePackage && (
             <section className="overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white">
-              <button
-                type="button"
-                onClick={() => setShowSavedQuestions((prev) => !prev)}
-                aria-expanded={showSavedQuestions}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <h4 className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
-                    Daftar Soal di &ldquo;{activePackage.judul}&rdquo; ({activePackage.questions.length} soal)
-                  </h4>
-                  <p className="mt-0.5 text-[11px] text-[#64748B]">
-                    {showSavedQuestions
-                      ? 'Klik judul untuk menyembunyikan daftar soal.'
-                      : 'Klik judul untuk melihat, mengedit, atau menghapus soal.'}
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 transition-colors hover:bg-[#F8FAFC]">
+                <button
+                  type="button"
+                  onClick={() => setShowSavedQuestions((prev) => !prev)}
+                  aria-expanded={showSavedQuestions}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <h4 className="font-display text-xs sm:text-sm font-bold text-[#0F2942] truncate">
+                      Daftar Soal di &ldquo;{activePackage.judul}&rdquo; ({activePackage.questions.length} soal)
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-[#64748B]">
+                      {showSavedQuestions
+                        ? 'Klik judul untuk menyembunyikan daftar soal.'
+                        : 'Klik judul untuk melihat, mengedit, atau menghapus soal.'}
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-[#334155]">
+                    <span>{showSavedQuestions ? 'Tutup' : 'Lihat'}</span>
+                    {showSavedQuestions ? (
+                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+                {activePackage.questions.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmDeleteAllQuestions((v) => !v)}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Hapus Semua</span>
+                  </button>
+                )}
+              </div>
+
+              {confirmDeleteAllQuestions && activePackage.questions.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#FCA5A5] bg-[#FEF2F2] px-4 py-2.5 text-xs text-[#991B1B]">
+                  <span>
+                    Hapus permanen semua <strong>{activePackage.questions.length} soal</strong> yang tersimpan di paket &ldquo;{activePackage.judul}&rdquo;?
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleDeleteAllQuestions()}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#DC2626] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
+                    >
+                      {saving ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : null}
+                      <span>Ya, Hapus Semua</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setConfirmDeleteAllQuestions(false)}
+                      className="min-h-[32px] rounded-lg border border-[#CBD5E1] bg-white px-3 py-1 text-[11px] font-bold text-[#475569] cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-[#334155]">
-                  <span>{showSavedQuestions ? 'Tutup' : 'Lihat'}</span>
-                  {showSavedQuestions ? (
-                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </span>
-              </button>
+              )}
 
               {showSavedQuestions && (
                 <div className="border-t border-[#E2E8F0] p-3.5 space-y-2.5 bg-[#F8FAFC]/50">
