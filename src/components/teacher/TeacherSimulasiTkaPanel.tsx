@@ -282,6 +282,7 @@ export function TeacherSimulasiTkaPanel({
   const [showRawJson, setShowRawJson] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [showSavedQuestions, setShowSavedQuestions] = useState(false);
+  const [showRosterList, setShowRosterList] = useState(false);
   const [confirmDeleteAllPkgs, setConfirmDeleteAllPkgs] = useState(false);
   const [confirmDeleteAllQuestions, setConfirmDeleteAllQuestions] = useState(false);
 
@@ -1268,10 +1269,32 @@ export function TeacherSimulasiTkaPanel({
 
           <section className="overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
-              <h4 className="text-xs font-bold text-[#0F2942]">
-                Daftar Peserta Khusus Simulasi &amp; TKA ({roster.length} siswa)
-              </h4>
-              <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRosterList((v) => !v)}
+                aria-expanded={showRosterList}
+                className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-[#0F2942] truncate">
+                    Daftar Peserta Khusus Simulasi Ujian &amp; TKA ({roster.length} siswa)
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-[#64748B]">
+                    {showRosterList
+                      ? 'Klik judul untuk menyembunyikan daftar nama siswa.'
+                      : 'Klik judul untuk menampilkan daftar nama siswa & PIN.'}
+                  </p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-bold text-[#334155]">
+                  <span>{showRosterList ? 'Tutup' : 'Lihat'}</span>
+                  {showRosterList ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {roster.length > 0 && (
                   <>
                     <button
@@ -1297,57 +1320,58 @@ export function TeacherSimulasiTkaPanel({
                 )}
               </div>
             </div>
-            {roster.length === 0 ? (
-              <p className="p-5 text-center text-xs text-[#64748B]">
-                Belum ada peserta Simulasi &amp; TKA. Tambahkan secara satuan atau impor massal di atas.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]">
-                    <tr>
-                      <th className="px-4 py-2 font-bold">Nama Lengkap</th>
-                      <th className="px-4 py-2 font-bold">PIN Akses</th>
-                      <th className="px-4 py-2 font-bold text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#F1F5F9]">
-                    {roster.map((item) => (
-                      <tr key={item.id}>
-                        <td className="px-4 py-2.5 font-semibold text-[#0F2942]">
-                          {item.studentName}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono font-bold text-[#4338CA] tracking-wider">
-                          {item.pin || '(Belum tersinkron — klik Edit)'}
-                        </td>
-                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingRosterId(item.id);
-                              setRosterName(item.studentName);
-                              setRosterPin(item.pin || generateRandomPin6());
-                            }}
-                            className="mr-2 inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] px-2 py-1 text-[11px] font-bold text-[#334155] cursor-pointer"
-                          >
-                            <Pencil className="h-3 w-3" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteRosterStudent(item)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2 py-1 text-[11px] font-bold text-[#B91C1C] cursor-pointer"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            <span>Hapus</span>
-                          </button>
-                        </td>
+            {showRosterList &&
+              (roster.length === 0 ? (
+                <p className="p-5 text-center text-xs text-[#64748B]">
+                  Belum ada peserta Simulasi Ujian &amp; TKA. Tambahkan secara satuan atau impor massal di atas.
+                </p>
+              ) : (
+                <div className="max-h-[340px] overflow-auto overscroll-contain">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 z-10 border-b border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] shadow-[0_1px_0_0_#E2E8F0]">
+                      <tr>
+                        <th className="px-4 py-2 font-bold">Nama Lengkap</th>
+                        <th className="px-4 py-2 font-bold">PIN Akses</th>
+                        <th className="px-4 py-2 font-bold text-right">Aksi</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F5F9]">
+                      {roster.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-4 py-2.5 font-semibold text-[#0F2942]">
+                            {item.studentName}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-[#4338CA] tracking-wider">
+                            {item.pin || '(Belum tersinkron — klik Edit)'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRosterId(item.id);
+                                setRosterName(item.studentName);
+                                setRosterPin(item.pin || generateRandomPin6());
+                              }}
+                              className="mr-2 inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] px-2 py-1 text-[11px] font-bold text-[#334155] cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteRosterStudent(item)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2 py-1 text-[11px] font-bold text-[#B91C1C] cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Hapus</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
           </section>
         </div>
       )}
