@@ -41,18 +41,22 @@ export function getTkaPackageAgeReferenceMs(pkg: Pick<TkaPackage, 'updatedAtMs' 
 }
 
 export function isTkaPackageExpired(
-  pkg: Pick<TkaPackage, 'updatedAtMs' | 'createdAtMs'>,
+  pkg: Pick<TkaPackage, 'status' | 'updatedAtMs' | 'createdAtMs'>,
   nowMs = Date.now()
 ): boolean {
+  // Mode hapus otomatis hanya aktif untuk paket dengan status publikasi 'aktif'
+  if (pkg.status !== 'aktif') return false;
   const ref = getTkaPackageAgeReferenceMs(pkg);
   if (!ref) return false;
   return nowMs - ref >= TKA_PACKAGE_RETENTION_MS;
 }
 
 export function formatTkaExpiryRemaining(
-  pkg: Pick<TkaPackage, 'updatedAtMs' | 'createdAtMs'>,
+  pkg: Pick<TkaPackage, 'status' | 'updatedAtMs' | 'createdAtMs'>,
   nowMs = Date.now()
 ): string {
+  if (pkg.status === 'draft') return 'Draft · Tidak terhapus otomatis';
+  if (pkg.status !== 'aktif') return 'Arsip · Tidak terhapus otomatis';
   const ref = getTkaPackageAgeReferenceMs(pkg);
   if (!ref) return 'Aktif 3 hari';
   const remainingMs = Math.max(0, TKA_PACKAGE_RETENTION_MS - (nowMs - ref));
@@ -115,7 +119,8 @@ function cleanupPackageLocalTrash(packageIds: string[]): void {
 
 /**
  * Membersihkan otomatis Paket & Jadwal (beserta Bank Soal di dalamnya)
- * yang sudah melewati masa simpan 3 hari (72 jam) dari Firestore & sampah lokal.
+ * berstatus publikasi 'aktif' yang sudah melewati masa simpan 3 hari (72 jam)
+ * dari Firestore & sampah lokal. Paket berstatus 'draft' atau 'arsip' tidak terhapus.
  */
 export async function purgeExpiredTkaPackages(
   packages: TkaPackage[]

@@ -313,7 +313,7 @@ export function TeacherSimulasiTkaPanel({
       }
       if (cleanup.deletedCount > 0) {
         setNotice(
-          `${cleanup.deletedCount} paket (> 3 hari) beserta bank soal dan cache sementaranya telah dibersihkan otomatis.`
+          `${cleanup.deletedCount} paket aktif (> 3 hari) beserta bank soal dan cache sementaranya telah dibersihkan otomatis.`
         );
       }
       const subs = await listTkaSubmissionsForTeacher(
@@ -1588,8 +1588,7 @@ export function TeacherSimulasiTkaPanel({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5">
                   <p className="text-[11px] text-[#475569]">
-                    Tersimpan <strong>{packages.length}</strong> paket · Otomatis terhapus bersih setelah{' '}
-                    <strong>3 hari</strong>.
+                    Tersimpan <strong>{packages.length}</strong> paket · Mode hapus otomatis (<strong>3 hari</strong>) hanya berlaku untuk status <strong>Aktif</strong> (<strong>Draft</strong> aman &amp; tidak terhapus otomatis).
                   </p>
                   <button
                     type="button"
@@ -1660,7 +1659,13 @@ export function TeacherSimulasiTkaPanel({
                       <span className="text-[11px] font-semibold text-[#64748B]">
                         {pkg.questions.length} soal · {pkg.durasiMenit} mnt
                       </span>
-                      <span className="rounded-md bg-[#FEF3C7]/80 px-2 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                          pkg.status === 'aktif'
+                            ? 'bg-[#FEF3C7]/80 text-[#92400E]'
+                            : 'bg-[#F1F5F9] text-[#475569]'
+                        }`}
+                      >
                         {formatTkaExpiryRemaining(pkg)}
                       </span>
                     </div>
