@@ -14,6 +14,7 @@ import {
   Loader2,
   Lock,
   Maximize2,
+  RefreshCw,
   Rocket,
   Search,
   Send,
@@ -49,6 +50,7 @@ interface StudentModeViewProps {
   selectedSessionBucket?: 'hari_ini' | 'terdahulu' | null;
   confirmedStudentName: string | null;
   isLoadingRombels?: boolean;
+  onRefreshRombels?: () => void | Promise<unknown>;
   activeTab?: StudentPortalTab;
   onChangeTab?: (tab: StudentPortalTab) => void;
   onConfirmStudentIdentity: (
@@ -81,6 +83,7 @@ export function StudentModeView({
   selectedSessionBucket = null,
   confirmedStudentName,
   isLoadingRombels = false,
+  onRefreshRombels,
   activeTab: controlledTab,
   onChangeTab,
   onConfirmStudentIdentity,
@@ -1025,52 +1028,73 @@ export function StudentModeView({
             className="overflow-hidden rounded-[22px] bg-white/95"
           >
             <div
-              className={`flex items-center gap-2.5 sm:gap-4 border-b px-3 py-3 sm:px-6 sm:py-5 ${
+              className={`flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 border-b px-3 py-3 sm:px-6 sm:py-5 ${
                 currentBucket === 'terdahulu'
                   ? 'border-[#FED7AA] bg-[linear-gradient(100deg,#FEF3C7_0%,#FFF7ED_55%,#FFE4E6_100%)]'
                   : 'border-[#BAE6FD] bg-[linear-gradient(100deg,#DFF1FF_0%,#ECFEFF_54%,#FEF9C3_100%)]'
               }`}
             >
-              <div className="flex h-10 w-10 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border border-[#DCEBF7] bg-white p-1 sm:p-1.5 shadow-[0_6px_14px_-6px_rgba(37,99,235,0.28)]">
-                <img
-                  src={APP_LOGO_SRC}
-                  alt="Logo Co-Pilot Kelas Saku"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-contain"
-                />
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-4">
+                <div className="flex h-10 w-10 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl border border-[#DCEBF7] bg-white p-1 sm:p-1.5 shadow-[0_6px_14px_-6px_rgba(37,99,235,0.28)]">
+                  <img
+                    src={APP_LOGO_SRC}
+                    alt="Logo Co-Pilot Kelas Saku"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display text-[13.5px] sm:text-xl font-extrabold leading-snug tracking-tight text-[#0F2942] break-words">
+                    {selectedGateEntry
+                      ? `Masuk ke ${selectedGateEntry.rombel.name}${
+                          selectedGateEntry.rombel.schoolName
+                            ? ` · ${selectedGateEntry.rombel.schoolName}`
+                            : ''
+                        }`
+                      : activeSchoolObj && activeGradeGroup && activeRombelGroup
+                      ? `${activeRombelGroup.rombel.name} · Materi Terbit`
+                      : activeSchoolObj && activeGradeGroup
+                      ? `${activeSchoolObj.schoolLabel} · ${activeGradeGroup.label}`
+                      : activeSchoolObj
+                      ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
+                      : currentBucket === 'terdahulu'
+                      ? 'Materi Terdahulu'
+                      : 'Materi Hari Ini'}
+                  </h2>
+                  <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-[#475569] break-words">
+                    {selectedGateEntry
+                      ? 'Ketik nama lengkapmu sesuai daftar siswa rombel ini untuk konfirmasi.'
+                      : activeSchoolObj && activeGradeGroup && activeRombelGroup
+                      ? `Pilih materi yang terbit di ${activeRombelGroup.rombel.name} untuk mulai belajar.`
+                      : activeSchoolObj && activeGradeGroup
+                      ? 'Klik rombel kelasmu (contoh: 6 A) untuk melihat materi yang terbit.'
+                      : activeSchoolObj
+                      ? 'Klik pilihan kelasmu terlebih dahulu untuk melihat daftar rombel.'
+                      : currentBucket === 'terdahulu'
+                      ? 'Materi kemarin yang masih bisa kamu pelajari hari ini (otomatis hilang besok).'
+                      : 'Pilih sekolahmu untuk mulai belajar. (Materi tampil selama 2 hari.)'}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="font-display text-[13.5px] sm:text-xl font-extrabold leading-snug tracking-tight text-[#0F2942] break-words">
-                  {selectedGateEntry
-                    ? `Masuk ke ${selectedGateEntry.rombel.name}${
-                        selectedGateEntry.rombel.schoolName
-                          ? ` · ${selectedGateEntry.rombel.schoolName}`
-                          : ''
-                      }`
-                    : activeSchoolObj && activeGradeGroup && activeRombelGroup
-                    ? `${activeRombelGroup.rombel.name} · Materi Terbit`
-                    : activeSchoolObj && activeGradeGroup
-                    ? `${activeSchoolObj.schoolLabel} · ${activeGradeGroup.label}`
-                    : activeSchoolObj
-                    ? `${activeSchoolObj.schoolLabel} · Pilih Kelas`
-                    : currentBucket === 'terdahulu'
-                    ? 'Materi Terdahulu (Hari ke-3)'
-                    : 'Materi Hari Ini (2 Hari)'}
-                </h2>
-                <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-[#475569] break-words">
-                  {selectedGateEntry
-                    ? 'Ketik nama lengkapmu sesuai daftar siswa rombel ini untuk konfirmasi.'
-                    : activeSchoolObj && activeGradeGroup && activeRombelGroup
-                    ? `Pilih materi yang terbit di ${activeRombelGroup.rombel.name} untuk mulai belajar.`
-                    : activeSchoolObj && activeGradeGroup
-                    ? 'Klik rombel kelasmu (contoh: 6 A) untuk melihat materi yang terbit.'
-                    : activeSchoolObj
-                    ? 'Klik pilihan kelasmu terlebih dahulu untuk melihat daftar rombel.'
-                    : currentBucket === 'terdahulu'
-                    ? 'Materi tersimpan di sini selama 1 hari setelah menu Hari Ini, lalu terhapus otomatis.'
-                    : 'Klik nama sekolahmu untuk melihat materi terbaru (tampil selama 2 hari sebelum masuk ke Materi Terdahulu).'}
-                </p>
-              </div>
+              {onRefreshRombels && !selectedGateEntry && (
+                <button
+                  type="button"
+                  disabled={isLoadingRombels}
+                  onClick={() => void onRefreshRombels()}
+                  title="Muat ulang materi terbaru dari guru"
+                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border bg-white/90 px-3 py-1.5 text-[11px] sm:text-xs font-bold shadow-xs transition-colors disabled:opacity-60 cursor-pointer ${
+                    currentBucket === 'terdahulu'
+                      ? 'border-[#FDBA74] text-[#B45309] hover:bg-[#FEF3C7]'
+                      : 'border-[#7DD3FC] text-[#0369A1] hover:bg-[#E0F2FE]'
+                  }`}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 shrink-0 ${isLoadingRombels ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Muat Ulang</span>
+                </button>
+              )}
             </div>
 
             {!selectedGateEntry ? (
@@ -1155,27 +1179,43 @@ export function StudentModeView({
                         ? 'Belum ada materi di menu Terdahulu. Materi di Materi Hari Ini (2 hari) otomatis pindah ke sini selama 1 hari sebelum terhapus otomatis.'
                         : 'Belum ada materi terbaru dalam 2 hari terakhir. Materi yang melewati 2 hari otomatis pindah ke Materi Terdahulu.'}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setActiveTab(
-                          currentBucket === 'terdahulu' ? 'hari_ini' : 'terdahulu'
-                        )
-                      }
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-[#BAE6FD] bg-white px-4 py-2 text-xs font-bold text-[#1D4ED8] hover:border-[#2563EB] hover:bg-[#EFF6FF] transition-colors cursor-pointer"
-                    >
-                      {currentBucket === 'terdahulu' ? (
-                        <>
-                          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Lihat Materi Hari Ini</span>
-                        </>
-                      ) : (
-                        <>
-                          <History className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Buka Materi Terdahulu</span>
-                        </>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {onRefreshRombels && (
+                        <button
+                          type="button"
+                          disabled={isLoadingRombels}
+                          onClick={() => void onRefreshRombels()}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white hover:bg-[#0369A1] disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${isLoadingRombels ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <span>Muat Ulang</span>
+                        </button>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveTab(
+                            currentBucket === 'terdahulu' ? 'hari_ini' : 'terdahulu'
+                          )
+                        }
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-[#BAE6FD] bg-white px-4 py-2 text-xs font-bold text-[#1D4ED8] hover:border-[#2563EB] hover:bg-[#EFF6FF] transition-colors cursor-pointer"
+                      >
+                        {currentBucket === 'terdahulu' ? (
+                          <>
+                            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Lihat Materi Hari Ini</span>
+                          </>
+                        ) : (
+                          <>
+                            <History className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Buka Materi Terdahulu</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 ) : filteredEntries.length === 0 ? (
                   <p className="rounded-2xl border-2 border-dashed border-[#BAE6FD] bg-[#F8FBFE] p-5 text-xs sm:text-sm text-[#4B647D]">

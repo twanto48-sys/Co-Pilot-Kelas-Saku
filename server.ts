@@ -149,8 +149,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: !disableHmr,
-        ws: { server: httpServer },
+        hmr: disableHmr ? false : { server: httpServer },
       },
       appType: 'spa',
     });

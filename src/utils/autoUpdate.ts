@@ -285,31 +285,38 @@ export function setupAutoUpdate(): void {
     });
   });
 
-  try {
-    const updateSW = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        void updateSW(true)
-          .catch(() => {})
-          .finally(() => {
-            void triggerAutoRefresh({
-              targetId: `need-refresh-${Date.now()}`,
-              unregisterSw: false,
+  if (import.meta.env.PROD) {
+    try {
+      const updateSW = registerSW({
+        immediate: true,
+        onNeedRefresh() {
+          void updateSW(true)
+            .catch(() => {})
+            .finally(() => {
+              void triggerAutoRefresh({
+                targetId: `need-refresh-${Date.now()}`,
+                unregisterSw: false,
+              });
             });
-          });
-      },
-      onRegisteredSW(_swUrl, registration) {
-        swRegistration = registration;
-        if (registration) {
-          void registration.update().catch(() => {});
-        }
-      },
-      onRegisterError() {
-        // Aplikasi tetap berjalan normal dan mengandalkan pemeriksaan /version.json
-      },
-    });
-  } catch {
-    // Abaikan jika browser/iframe membatasi registrasi SW
+        },
+        onRegisteredSW(_swUrl, registration) {
+          swRegistration = registration;
+          if (registration) {
+            void registration.update().catch(() => {});
+          }
+        },
+        onRegisterError() {
+          // Aplikasi tetap berjalan normal dan mengandalkan pemeriksaan /version.json
+        },
+      });
+    } catch {
+      // Abaikan jika browser/iframe membatasi registrasi SW
+    }
+  } else if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {});
   }
 
   // Cek cepat setelah halaman siap

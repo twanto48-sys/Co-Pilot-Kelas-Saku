@@ -22,10 +22,7 @@ export function HeaderBar({
   portalView,
   isAuthorizedTeacher,
   teacherLabel,
-  studentTab = 'hari_ini',
   isFocusLocked = false,
-  onFocusLockBlocked,
-  onSelectStudentTab,
   onResetStudentChat,
   onEnterGuruPortal,
   onLockToStudentMode,
@@ -65,48 +62,7 @@ export function HeaderBar({
             </span>
           </a>
 
-          {/* Zone 2: Navigasi ringkas khusus siswa (desktop; di HP memakai tab utama di bawah) */}
-          <nav
-            aria-label="Navigasi siswa"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#4B647D]"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                if (isFocusLocked) {
-                  onFocusLockBlocked?.();
-                  return;
-                }
-                onSelectStudentTab?.('hari_ini');
-              }}
-              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#1B4D8E] hover:underline underline-offset-4 transition-colors cursor-pointer ${
-                isFocusLocked ? 'opacity-50' : ''
-              } ${
-                studentTab === 'hari_ini' ? 'text-[#1B4D8E] font-semibold underline' : ''
-              }`}
-            >
-              Materi Hari Ini
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isFocusLocked) {
-                  onFocusLockBlocked?.();
-                  return;
-                }
-                onSelectStudentTab?.('terdahulu');
-              }}
-              className={`whitespace-nowrap shrink-0 py-1 hover:text-[#B45309] hover:underline underline-offset-4 transition-colors cursor-pointer ${
-                isFocusLocked ? 'opacity-50' : ''
-              } ${
-                studentTab === 'terdahulu' ? 'text-[#B45309] font-semibold underline' : ''
-              }`}
-            >
-              Materi Terdahulu
-            </button>
-          </nav>
-
-          {/* Zone 3: Pasang Aplikasi, Sesi Baru, dan Menu Portal Guru SD */}
+          {/* Zone 2: Pasang Aplikasi, Segarkan, dan Menu Portal Guru SD */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isFocusLocked ? (
               <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#F59E0B]/60 bg-[#FFFBEB] px-3 py-1.5 text-[11px] sm:text-xs font-bold text-[#92400E] whitespace-nowrap">
@@ -119,12 +75,12 @@ export function HeaderBar({
                 <button
                   type="button"
                   onClick={onResetStudentChat}
-                  aria-label="Mulai Sesi Tanya Jawab Baru"
-                  title="Sesi Baru"
+                  aria-label="Segarkan"
+                  title="Segarkan"
                   className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#D8E6F3] bg-[#F8FBFE] px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium text-[#0F2942] hover:border-[#0D9488]/50 hover:bg-[#E6FAF7] hover:text-[#0D9488] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488]"
                 >
                   <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">Sesi Baru</span>
+                  <span className="hidden sm:inline">Segarkan</span>
                 </button>
                 <button
                   type="button"

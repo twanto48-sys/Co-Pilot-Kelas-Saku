@@ -166,6 +166,30 @@ export default defineConfig(() => {
           }
         },
       },
+      // Mencegah error "[vite] TypeError: Cannot read properties of undefined (reading 'send')"
+      // saat HMR dinonaktifkan (DISABLE_HMR=true) di lingkungan preview.
+      {
+        name: 'guard-vite-client-ws-send',
+        apply: 'serve',
+        transform(code: string, id: string) {
+          if (
+            id.includes('@vite/client') ||
+            id.endsWith('/vite/dist/client/client.mjs')
+          ) {
+            const target = 'ws.send(JSON.stringify(data));';
+            if (code.includes(target)) {
+              return {
+                code: code.replace(
+                  target,
+                  'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+                ),
+                map: null,
+              };
+            }
+          }
+          return null;
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

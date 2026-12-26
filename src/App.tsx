@@ -735,6 +735,7 @@ export default function App() {
                 selectedSessionBucket={selectedSessionBucket}
                 confirmedStudentName={confirmedStudentName}
                 isLoadingRombels={isLoadingRombels}
+                onRefreshRombels={() => refreshRombels({ force: true })}
                 activeTab={studentTab}
                 onChangeTab={setStudentTab}
                 onConfirmStudentIdentity={handleConfirmStudentIdentity}
