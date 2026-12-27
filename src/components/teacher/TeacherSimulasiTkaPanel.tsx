@@ -293,9 +293,11 @@ export function TeacherSimulasiTkaPanel({
   const [confirmDeleteBulk, setConfirmDeleteBulk] = useState(false);
   const [deletingSubBusy, setDeletingSubBusy] = useState(false);
   const [pdfBusyKey, setPdfBusyKey] = useState<string | null>(null);
+  const lastRefreshAtRef = useRef(0);
 
   const refreshData = async () => {
     if (!hasAccess) return;
+    lastRefreshAtRef.current = Date.now();
     setLoading(true);
     try {
       const [pkgs, rosterList] = await Promise.all([
@@ -329,6 +331,22 @@ export function TeacherSimulasiTkaPanel({
 
   useEffect(() => {
     void refreshData();
+  }, [hasAccess, activeUserUid, isInisiator]);
+
+  useEffect(() => {
+    if (!hasAccess || typeof window === 'undefined') return;
+    const handleFocusSync = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (navigator.onLine === false) return;
+      if (Date.now() - lastRefreshAtRef.current < 10_000) return;
+      void refreshData();
+    };
+    document.addEventListener('visibilitychange', handleFocusSync);
+    window.addEventListener('online', handleFocusSync);
+    return () => {
+      document.removeEventListener('visibilitychange', handleFocusSync);
+      window.removeEventListener('online', handleFocusSync);
+    };
   }, [hasAccess, activeUserUid, isInisiator]);
 
   const activePackage = useMemo(
@@ -526,10 +544,17 @@ export function TeacherSimulasiTkaPanel({
 
   const handleDeletePackage = async (pkg: TkaPackage) => {
     setSaving(true);
+    setErrorMsg(null);
     try {
-      await deleteTkaPackage(pkg.id);
+      const { syncedToFirestore } = await deleteTkaPackage(pkg.id);
       await refreshData();
-      setNotice(`Paket "${pkg.judul}" dihapus.`);
+      if (syncedToFirestore) {
+        setNotice(`Paket "${pkg.judul}" dihapus dan disinkronkan ke semua perangkat.`);
+      } else {
+        setNotice(
+          `Paket "${pkg.judul}" dihapus di perangkat ini, namun belum tersinkron ke server (periksa koneksi internet).`
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -541,7 +566,9 @@ export function TeacherSimulasiTkaPanel({
     setErrorMsg(null);
     setNotice(null);
     try {
-      const count = await deleteTkaPackagesBulk(packages.map((p) => p.id));
+      const { deletedCount, syncedCount } = await deleteTkaPackagesBulk(
+        packages.map((p) => p.id)
+      );
       resetPackageForm();
       resetQuestionForm();
       setSelectedPkgId('');
@@ -549,9 +576,15 @@ export function TeacherSimulasiTkaPanel({
       setConfirmDeleteAllPkgs(false);
       setConfirmDeleteAllQuestions(false);
       await refreshData();
-      setNotice(
-        `Semua ${count} paket beserta bank soal dan cache sementaranya telah dihapus.`
-      );
+      if (syncedCount === deletedCount) {
+        setNotice(
+          `Semua ${deletedCount} paket beserta bank soal dan cache sementaranya telah dihapus dari semua perangkat.`
+        );
+      } else {
+        setNotice(
+          `${deletedCount} paket dihapus di perangkat ini (${syncedCount} tersinkron ke server). Periksa koneksi internet bila masih ada yang tersisa.`
+        );
+      }
     } finally {
       setSaving(false);
     }

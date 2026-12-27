@@ -31,6 +31,9 @@ const LOCAL_DRAFT_PREFIX = 'ks_tka_draft_v1:';
 const LOCAL_COMPLETED_KEY = 'ks_tka_completed_v1';
 const LOCAL_TEACHER_PINS_KEY = 'ks_tka_teacher_pins_v1';
 const LOCAL_TEACHER_ROSTER_PINS_KEY = 'ks_tka_teacher_roster_pins_v1';
+const LOCAL_UNSYNCED_PKG_IDS_KEY = 'ks_tka_unsynced_pkgs_v1';
+const LOCAL_UNSYNCED_SUB_IDS_KEY = 'ks_tka_unsynced_subs_v1';
+const LOCAL_UNSYNCED_ROSTER_IDS_KEY = 'ks_tka_unsynced_roster_v1';
 const TKA_CACHE_TTL_MS = 15_000;
 export const TKA_PACKAGE_RETENTION_MS = 3 * 24 * 60 * 60 * 1000; // 3 hari (72 jam)
 
@@ -114,6 +117,9 @@ function cleanupPackageLocalTrash(packageIds: string[]): void {
     }
   }
 
+  // Bersihkan ID yang sudah dihapus dari daftar tunggu sinkronisasi offline
+  removeUnsyncedIds(LOCAL_UNSYNCED_PKG_IDS_KEY, uniqueIds);
+
   invalidateTkaPackagesCache();
 }
 
@@ -176,6 +182,30 @@ function writeJsonLocal(key: string, value: unknown): void {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Abaikan jika localStorage penuh / dibatasi browser
+  }
+}
+
+function readUnsyncedIds(key: string): Set<string> {
+  const list = readJsonLocal<string[]>(key, []);
+  return new Set(Array.isArray(list) ? list.filter((id) => typeof id === 'string' && id.length > 0) : []);
+}
+
+function addUnsyncedId(key: string, id: string): void {
+  if (!id) return;
+  const set = readUnsyncedIds(key);
+  set.add(id);
+  writeJsonLocal(key, Array.from(set));
+}
+
+function removeUnsyncedIds(key: string, ids: string[]): void {
+  if (ids.length === 0) return;
+  const set = readUnsyncedIds(key);
+  let changed = false;
+  for (const id of ids) {
+    if (set.delete(id)) changed = true;
+  }
+  if (changed) {
+    writeJsonLocal(key, Array.from(set));
   }
 }
 
@@ -309,8 +339,10 @@ export async function listTeacherTkaPackages(
   ownerUid: string,
   isInisiator: boolean
 ): Promise<TkaPackage[]> {
-  const localItems = getLocalPackages().map(hydrateTeacherPlainPins);
+  const rawLocal = getLocalPackages();
+  const localItems = rawLocal.map(hydrateTeacherPlainPins);
   let remoteItems: TkaPackage[] = [];
+  let authoritativeFromServer = false;
 
   try {
     const colRef = collection(db, 'simulasiTkaPackages');
@@ -327,8 +359,42 @@ export async function listTeacherTkaPackages(
         questions: Array.isArray(data.questions) ? data.questions : [],
       });
     });
+    authoritativeFromServer = !snap.metadata.fromCache;
   } catch {
     // Fallback bersih ke localStorage jika aturan Firestore belum dideploy / sedang offline
+  }
+
+  if (authoritativeFromServer) {
+    const remoteIds = new Set(remoteItems.map((p) => p.id));
+    const unsyncedIds = readUnsyncedIds(LOCAL_UNSYNCED_PKG_IDS_KEY);
+
+    // ID yang sudah ada di server tidak lagi berstatus unsynced
+    const newlySynced = Array.from(unsyncedIds).filter((id) => remoteIds.has(id));
+    if (newlySynced.length > 0) {
+      removeUnsyncedIds(LOCAL_UNSYNCED_PKG_IDS_KEY, newlySynced);
+      for (const id of newlySynced) unsyncedIds.delete(id);
+    }
+
+    const inScope = (pkg: TkaPackage) =>
+      isInisiator || !ownerUid || pkg.ownerUid === ownerUid;
+
+    // Bersihkan paket hantu di localStorage yang sudah dihapus dari perangkat lain
+    const staleLocalIds = rawLocal
+      .filter((pkg) => inScope(pkg) && !remoteIds.has(pkg.id) && !unsyncedIds.has(pkg.id))
+      .map((pkg) => pkg.id);
+    if (staleLocalIds.length > 0) {
+      cleanupPackageLocalTrash(staleLocalIds);
+    }
+
+    const keptLocalUnsynced = localItems.filter(
+      (pkg) => inScope(pkg) && unsyncedIds.has(pkg.id) && !remoteIds.has(pkg.id)
+    );
+    const otherScopeLocal = rawLocal.filter((pkg) => !inScope(pkg));
+
+    const result = [...remoteItems, ...keptLocalUnsynced];
+    saveLocalPackages([...result, ...otherScopeLocal]);
+    result.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+    return result;
   }
 
   const merged = mergeById(remoteItems, localItems).filter(
@@ -349,8 +415,10 @@ export async function listActiveTkaPackages(options?: {
     return activePackagesCache.data;
   }
 
-  const localActive = getLocalPackages().filter((p) => p.status === 'aktif');
+  const rawLocal = getLocalPackages();
+  const localActive = rawLocal.filter((p) => p.status === 'aktif');
   let remoteActive: TkaPackage[] = [];
+  let authoritativeFromServer = false;
 
   try {
     const q = query(
@@ -368,13 +436,36 @@ export async function listActiveTkaPackages(options?: {
         questions: Array.isArray(data.questions) ? data.questions : [],
       };
     });
+    authoritativeFromServer = !snap.metadata.fromCache;
   } catch {
     // Gunakan cache lokal bila offline / rules belum aktif
   }
 
-  const merged = mergeById(remoteActive, localActive).filter(
-    (p) => p.status === 'aktif' && !isTkaPackageExpired(p)
-  );
+  let merged: TkaPackage[];
+  if (authoritativeFromServer) {
+    const remoteIds = new Set(remoteActive.map((p) => p.id));
+    const unsyncedIds = readUnsyncedIds(LOCAL_UNSYNCED_PKG_IDS_KEY);
+    // Hanya simpan paket aktif lokal jika memang belum pernah berhasil tersinkronisasi
+    const staleActiveIds = localActive
+      .filter((p) => !remoteIds.has(p.id) && !unsyncedIds.has(p.id))
+      .map((p) => p.id);
+    if (staleActiveIds.length > 0) {
+      cleanupPackageLocalTrash(staleActiveIds);
+    }
+    const keptUnsyncedActive = localActive.filter(
+      (p) => unsyncedIds.has(p.id) && !remoteIds.has(p.id)
+    );
+    const nonActiveLocal = rawLocal.filter((p) => p.status !== 'aktif' && !remoteIds.has(p.id));
+    saveLocalPackages([...remoteActive, ...keptUnsyncedActive, ...nonActiveLocal]);
+    merged = [...remoteActive, ...keptUnsyncedActive].filter(
+      (p) => p.status === 'aktif' && !isTkaPackageExpired(p)
+    );
+  } else {
+    merged = mergeById(remoteActive, localActive).filter(
+      (p) => p.status === 'aktif' && !isTkaPackageExpired(p)
+    );
+  }
+
   merged.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
   activePackagesCache = {
     data: merged,
@@ -443,30 +534,38 @@ export async function saveTkaPackage(
       stripSensitivePinsForFirestore(savedPkg)
     );
     syncedToFirestore = true;
+    removeUnsyncedIds(LOCAL_UNSYNCED_PKG_IDS_KEY, [savedPkg.id]);
   } catch {
-    // Tetap tersimpan lokal jika rules belum dideploy atau sedang offline
+    // Tandai agar tidak hilang sebelum berhasil disinkronkan ke Firestore
+    addUnsyncedId(LOCAL_UNSYNCED_PKG_IDS_KEY, savedPkg.id);
   }
 
   return { pkg: savedPkg, syncedToFirestore };
 }
 
-export async function deleteTkaPackage(packageId: string): Promise<void> {
+export async function deleteTkaPackage(
+  packageId: string
+): Promise<{ syncedToFirestore: boolean }> {
   cleanupPackageLocalTrash([packageId]);
   try {
     await deleteDoc(doc(db, 'simulasiTkaPackages', packageId));
+    return { syncedToFirestore: true };
   } catch {
-    // Abaikan jika gagal di Firestore saat offline
+    return { syncedToFirestore: false };
   }
 }
 
-export async function deleteTkaPackagesBulk(packageIds: string[]): Promise<number> {
+export async function deleteTkaPackagesBulk(
+  packageIds: string[]
+): Promise<{ deletedCount: number; syncedCount: number }> {
   const uniqueIds = Array.from(new Set(packageIds.filter(Boolean)));
-  if (uniqueIds.length === 0) return 0;
+  if (uniqueIds.length === 0) return { deletedCount: 0, syncedCount: 0 };
   cleanupPackageLocalTrash(uniqueIds);
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     uniqueIds.map((id) => deleteDoc(doc(db, 'simulasiTkaPackages', id)))
   );
-  return uniqueIds.length;
+  const syncedCount = results.filter((r) => r.status === 'fulfilled').length;
+  return { deletedCount: uniqueIds.length, syncedCount };
 }
 
 function readCompletedMapLocal(): Record<string, { submissionId: string; completedAtMs: number }> {
@@ -628,7 +727,9 @@ export async function submitTkaSubmission(
       completedAtMs: finalSubmission.submittedAtMs,
     });
     syncedToFirestore = true;
+    removeUnsyncedIds(LOCAL_UNSYNCED_SUB_IDS_KEY, [finalSubmission.id]);
   } catch (err) {
+    addUnsyncedId(LOCAL_UNSYNCED_SUB_IDS_KEY, finalSubmission.id);
     const code =
       err && typeof err === 'object' && 'code' in err
         ? String((err as { code?: unknown }).code || '')
@@ -656,6 +757,7 @@ export async function listTkaSubmissionsForTeacher(
   const allowedSet = new Set(allowedPackageIds);
   const local = getLocalSubmissions();
   let remote: TkaSubmission[] = [];
+  let authoritativeFromServer = false;
 
   try {
     const colRef = collection(db, 'simulasiTkaSubmissions');
@@ -667,16 +769,41 @@ export async function listTkaSubmissionsForTeacher(
       ...(d.data() as Omit<TkaSubmission, 'id'>),
       id: d.id,
     }));
+    authoritativeFromServer = !snap.metadata.fromCache;
   } catch {
     // Fallback ke localStorage
   }
 
-  const merged = mergeById(remote, local).filter(
-    (sub) =>
-      isInisiator ||
-      sub.ownerUid === ownerUid ||
-      allowedSet.has(sub.packageId)
-  );
+  const inScope = (sub: TkaSubmission) =>
+    isInisiator || sub.ownerUid === ownerUid || allowedSet.has(sub.packageId);
+
+  if (authoritativeFromServer) {
+    const remoteIds = new Set(remote.map((s) => s.id));
+    const unsyncedIds = readUnsyncedIds(LOCAL_UNSYNCED_SUB_IDS_KEY);
+    const newlySynced = Array.from(unsyncedIds).filter((id) => remoteIds.has(id));
+    if (newlySynced.length > 0) {
+      removeUnsyncedIds(LOCAL_UNSYNCED_SUB_IDS_KEY, newlySynced);
+      for (const id of newlySynced) unsyncedIds.delete(id);
+    }
+
+    const staleIds = local
+      .filter((s) => inScope(s) && !remoteIds.has(s.id) && !unsyncedIds.has(s.id))
+      .map((s) => s.id);
+    if (staleIds.length > 0) {
+      removeCompletedLocalBySubmissionIds(new Set(staleIds));
+    }
+
+    const keptLocalUnsynced = local.filter(
+      (s) => inScope(s) && unsyncedIds.has(s.id) && !remoteIds.has(s.id)
+    );
+    const otherScopeLocal = local.filter((s) => !inScope(s));
+    const result = [...remote, ...keptLocalUnsynced];
+    saveLocalSubmissions([...result, ...otherScopeLocal]);
+    result.sort((a, b) => (b.submittedAtMs || 0) - (a.submittedAtMs || 0));
+    return result;
+  }
+
+  const merged = mergeById(remote, local).filter(inScope);
   merged.sort((a, b) => (b.submittedAtMs || 0) - (a.submittedAtMs || 0));
   return merged;
 }
@@ -695,6 +822,7 @@ export async function deleteTkaSubmission(
   const remaining = getLocalSubmissions().filter((s) => !idSet.has(s.id));
   saveLocalSubmissions(remaining);
   removeCompletedLocalBySubmissionIds(idSet);
+  removeUnsyncedIds(LOCAL_UNSYNCED_SUB_IDS_KEY, Array.from(idSet));
 
   let syncedToFirestore = false;
   try {
@@ -745,6 +873,7 @@ export async function deleteTkaSubmissionsBulk(
   const remaining = getLocalSubmissions().filter((s) => !idSet.has(s.id));
   saveLocalSubmissions(remaining);
   removeCompletedLocalBySubmissionIds(idSet);
+  removeUnsyncedIds(LOCAL_UNSYNCED_SUB_IDS_KEY, Array.from(idSet));
 
   const results = await Promise.allSettled(
     uniqueItems.map((item) => deleteDoc(doc(db, 'simulasiTkaSubmissions', item.id)))
@@ -1007,10 +1136,11 @@ export async function listTeacherTkaRoster(
   ownerUid: string,
   isInisiator: boolean
 ): Promise<TkaRosterStudent[]> {
-  const local = getLocalRoster().filter(
-    (s) => isInisiator || s.ownerUid === ownerUid
-  );
+  const rawLocal = getLocalRoster();
+  const inScope = (s: TkaRosterStudent) => isInisiator || s.ownerUid === ownerUid;
+  const local = rawLocal.filter(inScope);
   let remote: TkaRosterStudent[] = [];
+  let authoritativeFromServer = false;
 
   try {
     const colRef = collection(db, 'simulasiTkaRoster');
@@ -1026,11 +1156,44 @@ export async function listTeacherTkaRoster(
         pin: typeof data.pin === 'string' ? data.pin : '',
       };
     });
+    authoritativeFromServer = !snap.metadata.fromCache;
   } catch {
     // Fallback lokal saat offline atau rules belum aktif
   }
 
   const vault = readRosterPinVault();
+  if (authoritativeFromServer) {
+    const remoteIds = new Set(remote.map((s) => s.id));
+    const unsyncedIds = readUnsyncedIds(LOCAL_UNSYNCED_ROSTER_IDS_KEY);
+    const newlySynced = Array.from(unsyncedIds).filter((id) => remoteIds.has(id));
+    if (newlySynced.length > 0) {
+      removeUnsyncedIds(LOCAL_UNSYNCED_ROSTER_IDS_KEY, newlySynced);
+      for (const id of newlySynced) unsyncedIds.delete(id);
+    }
+
+    // Bersihkan peserta hantu dari perangkat lain
+    const staleIds = local
+      .filter((s) => !remoteIds.has(s.id) && !unsyncedIds.has(s.id))
+      .map((s) => s.id);
+    if (staleIds.length > 0) {
+      for (const id of staleIds) removeRosterPinFromVault(id);
+    }
+
+    const keptLocalUnsynced = local.filter(
+      (s) => unsyncedIds.has(s.id) && !remoteIds.has(s.id)
+    );
+    const otherScopeLocal = rawLocal.filter((s) => !inScope(s));
+    const reconciled = [...remote, ...keptLocalUnsynced];
+    saveLocalRoster([...reconciled, ...otherScopeLocal]);
+
+    const result = reconciled.map((s) => ({
+      ...s,
+      pin: s.pin || vault[s.id] || '',
+    }));
+    result.sort((a, b) => a.studentName.localeCompare(b.studentName, 'id'));
+    return result;
+  }
+
   const merged = mergeById(remote, local).map((s) => ({
     ...s,
     pin: s.pin || vault[s.id] || '',
@@ -1089,8 +1252,9 @@ export async function saveTkaRosterStudent(raw: {
       updatedAtMs: student.updatedAtMs,
     });
     syncedToFirestore = true;
+    removeUnsyncedIds(LOCAL_UNSYNCED_ROSTER_IDS_KEY, [student.id]);
   } catch {
-    // Tetap tersimpan lokal jika Firestore offline
+    addUnsyncedId(LOCAL_UNSYNCED_ROSTER_IDS_KEY, student.id);
   }
 
   return { student, syncedToFirestore };
@@ -1136,6 +1300,7 @@ export async function deleteTkaRosterStudent(studentId: string): Promise<void> {
   const remaining = getLocalRoster().filter((s) => s.id !== studentId);
   saveLocalRoster(remaining);
   removeRosterPinFromVault(studentId);
+  removeUnsyncedIds(LOCAL_UNSYNCED_ROSTER_IDS_KEY, [studentId]);
   try {
     await deleteDoc(doc(db, 'simulasiTkaRoster', studentId));
   } catch {
