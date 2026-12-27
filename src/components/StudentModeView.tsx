@@ -1180,20 +1180,6 @@ export function StudentModeView({
                         : 'Belum ada materi terbaru dalam 2 hari terakhir. Materi yang melewati 2 hari otomatis pindah ke Materi Terdahulu.'}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      {onRefreshRombels && (
-                        <button
-                          type="button"
-                          disabled={isLoadingRombels}
-                          onClick={() => void onRefreshRombels()}
-                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white hover:bg-[#0369A1] disabled:opacity-60 transition-colors cursor-pointer"
-                        >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 ${isLoadingRombels ? 'animate-spin' : ''}`}
-                            aria-hidden="true"
-                          />
-                          <span>Muat Ulang</span>
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() =>

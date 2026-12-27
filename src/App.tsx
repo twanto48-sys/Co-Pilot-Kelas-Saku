@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
@@ -17,22 +17,87 @@ import { HeaderBar } from './components/HeaderBar';
 import { StudentModeView } from './components/StudentModeView';
 import { StudentSplashScreen } from './components/StudentSplashScreen';
 
-const TeacherModeView = lazy(() =>
-  import('./components/TeacherModeView').then((m) => ({ default: m.TeacherModeView }))
+function isDynamicImportError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return (
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('Loading chunk') ||
+    msg.includes('error loading dynamically imported module')
+  );
+}
+
+function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+  cacheKey: string
+) {
+  return lazy(async () => {
+    try {
+      const mod = await factory();
+      try {
+        window.sessionStorage.removeItem(`ks_lazy_retry_${cacheKey}`);
+      } catch {
+        // Abaikan jika sessionStorage tidak tersedia
+      }
+      return mod;
+    } catch (firstError) {
+      if (!isDynamicImportError(firstError)) {
+        throw firstError;
+      }
+      // Coba ulang sekali setelah jeda singkat untuk mengatasi gangguan jaringan sementara
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      try {
+        const mod = await factory();
+        try {
+          window.sessionStorage.removeItem(`ks_lazy_retry_${cacheKey}`);
+        } catch {
+          // Abaikan
+        }
+        return mod;
+      } catch (retryError) {
+        try {
+          const alreadyReloaded =
+            window.sessionStorage.getItem(`ks_lazy_retry_${cacheKey}`) === '1';
+          if (!alreadyReloaded) {
+            window.sessionStorage.setItem(`ks_lazy_retry_${cacheKey}`, '1');
+            window.location.reload();
+            return new Promise<{ default: T }>(() => {});
+          }
+        } catch {
+          // Abaikan dan teruskan ke ErrorBoundary
+        }
+        throw retryError;
+      }
+    }
+  });
+}
+
+const TeacherModeView = lazyWithRetry(
+  () =>
+    import('./components/TeacherModeView').then((m) => ({
+      default: m.TeacherModeView,
+    })),
+  'TeacherModeView'
 );
-const InitiatorInfoModal = lazy(() =>
-  import('./components/InitiatorInfoModal').then((m) => ({
-    default: m.InitiatorInfoModal,
-  }))
+const InitiatorInfoModal = lazyWithRetry(
+  () =>
+    import('./components/InitiatorInfoModal').then((m) => ({
+      default: m.InitiatorInfoModal,
+    })),
+  'InitiatorInfoModal'
 );
-const LoginModal = lazy(() =>
-  import('./components/LoginModal').then((m) => ({ default: m.LoginModal }))
+const LoginModal = lazyWithRetry(
+  () => import('./components/LoginModal').then((m) => ({ default: m.LoginModal })),
+  'LoginModal'
 );
-const RulesModal = lazy(() =>
-  import('./components/RulesModal').then((m) => ({ default: m.RulesModal }))
+const RulesModal = lazyWithRetry(
+  () => import('./components/RulesModal').then((m) => ({ default: m.RulesModal })),
+  'RulesModal'
 );
-const SettingsModal = lazy(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+const SettingsModal = lazyWithRetry(
+  () =>
+    import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+  'SettingsModal'
 );
 import { auth, ensureFirestoreOnline, testFirestoreConnection } from './firebase';
 import {
