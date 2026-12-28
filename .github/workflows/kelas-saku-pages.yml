@@ -30,7 +30,9 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build
-        run: npm run build
+        env:
+          VITE_BASE: /Co-Pilot-Kelas-Saku/
+        run: npx vite build --base=/Co-Pilot-Kelas-Saku/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
