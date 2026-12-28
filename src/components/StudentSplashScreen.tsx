@@ -5,7 +5,7 @@ interface StudentSplashScreenProps {
   onFinish: () => void;
 }
 
-const MASCOT_SRC = '/assets/splash-mascot.webp';
+const MASCOT_SRC = `${import.meta.env.BASE_URL}assets/splash-mascot.webp`;
 
 // Pure CSS polygon clip-path (kompatibel di semua browser tanpa SVG url(#...) / evenodd)
 // Memotong sayap kanan maskot (sisi kiri layar) tepat di celah putih pipi & manset jaket.

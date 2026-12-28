@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Download, Laptop, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-export const APP_LOGO_SRC =
-  '/assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg';
+export const APP_LOGO_SRC = `${import.meta.env.BASE_URL}assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg`;
 
 export function PWAInstallButton() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();

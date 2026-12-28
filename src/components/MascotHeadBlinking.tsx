@@ -5,7 +5,7 @@ interface MascotHeadBlinkingProps {
   className?: string;
 }
 
-const MASCOT_SRC = '/assets/splash-mascot.webp';
+const MASCOT_SRC = `${import.meta.env.BASE_URL}assets/splash-mascot.webp`;
 
 // Koordinat mata terverifikasi pada kanvas asli splash-mascot.webp (480 x 640)
 const LEFT_EYE = { cx: 195, cy: 309, rx: 27, ry: 28, rot: -4 };

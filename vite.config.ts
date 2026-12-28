@@ -19,7 +19,15 @@ function formatBuildUpdatedAtWib(date: Date): string {
   return `${get('day')} ${get('month')} ${get('year')}, ${get('hour')}.${get('minute')} WIB`;
 }
 
+function normalizeBasePath(value?: string): string {
+  const trimmed = (value || '/').trim();
+  if (!trimmed || trimmed === '/') return '/';
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
 export default defineConfig(() => {
+  const base = normalizeBasePath(process.env.VITE_BASE);
   const pkg = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
   ) as { version?: string };
@@ -34,6 +42,7 @@ export default defineConfig(() => {
   });
 
   return {
+    base,
     define: {
       __APP_UPDATED_AT__: JSON.stringify(appUpdatedAt),
       __APP_VERSION__: JSON.stringify(appVersion),
@@ -51,7 +60,7 @@ export default defineConfig(() => {
           'assets/aistudio/Gemini_Generated_Image_iza477iza477iza4_cb376944.jpeg',
         ],
         manifest: {
-          id: '/',
+          id: base,
           name: 'Co-Pilot Kelas Saku',
           short_name: 'Kelas Saku',
           description:
@@ -59,23 +68,23 @@ export default defineConfig(() => {
           theme_color: '#1B4D8E',
           background_color: '#F4F8FB',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: base,
+          scope: base,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${base}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${base}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${base}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

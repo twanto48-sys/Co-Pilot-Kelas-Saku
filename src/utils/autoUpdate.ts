@@ -201,7 +201,7 @@ async function checkRemoteVersion(
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
   try {
-    const response = await fetch(`/version.json?t=${Date.now()}`, {
+    const response = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, {
       cache: 'no-store',
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
