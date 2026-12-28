@@ -32,6 +32,7 @@ jobs:
       - name: Build
         env:
           VITE_BASE: /Co-Pilot-Kelas-Saku/
+          VITE_API_BASE_URL: https://co-pilot-kelas-saku.twanto48.workers.dev
         run: npx vite build --base=/Co-Pilot-Kelas-Saku/
 
       - name: Setup Pages

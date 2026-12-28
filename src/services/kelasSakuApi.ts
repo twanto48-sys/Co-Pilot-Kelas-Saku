@@ -13,6 +13,15 @@ import type {
 
 import { compressImageFile } from '../utils/imageCompression';
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
+function apiUrl(path: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalizedPath}` : normalizedPath;
+}
+
 export class KelasSakuApiError extends Error {
   code: string;
 
@@ -206,7 +215,7 @@ export async function sendStudentSocraticMessage(payload: {
   if (payload.onDelta) {
     try {
       const streamResp = await fetchWithTimeout(
-        '/api/siswa/chat/stream',
+        apiUrl('/api/siswa/chat/stream'),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -281,7 +290,7 @@ export async function sendStudentSocraticMessage(payload: {
   }
 
   const response = await fetchWithTimeoutAndRetry(
-    '/api/siswa/chat',
+    apiUrl('/api/siswa/chat'),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -314,7 +323,7 @@ export async function analyzeClassMisconceptions(payload: {
   studentLogs: StudentErrorLog[];
 }): Promise<MisconceptionAnalysisResult> {
   const response = await fetchWithTimeout(
-    '/api/guru/miskonsepsi',
+    apiUrl('/api/guru/miskonsepsi'),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -350,7 +359,7 @@ export async function generateStructuredQuiz(payload: {
   payload.signal?.addEventListener('abort', forwardAbort, { once: true });
 
   try {
-    const response = await fetch('/api/guru/kuis', {
+    const response = await fetch(apiUrl('/api/guru/kuis'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
@@ -409,7 +418,7 @@ export async function createExamAssignmentApi(
     active: boolean;
   }
 ): Promise<{ assignment: Record<string, unknown>; updatedExisting?: boolean }> {
-  const response = await fetch('/api/guru/assignments', {
+  const response = await fetch(apiUrl('/api/guru/assignments'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -436,7 +445,7 @@ export async function updateExamAssignmentApi(
   singleAttempt: boolean;
 }> {
   const response = await fetch(
-    `/api/guru/assignments/${encodeURIComponent(assignmentId)}`,
+    apiUrl(`/api/guru/assignments/${encodeURIComponent(assignmentId)}`),
     {
       method: 'PATCH',
       headers: {
@@ -460,7 +469,7 @@ export async function deleteExamAssignmentApi(
   assignmentId: string
 ): Promise<void> {
   const response = await fetch(
-    `/api/guru/assignments/${encodeURIComponent(assignmentId)}`,
+    apiUrl(`/api/guru/assignments/${encodeURIComponent(assignmentId)}`),
     {
       method: 'DELETE',
       headers: {
@@ -526,7 +535,7 @@ export async function syncAllExamAssignmentsApi(
   }
 
   syncAllInFlight = (async () => {
-    const response = await fetch('/api/guru/assignments/sync-all', {
+    const response = await fetch(apiUrl('/api/guru/assignments/sync-all'), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -553,7 +562,7 @@ export async function enterStudentExamApi(payload: {
   studentName: string;
 }): Promise<StudentExamSession> {
   const response = await fetchWithTimeoutAndRetry(
-    '/api/ujian/masuk',
+    apiUrl('/api/ujian/masuk'),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -583,7 +592,7 @@ export async function submitStudentExamApi(payload: {
   exitAttemptCount?: number;
 }): Promise<StudentExamSubmitResult> {
   const response = await fetchWithTimeoutAndRetry(
-    '/api/ujian/submit',
+    apiUrl('/api/ujian/submit'),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -616,7 +625,7 @@ export async function generateTkaQuestionsApi(payload: {
   questions: TkaQuestion[];
 }> {
   const response = await fetchWithTimeout(
-    '/api/guru/tka/generate',
+    apiUrl('/api/guru/tka/generate'),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
