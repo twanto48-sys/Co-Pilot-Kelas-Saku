@@ -617,8 +617,8 @@ export function StudentSimulasiTkaView({
 
         {/* Ringkasan Skor per Mapel & Kompetensi */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <section className="rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-5 space-y-3">
-            <h3 className="font-display text-sm font-bold text-[#0F2942]">
+          <section className="rounded-2xl border-2 border-[#C7D2FE] bg-gradient-to-br from-white via-white to-[#EEF2FF]/65 p-4 sm:p-5 space-y-3 shadow-xs">
+            <h3 className="font-display text-sm font-bold text-[#312E81]">
               Skor per Mata Pelajaran
             </h3>
             <div className="space-y-2.5">
@@ -647,13 +647,13 @@ export function StudentSimulasiTkaView({
             </div>
           </section>
 
-          <section className="rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-5 space-y-3">
-            <h3 className="font-display text-sm font-bold text-[#0F2942]">
+          <section className="rounded-2xl border-2 border-[#C7D2FE] bg-gradient-to-br from-white via-white to-[#F0F9FF]/70 p-4 sm:p-5 space-y-3 shadow-xs">
+            <h3 className="font-display text-sm font-bold text-[#312E81]">
               Capaian per Kompetensi
             </h3>
             <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
               {submitResult.competencyBreakdown.map((item) => (
-                <div key={item.key} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                <div key={item.key} className="rounded-xl border border-[#C7D2FE]/80 bg-[#F5F7FF] p-2.5">
                   <div className="flex items-start justify-between gap-2 text-xs">
                     <span className="font-medium text-[#0F2942] leading-snug">{item.label}</span>
                     <span
@@ -674,8 +674,8 @@ export function StudentSimulasiTkaView({
 
         {/* Pembahasan (Hanya tampil jika diizinkan oleh pengaturan paket) */}
         {activePackage.tampilkanPembahasan ? (
-          <section className="rounded-2xl border border-[#CFE2F3] bg-white p-4 sm:p-6 space-y-3">
-            <h3 className="font-display text-base font-bold text-[#0F2942]">
+          <section className="rounded-2xl border-2 border-[#C7D2FE] bg-white p-4 sm:p-6 space-y-3 shadow-xs">
+            <h3 className="font-display text-base font-bold text-[#312E81]">
               Pembahasan Soal
             </h3>
             <div className="space-y-3">
@@ -739,7 +739,7 @@ export function StudentSimulasiTkaView({
             </div>
           </section>
         ) : (
-          <div className="rounded-2xl border border-[#CBD5E1] bg-[#F8FAFC] p-4 text-center text-xs text-[#475569]">
+          <div className="rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF]/70 p-4 text-center text-xs font-medium text-[#3730A3]">
             Pembahasan soal disembunyikan oleh pengaturan paket ujian ini.
           </div>
         )}
@@ -768,7 +768,7 @@ export function StudentSimulasiTkaView({
     const isUrgent = remainingSeconds <= 180;
 
     return (
-      <div className="mx-auto max-w-3xl rounded-3xl border border-[#D4DCE5] bg-[#E5E9EF] p-3 sm:p-5 space-y-4">
+      <div className="mx-auto max-w-3xl rounded-3xl border-2 border-[#C7D2FE] bg-[linear-gradient(180deg,#EEF2FF_0%,#F0F9FF_55%,#F8FAFF_100%)] p-3 sm:p-5 space-y-4 shadow-[0_14px_34px_-18px_rgba(79,70,229,0.28)]">
         {/* Spanduk Peringatan Mode Fokus Aktif */}
         <div
           role="status"
@@ -801,30 +801,44 @@ export function StudentSimulasiTkaView({
 
         {/* Bilah Timer Sticky */}
         <div
-          className={`sticky top-[62px] sm:top-[68px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 shadow-sm backdrop-blur-md ${
+          className={`sticky top-[62px] sm:top-[68px] z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 shadow-md backdrop-blur-md transition-colors ${
             isUrgent
-              ? 'border-[#FCA5A5] bg-[#F9EAEB]/95 text-[#991B1B]'
-              : 'border-[#CBD5E1] bg-[#EEF1F5]/95 text-[#0F2942]'
+              ? 'border-[#F87171] bg-[#FEF2F2]/95 text-[#991B1B]'
+              : 'border-[#6366F1]/70 bg-[linear-gradient(90deg,#312E81_0%,#3730A3_55%,#1E40AF_100%)] text-white'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="font-display text-sm sm:text-base font-extrabold tabular-nums">
               {formatDurationCompact(remainingSeconds)}
             </span>
-            <span className="hidden sm:inline text-xs text-[#475569] truncate max-w-[180px]">
+            <span
+              className={`hidden sm:inline text-xs truncate max-w-[180px] ${
+                isUrgent ? 'text-[#991B1B]/80' : 'text-[#E0E7FF]'
+              }`}
+            >
               · {activePackage.judul}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold tabular-nums text-[#0F766E]">
+            <span
+              className={`rounded-lg px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                isUrgent
+                  ? 'bg-[#FEE2E2] text-[#991B1B]'
+                  : 'bg-white/15 text-[#CCFBF1] border border-white/20'
+              }`}
+            >
               {answeredCount}/{orderedQuestions.length} terjawab
             </span>
             <button
               type="button"
               onClick={() => setShowNavDrawer((v) => !v)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-xs font-bold text-[#1E293B] hover:bg-[#EFF6FF] cursor-pointer"
+              className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                isUrgent
+                  ? 'border-[#FCA5A5] bg-white text-[#991B1B] hover:bg-[#FEE2E2]'
+                  : 'border-white/30 bg-white text-[#312E81] hover:bg-[#EEF2FF]'
+              }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Nomor</span>
@@ -836,10 +850,10 @@ export function StudentSimulasiTkaView({
         {showNavDrawer && (
           <section
             aria-label="Navigasi nomor soal"
-            className="rounded-2xl border border-[#CBD5E1] bg-[#F1F3F6] p-4 shadow-sm space-y-3"
+            className="rounded-2xl border-2 border-[#A5B4FC] bg-white p-4 shadow-md space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
-              <span className="font-display text-xs font-bold text-[#0F2942]">
+              <span className="font-display text-xs font-bold text-[#312E81]">
                 Daftar Nomor Soal
               </span>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -849,8 +863,8 @@ export function StudentSimulasiTkaView({
                 <span className="inline-flex items-center gap-1 text-[#B45309]">
                   <span className="h-2.5 w-2.5 rounded-sm bg-[#F59E0B]" /> Ragu ({flaggedCount})
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#64748B]">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#E2E8F0]" /> Belum ({unansweredCount})
+                <span className="inline-flex items-center gap-1 text-[#3730A3]">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#E0E7FF] border border-[#A5B4FC]" /> Belum ({unansweredCount})
                 </span>
               </div>
             </div>
@@ -868,13 +882,13 @@ export function StudentSimulasiTkaView({
                       setShowNavDrawer(false);
                     }}
                     className={`min-h-[38px] rounded-xl text-xs font-bold tabular-nums border transition-all cursor-pointer ${
-                      isCurrent ? 'ring-2 ring-[#1D4ED8] ring-offset-1' : ''
+                      isCurrent ? 'ring-2 ring-[#4F46E5] ring-offset-1' : ''
                     } ${
                       flagged
                         ? 'border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]'
                         : answered
                         ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E]'
-                        : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]'
+                        : 'border-[#C7D2FE] bg-[#EEF2FF]/70 text-[#3730A3] hover:bg-[#E0E7FF]'
                     }`}
                   >
                     {idx + 1}
@@ -886,16 +900,16 @@ export function StudentSimulasiTkaView({
         )}
 
         {/* Kartu Soal Aktif */}
-        <article className="rounded-2xl border border-[#CBD5E1] bg-[#F1F3F6] p-4 sm:p-6 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5DDE6] pb-3">
+        <article className="rounded-2xl border-2 border-[#C7D2FE] bg-white p-4 sm:p-6 shadow-[0_10px_26px_-16px_rgba(79,70,229,0.24)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E7FF] pb-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-lg bg-[#1D4ED8] px-2.5 py-1 text-xs font-bold text-white tabular-nums">
+              <span className="inline-flex items-center rounded-lg bg-gradient-to-r from-[#4F46E5] to-[#2563EB] px-2.5 py-1 text-xs font-bold text-white tabular-nums shadow-2xs">
                 Soal {safeIdx + 1} / {orderedQuestions.length}
               </span>
-              <span className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
+              <span className="rounded-lg border border-[#A5B4FC] bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-bold text-[#3730A3]">
                 {activeQ.mapel}
               </span>
-              <span className="text-[11px] font-semibold text-[#64748B]">
+              <span className="text-[11px] font-semibold text-[#475569]">
                 {getQuestionTypeLabel(activeQ.tipe)} · {activeQ.bobot} poin
               </span>
             </div>
@@ -905,7 +919,7 @@ export function StudentSimulasiTkaView({
               className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
                 isFlagged
                   ? 'border-[#F59E0B] bg-[#FEF3C7] text-[#92400E]'
-                  : 'border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#FFFBEB]'
+                  : 'border-[#C7D2FE] bg-[#F5F7FF] text-[#3730A3] hover:border-[#F59E0B] hover:bg-[#FFFBEB] hover:text-[#92400E]'
               }`}
             >
               <Flag className="h-3.5 w-3.5" aria-hidden="true" />
@@ -914,13 +928,13 @@ export function StudentSimulasiTkaView({
           </div>
 
           {activeQ.kompetensi && (
-            <p className="text-[11px] font-medium text-[#64748B]">
-              Kompetensi: <span className="text-[#334155]">{activeQ.kompetensi}</span>
+            <p className="text-[11px] font-semibold text-[#4338CA]">
+              Kompetensi: <span className="font-medium text-[#334155]">{activeQ.kompetensi}</span>
             </p>
           )}
 
           {activeQ.stimulus && (
-            <div className="rounded-xl border border-[#CBD5E1] bg-[#E8EEF4] p-3.5 text-xs sm:text-sm leading-relaxed text-[#0F2942] whitespace-pre-line">
+            <div className="rounded-xl border border-[#C7D2FE] border-l-4 border-l-[#4F46E5] bg-[#F5F7FF] p-3.5 text-xs sm:text-sm leading-relaxed text-[#0F2942] whitespace-pre-line">
               {activeQ.stimulus}
             </div>
           )}
@@ -940,8 +954,8 @@ export function StudentSimulasiTkaView({
                     key={`${activeQ.id}-pg-${optIdx}`}
                     className={`flex min-h-[50px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer transition-colors ${
                       selected
-                        ? 'border-[#0D9488] bg-[#E3F5F2] font-semibold text-[#0F2942]'
-                        : 'border-[#C8D2DF] bg-[#E9EDF2] text-[#1E293B] hover:border-[#2563EB] hover:bg-[#E2E8F0]'
+                        ? 'border-2 border-[#0D9488] bg-[#ECFDF5] font-semibold text-[#064E3B] shadow-2xs'
+                        : 'border-[#CBD5E1] bg-[#F8FAFF] text-[#1E293B] hover:border-[#4F46E5] hover:bg-[#EEF2FF]'
                     }`}
                   >
                     <input
@@ -978,8 +992,8 @@ export function StudentSimulasiTkaView({
                       key={`${activeQ.id}-pgk-${optIdx}`}
                       className={`flex min-h-[50px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer transition-colors ${
                         checked
-                          ? 'border-[#4F46E5] bg-[#E6E9FA] font-semibold text-[#0F2942]'
-                          : 'border-[#C8D2DF] bg-[#E9EDF2] text-[#1E293B] hover:border-[#4F46E5] hover:bg-[#E2E8F0]'
+                          ? 'border-2 border-[#4F46E5] bg-[#EEF2FF] font-semibold text-[#1E1B4B] shadow-2xs'
+                          : 'border-[#CBD5E1] bg-[#F8FAFF] text-[#1E293B] hover:border-[#4F46E5] hover:bg-[#EEF2FF]'
                       }`}
                     >
                       <input
@@ -1008,9 +1022,9 @@ export function StudentSimulasiTkaView({
                     className={`min-h-[54px] rounded-xl border-2 text-sm font-bold transition-colors cursor-pointer ${
                       selected
                         ? choice === 'Benar'
-                          ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E]'
-                          : 'border-[#EA580C] bg-[#FFEDD5] text-[#9A3412]'
-                        : 'border-[#C8D2DF] bg-[#E9EDF2] text-[#334155] hover:bg-[#E2E8F0]'
+                          ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E] shadow-2xs'
+                          : 'border-[#EA580C] bg-[#FFEDD5] text-[#9A3412] shadow-2xs'
+                        : 'border-[#CBD5E1] bg-[#F8FAFF] text-[#334155] hover:border-[#4F46E5] hover:bg-[#EEF2FF]'
                     }`}
                   >
                     {choice}
@@ -1024,7 +1038,7 @@ export function StudentSimulasiTkaView({
             <div>
               <label
                 htmlFor={`tka-short-${activeQ.id}`}
-                className="block text-xs font-semibold text-[#475569] mb-1.5"
+                className="block text-xs font-semibold text-[#3730A3] mb-1.5"
               >
                 Tulis jawaban singkatmu:
               </label>
@@ -1034,7 +1048,7 @@ export function StudentSimulasiTkaView({
                 value={currentAnswer}
                 onChange={(e) => handleSetAnswer(activeQ.id, e.target.value)}
                 placeholder="Ketik jawaban di sini..."
-                className="w-full min-h-[48px] rounded-xl border border-[#C8D2DF] bg-[#E9EDF2] px-3.5 py-2 text-sm text-[#0F2942] focus:border-[#0D9488] focus:bg-[#F5F7FA] focus:outline-none focus:ring-2 focus:ring-[#0D9488]/20"
+                className="w-full min-h-[48px] rounded-xl border border-[#A5B4FC] bg-[#F8FAFF] px-3.5 py-2 text-sm text-[#0F2942] focus:border-[#4F46E5] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/20"
               />
             </div>
           )}
@@ -1050,7 +1064,7 @@ export function StudentSimulasiTkaView({
             type="button"
             disabled={safeIdx === 0}
             onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-            className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-[#C8D2DF] bg-[#F1F3F6] px-4 py-2 text-xs sm:text-sm font-bold text-[#334155] hover:bg-[#E2E8F0] disabled:opacity-45 cursor-pointer"
+            className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border-2 border-[#A5B4FC] bg-white px-4 py-2 text-xs sm:text-sm font-bold text-[#3730A3] hover:bg-[#EEF2FF] disabled:opacity-45 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Sebelumnya</span>
@@ -1062,7 +1076,7 @@ export function StudentSimulasiTkaView({
               onClick={() =>
                 setCurrentIndex((i) => Math.min(orderedQuestions.length - 1, i + 1))
               }
-              className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#1E40AF] cursor-pointer"
+              className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#2563EB] px-5 py-2 text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 cursor-pointer"
             >
               <span>Selanjutnya</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -1138,8 +1152,8 @@ export function StudentSimulasiTkaView({
         {/* Modal Konfirmasi Kumpulkan */}
         {confirmSubmitOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-            <div className="w-full max-w-md rounded-2xl border border-[#CFE2F3] bg-white p-5 shadow-xl space-y-4">
-              <h3 className="font-display text-base font-extrabold text-[#0F2942]">
+            <div className="w-full max-w-md rounded-2xl border-2 border-[#A5B4FC] bg-white p-5 shadow-xl space-y-4">
+              <h3 className="font-display text-base font-extrabold text-[#312E81]">
                 Konfirmasi Kumpulkan Jawaban
               </h3>
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -1253,13 +1267,13 @@ export function StudentSimulasiTkaView({
   if (verifiedName) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <div className="rounded-2xl border border-[#C7D2FE] bg-gradient-to-r from-[#EEF2FF] via-white to-[#F0F9FF] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border-2 border-[#A5B4FC] bg-gradient-to-r from-[#E0E7FF] via-[#EEF2FF] to-[#E0F2FE] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#4F46E5] text-white shadow-xs">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#2563EB] text-white shadow-sm">
               <UserCheck className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#4338CA] uppercase tracking-wide">
+              <p className="text-[11px] font-bold text-[#3730A3] uppercase tracking-wide">
                 Akses Terverifikasi · Kelas 6
               </p>
               <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F2942] truncate">
@@ -1304,7 +1318,9 @@ export function StudentSimulasiTkaView({
                 className={`rounded-2xl p-4 sm:p-5 space-y-3 transition-colors ${
                   isInactive
                     ? 'border border-[#CBD5E1] bg-[#E2E8F0]/80'
-                    : 'border-2 border-[#34D399] bg-gradient-to-br from-[#ECFDF5] via-[#F0FDF4] to-[#D1FAE5]/75 shadow-[0_10px_24px_-16px_rgba(5,150,105,0.45)]'
+                    : pkg.jenis === 'tka'
+                    ? 'border-2 border-[#34D399] bg-gradient-to-br from-[#ECFDF5] via-[#F0FDFA] to-[#CCFBF1]/80 shadow-[0_10px_24px_-16px_rgba(5,150,105,0.45)]'
+                    : 'border-2 border-[#60A5FA] bg-gradient-to-br from-[#EFF6FF] via-[#F5F7FF] to-[#E0E7FF]/85 shadow-[0_10px_24px_-16px_rgba(79,70,229,0.4)]'
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1316,7 +1332,7 @@ export function StudentSimulasiTkaView({
                             ? 'bg-[#CBD5E1] text-[#475569]'
                             : pkg.jenis === 'tka'
                             ? 'bg-[#059669]/15 text-[#065F46]'
-                            : 'bg-[#0284C7]/15 text-[#0369A1]'
+                            : 'bg-[#4F46E5]/15 text-[#3730A3]'
                         }`}
                       >
                         {pkg.jenis === 'tka' ? 'TKA' : 'Simulasi Ujian'}
@@ -1333,10 +1349,20 @@ export function StudentSimulasiTkaView({
                         </span>
                       ) : (
                         <>
-                          <span className="rounded-md bg-[#059669] px-2 py-0.5 text-[10px] font-bold text-white">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold text-white ${
+                              pkg.jenis === 'tka' ? 'bg-[#059669]' : 'bg-[#4F46E5]'
+                            }`}
+                          >
                             Aktif
                           </span>
-                          <span className="rounded-md bg-white/80 border border-[#A7F3D0] px-2 py-0.5 text-[10px] font-bold text-[#065F46]">
+                          <span
+                            className={`rounded-md bg-white/85 border px-2 py-0.5 text-[10px] font-bold ${
+                              pkg.jenis === 'tka'
+                                ? 'border-[#A7F3D0] text-[#065F46]'
+                                : 'border-[#A5B4FC] text-[#3730A3]'
+                            }`}
+                          >
                             1× Pengerjaan
                           </span>
                         </>
@@ -1349,14 +1375,22 @@ export function StudentSimulasiTkaView({
                     </div>
                     <h3
                       className={`font-display text-base font-extrabold ${
-                        isInactive ? 'text-[#475569]' : 'text-[#064E3B]'
+                        isInactive
+                          ? 'text-[#475569]'
+                          : pkg.jenis === 'tka'
+                          ? 'text-[#064E3B]'
+                          : 'text-[#1E1B4B]'
                       }`}
                     >
                       {pkg.judul}
                     </h3>
                     <p
                       className={`text-xs ${
-                        isInactive ? 'text-[#64748B]' : 'text-[#065F46]'
+                        isInactive
+                          ? 'text-[#64748B]'
+                          : pkg.jenis === 'tka'
+                          ? 'text-[#065F46]'
+                          : 'text-[#3730A3]'
                       }`}
                     >
                       {pkg.questions.length} soal · Durasi {pkg.durasiMenit} menit
@@ -1378,7 +1412,11 @@ export function StudentSimulasiTkaView({
                       type="button"
                       disabled={isChecking}
                       onClick={() => void handleStartPackage(pkg)}
-                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#059669] to-[#16A34A] px-5 py-2 text-xs font-bold text-white shadow-xs hover:from-[#047857] hover:to-[#15803D] disabled:opacity-60 cursor-pointer"
+                      className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-60 cursor-pointer ${
+                        pkg.jenis === 'tka'
+                          ? 'bg-gradient-to-r from-[#059669] to-[#0D9488] hover:from-[#047857] hover:to-[#0F766E]'
+                          : 'bg-gradient-to-r from-[#4F46E5] to-[#2563EB] hover:from-[#4338CA] hover:to-[#1D4ED8]'
+                      }`}
                     >
                       {isChecking ? (
                         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1400,7 +1438,9 @@ export function StudentSimulasiTkaView({
                   className={`flex flex-wrap gap-2 text-[11px] border-t pt-2.5 ${
                     isInactive
                       ? 'border-[#CBD5E1] text-[#64748B]'
-                      : 'border-[#A7F3D0] text-[#065F46]'
+                      : pkg.jenis === 'tka'
+                      ? 'border-[#A7F3D0] text-[#065F46]'
+                      : 'border-[#A5B4FC]/80 text-[#3730A3]'
                   }`}
                 >
                   {isCompleted ? (
@@ -1438,22 +1478,22 @@ export function StudentSimulasiTkaView({
     <div className="mx-auto max-w-2xl rounded-[24px] p-[2px] bg-[linear-gradient(125deg,#4F46E5_0%,#0284C7_50%,#0D9488_100%)] shadow-[0_14px_32px_-16px_rgba(79,70,229,0.34)]">
       <section
         aria-label="Gerbang Akses Simulasi Ujian dan TKA Kelas 6"
-        className="overflow-hidden rounded-[22px] bg-white"
+        className="overflow-hidden rounded-[22px] bg-gradient-to-b from-white to-[#F5F7FF]"
       >
-        <div className="flex items-center gap-3.5 border-b border-[#C7D2FE] bg-[linear-gradient(100deg,#EEF2FF_0%,#F0F9FF_55%,#ECFDF5_100%)] px-4 py-4 sm:px-6 sm:py-5">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F46E5] to-[#0284C7] text-white shadow-sm">
+        <div className="flex items-center gap-3.5 border-b border-[#A5B4FC] bg-[linear-gradient(100deg,#E0E7FF_0%,#EEF2FF_52%,#E0F2FE_100%)] px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F46E5] via-[#2563EB] to-[#0D9488] text-white shadow-sm">
             <GraduationCap className="h-6 w-6" aria-hidden="true" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="font-display text-base sm:text-xl font-extrabold text-[#0F2942]">
+              <h2 className="font-display text-base sm:text-xl font-extrabold text-[#1E1B4B]">
                 Simulasi Ujian &amp; TKA
               </h2>
-              <span className="rounded-md bg-[#4F46E5] px-2 py-0.5 text-[10px] font-bold text-white">
+              <span className="rounded-md bg-gradient-to-r from-[#4F46E5] to-[#2563EB] px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
                 Kelas 6
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-[#475569]">
+            <p className="mt-0.5 text-xs text-[#3730A3]/90">
               Masukkan Nama Lengkap dan PIN Akses (4–6 digit) dari gurumu untuk melihat paket soal aktif.
             </p>
           </div>
@@ -1491,7 +1531,7 @@ export function StudentSimulasiTkaView({
               </label>
               <div className="relative">
                 <KeyRound
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]"
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#4F46E5]"
                   aria-hidden="true"
                 />
                 <input

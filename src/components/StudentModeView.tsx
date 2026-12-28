@@ -531,12 +531,12 @@ export function StudentModeView({
           setActiveTab('simulasi_tka');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        className={`group flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#C7D2FE] bg-[linear-gradient(100deg,#EEF2FF_0%,#F5F3FF_55%,#EFF6FF_100%)] p-3 sm:px-5 sm:py-3.5 text-left shadow-[0_8px_22px_-14px_rgba(79,70,229,0.4)] hover:border-[#6366F1] transition-all cursor-pointer ${
+        className={`group flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#818CF8] bg-[linear-gradient(100deg,#E0E7FF_0%,#EEF2FF_52%,#E0F2FE_100%)] p-3 sm:px-5 sm:py-3.5 text-left shadow-[0_10px_24px_-14px_rgba(79,70,229,0.48)] hover:border-[#4F46E5] hover:shadow-[0_12px_26px_-14px_rgba(79,70,229,0.58)] transition-all cursor-pointer ${
           isFocusLocked ? 'opacity-55' : ''
         }`}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white shadow-sm">
+          <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4F46E5] via-[#2563EB] to-[#0D9488] text-white shadow-sm">
             <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -544,13 +544,13 @@ export function StudentModeView({
               <span className="font-display text-xs sm:text-base font-extrabold text-[#1E1B4B] leading-tight">
                 Simulasi Ujian &amp; TKA
               </span>
-              <span className="rounded-md bg-[#4F46E5] px-1.5 py-0.5 text-[9.5px] sm:text-[10px] font-extrabold text-white leading-none">
+              <span className="rounded-md bg-gradient-to-r from-[#4F46E5] to-[#2563EB] px-2 py-0.5 text-[9.5px] sm:text-[10px] font-extrabold text-white leading-none shadow-2xs">
                 Kelas 6
               </span>
             </div>
           </div>
         </div>
-        <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#4F46E5] text-white shadow-sm transition-transform group-hover:translate-x-0.5">
+        <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#4F46E5] to-[#2563EB] text-white shadow-sm transition-transform group-hover:translate-x-0.5">
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </span>
       </button>
@@ -713,7 +713,7 @@ export function StudentModeView({
                 setActiveTab('hari_ini');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#BAE6FD] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] hover:border-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#A5B4FC] bg-[#EEF2FF]/80 px-3.5 py-1.5 text-xs font-bold text-[#3730A3] hover:border-[#4F46E5] hover:bg-[#E0E7FF] cursor-pointer transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Kembali ke Materi Hari Ini &amp; Terdahulu</span>
