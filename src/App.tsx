@@ -986,7 +986,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer ringkas dengan tanggal pembaruan, Versi 3.0, dan nama Inisiator */}
+      {/* Footer ringkas dengan tanggal pembaruan, Versi 3.1, dan nama Inisiator */}
       <footer
         className={`mt-4 py-2.5 ${
           portalView === 'siswa'
@@ -1016,7 +1016,7 @@ export default function App() {
                 </>
               )}
               <span className="font-medium text-[#1B4D8E]">
-                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '3.0'}
+                Versi {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '3.1'}
               </span>
             </div>
           </div>
